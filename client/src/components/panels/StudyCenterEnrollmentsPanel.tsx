@@ -35,7 +35,7 @@ interface Enrollment {
   gender?: string;
   maritalStatus?: string;
   currentlyWorking?: string;
-  documents?: { name: string; url: string; status?: string; remarks?: string }[] | null;
+  documents?: { name: string; reqName?: string; url: string; status?: string; remarks?: string }[] | null;
   educationalDetails?: { qualification: string; institution: string; passingYear: string; percentage?: string; boardUniversity?: string; subject?: string; year?: string }[] | null;
 }
 
@@ -620,7 +620,12 @@ export function StudyCenterEnrollmentsPanel() {
                           <div className="flex justify-between items-start">
                             <div className="flex items-center gap-2 truncate pr-2">
                               <FileText className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                              <span className="font-medium">{doc.name}</span>
+                              <div className="min-w-0">
+                                <span className="font-semibold block truncate">{doc.reqName || doc.name}</span>
+                                {doc.reqName && doc.name && doc.reqName !== doc.name && (
+                                  <span className="text-[11px] text-muted-foreground block truncate">{doc.name}</span>
+                                )}
+                              </div>
                               {doc.status === 'approved' && <Badge className="bg-success/10 text-success text-[10px] uppercase">Approved</Badge>}
                               {doc.status === 'rejected' && <Badge className="bg-destructive/10 text-destructive text-[10px] uppercase">Rejected</Badge>}
                             </div>
@@ -1080,7 +1085,12 @@ export function StudyCenterEnrollmentsPanel() {
                   <div className="space-y-1.5">
                     {editDocuments.map((doc, idx) => (
                       <div key={idx} className="flex justify-between items-center p-2 rounded-lg bg-muted/40 text-xs border border-border">
-                        <span className="font-medium truncate max-w-[250px]">{doc.name}</span>
+                        <div className="min-w-0 max-w-[250px]">
+                          <span className="font-semibold block truncate">{doc.reqName || doc.name}</span>
+                          {doc.reqName && doc.name && doc.reqName !== doc.name && (
+                            <span className="text-[10px] text-muted-foreground block truncate">{doc.name}</span>
+                          )}
+                        </div>
                         <div className="flex gap-2 items-center shrink-0">
                           <a href={doc.url.startsWith('/') ? doc.url : `/uploads/${doc.url}`} target="_blank" rel="noreferrer" className="text-primary hover:underline font-semibold">View</a>
                           <Button type="button" variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => handleRemoveDocument(idx)}>

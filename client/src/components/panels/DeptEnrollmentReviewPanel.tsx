@@ -577,7 +577,12 @@ export function DeptEnrollmentReviewPanel() {
                           <div className="flex flex-col gap-1">
                             <div className="flex items-center gap-2">
                               <FileText className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                              <span className="font-medium">{doc.name}</span>
+                              <div className="min-w-0">
+                                <span className="font-semibold block">{(doc as any).reqName || doc.name}</span>
+                                {(doc as any).reqName && doc.name && (doc as any).reqName !== doc.name && (
+                                  <span className="text-[11px] text-muted-foreground block">{doc.name}</span>
+                                )}
+                              </div>
                               {doc.status === 'approved' && <Badge className="bg-success/10 text-success text-[10px] uppercase">Approved</Badge>}
                               {doc.status === 'rejected' && <Badge className="bg-destructive/10 text-destructive text-[10px] uppercase">Rejected</Badge>}
                             </div>

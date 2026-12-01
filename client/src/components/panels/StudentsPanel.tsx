@@ -2231,7 +2231,12 @@ export function StudentsPanel() {
                                   <div className="flex justify-between items-center gap-2">
                                     <div className="flex items-center gap-2 min-w-0">
                                       <FileText className="w-3.5 h-3.5 text-primary shrink-0" />
-                                      <span className="font-semibold text-foreground truncate">{doc.name || doc.reqName || `Document ${idx + 1}`}</span>
+                                      <div className="min-w-0">
+                                        <span className="font-semibold text-foreground block truncate">{doc.reqName || doc.name || `Document ${idx + 1}`}</span>
+                                        {doc.reqName && doc.name && doc.reqName !== doc.name && (
+                                          <span className="text-[10px] text-muted-foreground block truncate">{doc.name}</span>
+                                        )}
+                                      </div>
                                       {doc.status === 'approved' && <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[10px] uppercase shrink-0">Approved</Badge>}
                                       {doc.status === 'rejected' && <Badge className="bg-destructive/15 text-destructive text-[10px] uppercase shrink-0">Rejected</Badge>}
                                     </div>
