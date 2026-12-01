@@ -794,6 +794,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
         specialisation: '',
         abcId: '',
         debId: '',
+        aadhaarNumber: '',
         dob: '',
         gender: '',
         religion: '',
@@ -1758,6 +1759,12 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                     <div>
                       <span className="text-xs text-muted-foreground block font-medium">Date of Birth</span>
                       <span className="font-semibold text-foreground">{form.dob}</span>
+                    </div>
+                  )}
+                  {form.aadhaarNumber && (
+                    <div>
+                      <span className="text-xs text-muted-foreground block font-medium">Aadhaar Number</span>
+                      <span className="font-semibold font-mono text-foreground">{form.aadhaarNumber}</span>
                     </div>
                   )}
                   {form.gender && (

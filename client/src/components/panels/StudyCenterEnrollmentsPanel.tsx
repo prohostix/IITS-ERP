@@ -68,6 +68,8 @@ export function StudyCenterEnrollmentsPanel() {
     studentEmail: '',
     studentPhone: '',
     studentAddress: '',
+    dob: '',
+    aadhaarNumber: '',
     programId: '',
     sessionId: '',
     specialisation: ''
@@ -123,13 +125,15 @@ export function StudyCenterEnrollmentsPanel() {
 
     setEditForm({
       id: e.id,
-      studentName: e.studentName || '',
+      studentName: (e.studentName || '').toUpperCase(),
       studentEmail: e.studentEmail || '',
       studentPhone: e.studentPhone || '',
-      studentAddress: e.studentAddress || '',
+      studentAddress: (e.studentAddress || '').toUpperCase(),
+      dob: e.dob || '',
+      aadhaarNumber: e.aadhaarNumber || '',
       programId: String(progId),
       sessionId: String(sessId),
-      specialisation: e.specialisation || ''
+      specialisation: (e.specialisation || '').toUpperCase()
     });
     setEditAcademicDetails(educationListToStructured(e.educationalDetails || []));
     setEditDocuments(e.documents || []);
@@ -718,7 +722,7 @@ export function StudyCenterEnrollmentsPanel() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <Label>Student Full Name</Label>
-                <Input value={editForm.studentName} onChange={e => setEditForm({ ...editForm, studentName: e.target.value })} required />
+                <Input className="uppercase" value={editForm.studentName} onChange={e => setEditForm({ ...editForm, studentName: e.target.value.toUpperCase() })} required />
               </div>
               <div className="space-y-1">
                 <Label>Student Email</Label>
@@ -729,11 +733,22 @@ export function StudyCenterEnrollmentsPanel() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <Label>Student Phone</Label>
-                <Input value={editForm.studentPhone} onChange={e => setEditForm({ ...editForm, studentPhone: e.target.value })} required />
+                <Input value={editForm.studentPhone} onChange={e => setEditForm({ ...editForm, studentPhone: e.target.value.replace(/\D/g, '') })} required />
               </div>
               <div className="space-y-1">
                 <Label>Address</Label>
-                <Input value={editForm.studentAddress} onChange={e => setEditForm({ ...editForm, studentAddress: e.target.value })} required />
+                <Input className="uppercase" value={editForm.studentAddress} onChange={e => setEditForm({ ...editForm, studentAddress: e.target.value.toUpperCase() })} required />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label>Date of Birth <span className="text-destructive">*</span></Label>
+                <Input type="date" value={editForm.dob} onChange={e => setEditForm({ ...editForm, dob: e.target.value })} required />
+              </div>
+              <div className="space-y-1">
+                <Label>Aadhaar Number (12 digits)</Label>
+                <Input maxLength={12} inputMode="numeric" value={editForm.aadhaarNumber} onChange={e => setEditForm({ ...editForm, aadhaarNumber: e.target.value.replace(/\D/g, '').slice(0, 12) })} placeholder="Enter 12-digit Aadhaar number" />
               </div>
             </div>
 

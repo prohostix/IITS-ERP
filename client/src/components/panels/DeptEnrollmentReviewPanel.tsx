@@ -28,6 +28,7 @@ interface Enrollment {
   specialisation?: string;
   abcId?: string;
   debId?: string;
+  aadhaarNumber?: string;
   dob?: string;
   gender?: string;
   religion?: string;
@@ -493,6 +494,10 @@ export function DeptEnrollmentReviewPanel() {
                     <div>
                       <span className="text-xs text-muted-foreground block font-semibold">DEB ID</span>
                       <span className="font-medium">{selectedEnrollment.debId || 'N/A'}</span>
+                    </div>
+                    <div>
+                      <span className="text-xs text-muted-foreground block font-semibold">Aadhaar Number</span>
+                      <span className="font-medium font-mono">{selectedEnrollment.aadhaarNumber || 'N/A'}</span>
                     </div>
                   </div>
                 </div>
