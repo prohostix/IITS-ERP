@@ -39,6 +39,7 @@ import {
 } from '../controllers/hrController.js';
 import {
   getAttendance,
+  getMyAttendance,
   getAttendanceById,
   markAttendance,
   updateAttendance,
@@ -107,6 +108,7 @@ router.patch('/leaves/:id/dept-approve', authorize(...DEPT_APPROVE_ROLES), deptA
 router.patch('/leaves/:id/hr-approve', authorize('hr_admin', 'hr_sub_admin', 'org_admin', 'superadmin', 'ceo', 'general_manager'), hrApproveLeave);
 
 // Attendance
+router.get('/attendance/my', getMyAttendance);
 router.get('/attendance/my-summary', getMyAttendanceSummary);
 router.get('/attendance/activity-report', authorize('hr_admin', 'hr_sub_admin', 'ceo', 'org_admin', 'superadmin'), getActivityReport);
 router.route('/attendance')

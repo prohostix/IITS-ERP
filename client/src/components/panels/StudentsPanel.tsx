@@ -356,6 +356,7 @@ export const getStudentPhotoUrl = (student: any): string | null => {
 export function StudentsPanel() {
   const { user } = useAuth();
   const canWrite = ['org_admin', 'superadmin', 'center_admin'].includes(user?.role || '');
+  const isOrgAdmin = ['org_admin', 'superadmin'].includes(user?.role || '');
   const canDelete = ['org_admin', 'superadmin'].includes(user?.role || '');
   const isOps = ['ops_admin', 'ops_sub_admin', 'general_manager', 'project_manager', 'org_admin', 'superadmin'].includes(user?.role || '');
   const isCenter = user?.role === 'center_admin';
@@ -368,14 +369,32 @@ export function StudentsPanel() {
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [savingStudent, setSavingStudent] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     phone: '',
+    alternativePhone: '',
+    dob: '',
+    gender: '',
+    aadhaarNumber: '',
+    religion: '',
+    caste: '',
+    maritalStatus: '',
+    currentlyWorking: '',
+    fatherName: '',
+    motherName: '',
+    parentMobile: '',
     address: '',
+    pincode: '',
     enrollmentNo: '',
+    uniEnrollmentNumber: '',
     programId: '',
+    sessionId: '',
     centerId: '',
+    specialisation: '',
+    abcId: '',
+    debId: '',
     status: 'pending'
   });
   const [selectedStudent, setSelectedStudent] = useState<any | null>(null);
@@ -719,37 +738,70 @@ export function StudentsPanel() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.aadhaarNumber && formData.aadhaarNumber.trim() !== '' && !/^\d{12}$/.test(formData.aadhaarNumber.trim())) {
+      toast.error('Aadhaar Number must be exactly 12 digits');
+      return;
+    }
+    setSavingStudent(true);
     try {
       if (editingId) {
         await api.put(`/students/${editingId}`, formData);
+        toast.success('Student data updated successfully');
       } else {
         await api.post('/students', formData);
+        toast.success('Student created successfully');
       }
+      const editedId = editingId;
       setDialogOpen(false);
       resetForm();
-      fetchStudents();
+      await fetchStudents();
+      if (selectedStudent && selectedStudent.id === editedId) {
+        setSelectedStudent(null);
+      }
     } catch (error: any) {
-      alert(error.response?.data?.message || 'Failed to save student');
+      toast.error(error.response?.data?.message || 'Failed to save student');
+    } finally {
+      setSavingStudent(false);
     }
   };
 
   const handleEdit = (student: any) => {
-    const studentId = student.id || student.id;
+    const studentId = student.id;
+    const enrollment = student.enrollments?.[0] || {};
     const programId = typeof student.programId === 'object'
-      ? (student.programId?.id || student.programId?.id)
-      : student.programId;
+      ? student.programId?.id
+      : (student.programId || student.program?.id || enrollment.programId);
     const centerId = typeof student.centerId === 'object'
-      ? (student.centerId?.id || student.centerId?.id)
-      : student.centerId;
+      ? student.centerId?.id
+      : (student.centerId || student.center?.id || enrollment.studyCenterId);
+    const sessionId = student.sessionId || enrollment.sessionId || enrollment.session?.id || '';
+
     setEditingId(studentId);
     setFormData({
-      name: student.name || '',
-      email: student.email || '',
-      phone: student.phone || '',
-      address: student.address || '',
-      enrollmentNo: student.enrollmentNo || '',
+      name: (student.name || enrollment.studentName || '').toUpperCase(),
+      email: student.email || enrollment.studentEmail || '',
+      phone: student.phone || enrollment.studentPhone || '',
+      alternativePhone: student.alternativePhone || enrollment.alternativePhone || '',
+      dob: student.dob || enrollment.dob || '',
+      gender: student.gender || enrollment.gender || '',
+      aadhaarNumber: student.aadhaarNumber || enrollment.aadhaarNumber || '',
+      religion: (student.religion || enrollment.religion || '').toUpperCase(),
+      caste: (student.caste || enrollment.caste || '').toUpperCase(),
+      maritalStatus: student.maritalStatus || enrollment.maritalStatus || '',
+      currentlyWorking: student.currentlyWorking || enrollment.currentlyWorking || '',
+      fatherName: (student.fatherName || enrollment.fatherName || '').toUpperCase(),
+      motherName: (student.motherName || enrollment.motherName || '').toUpperCase(),
+      parentMobile: student.parentMobile || enrollment.parentMobile || '',
+      address: (student.address || enrollment.studentAddress || '').toUpperCase(),
+      pincode: student.pincode || enrollment.pincode || '',
+      enrollmentNo: (student.enrollmentNo || enrollment.enrollmentNumber || '').toUpperCase(),
+      uniEnrollmentNumber: (student.uniEnrollmentNumber || enrollment.uniEnrollmentNumber || '').toUpperCase(),
       programId: programId?.toString() || '',
+      sessionId: sessionId?.toString() || '',
       centerId: centerId?.toString() || '',
+      specialisation: (student.specialisation || enrollment.specialisation || '').toUpperCase(),
+      abcId: (student.abcId || enrollment.abcId || '').toUpperCase(),
+      debId: (student.debId || enrollment.debId || '').toUpperCase(),
       status: student.status || 'active'
     });
     setDialogOpen(true);
@@ -866,10 +918,27 @@ export function StudentsPanel() {
       name: '',
       email: '',
       phone: '',
+      alternativePhone: '',
+      dob: '',
+      gender: '',
+      aadhaarNumber: '',
+      religion: '',
+      caste: '',
+      maritalStatus: '',
+      currentlyWorking: '',
+      fatherName: '',
+      motherName: '',
+      parentMobile: '',
       address: '',
+      pincode: '',
       enrollmentNo: '',
+      uniEnrollmentNumber: '',
       programId: '',
+      sessionId: '',
       centerId: '',
+      specialisation: '',
+      abcId: '',
+      debId: '',
       status: 'pending'
     });
   };
@@ -928,78 +997,280 @@ export function StudentsPanel() {
 
           {canWrite && (
             <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) resetForm(); }}>
-              <DialogContent className="max-w-2xl">
+              <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
-                  <DialogTitle>{editingId ? 'Edit Student' : 'Add New Student'}</DialogTitle>
+                  <DialogTitle>{editingId ? 'Edit Student Data' : 'Add New Student'}</DialogTitle>
                 </DialogHeader>
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <Label>Full Name</Label>
-                  <Input value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} required />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <Label>Email</Label>
-                    <Input type="email" value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} required />
+              <form onSubmit={handleSubmit} className="space-y-5 pt-2">
+                {/* Section 1: Personal Details */}
+                <div className="space-y-3 rounded-xl border p-4 bg-muted/20">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Personal Information</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="sm:col-span-2">
+                      <Label>Full Name <span className="text-destructive">*</span></Label>
+                      <Input
+                        value={formData.name}
+                        onChange={(e) => setFormData({ ...formData, name: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <Label>Date of Birth</Label>
+                      <Input
+                        type="date"
+                        value={formData.dob}
+                        onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <Label>Gender</Label>
+                      <Select value={formData.gender || '__none__'} onValueChange={(value) => setFormData({ ...formData, gender: value === '__none__' ? '' : value })}>
+                        <SelectTrigger><SelectValue placeholder="Select gender" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Not Specified</SelectItem>
+                          <SelectItem value="Male">Male</SelectItem>
+                          <SelectItem value="Female">Female</SelectItem>
+                          <SelectItem value="Other">Other</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Aadhaar Number (12 Digits)</Label>
+                      <Input
+                        value={formData.aadhaarNumber}
+                        onChange={(e) => setFormData({ ...formData, aadhaarNumber: e.target.value.replace(/\D/g, '').slice(0, 12) })}
+                        placeholder="12-digit Aadhaar number"
+                        maxLength={12}
+                      />
+                    </div>
+                    <div>
+                      <Label>Religion</Label>
+                      <Input
+                        value={formData.religion}
+                        onChange={(e) => setFormData({ ...formData, religion: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                        placeholder="e.g. HINDU, MUSLIM, CHRISTIAN"
+                      />
+                    </div>
+                    <div>
+                      <Label>Caste / Category</Label>
+                      <Input
+                        value={formData.caste}
+                        onChange={(e) => setFormData({ ...formData, caste: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                        placeholder="e.g. GENERAL, OBC, SC, ST"
+                      />
+                    </div>
+                    <div>
+                      <Label>Marital Status</Label>
+                      <Select value={formData.maritalStatus || '__none__'} onValueChange={(value) => setFormData({ ...formData, maritalStatus: value === '__none__' ? '' : value })}>
+                        <SelectTrigger><SelectValue placeholder="Select status" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Not Specified</SelectItem>
+                          <SelectItem value="Single">Single</SelectItem>
+                          <SelectItem value="Married">Married</SelectItem>
+                          <SelectItem value="Other">Other</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Currently Working</Label>
+                      <Select value={formData.currentlyWorking || '__none__'} onValueChange={(value) => setFormData({ ...formData, currentlyWorking: value === '__none__' ? '' : value })}>
+                        <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Not Specified</SelectItem>
+                          <SelectItem value="Yes">Yes</SelectItem>
+                          <SelectItem value="No">No</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
-                  <div>
-                    <Label>Phone</Label>
-                    <Input value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} required />
+                </div>
+
+                {/* Section 2: Contact & Family Details */}
+                <div className="space-y-3 rounded-xl border p-4 bg-muted/20">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Contact &amp; Family Details</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <Label>Email <span className="text-destructive">*</span></Label>
+                      <Input
+                        type="email"
+                        value={formData.email}
+                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <Label>Phone <span className="text-destructive">*</span></Label>
+                      <Input
+                        value={formData.phone}
+                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <Label>Alternative Phone</Label>
+                      <Input
+                        value={formData.alternativePhone}
+                        onChange={(e) => setFormData({ ...formData, alternativePhone: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <Label>Parent Mobile</Label>
+                      <Input
+                        value={formData.parentMobile}
+                        onChange={(e) => setFormData({ ...formData, parentMobile: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <Label>Father / Guardian Name</Label>
+                      <Input
+                        value={formData.fatherName}
+                        onChange={(e) => setFormData({ ...formData, fatherName: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                      />
+                    </div>
+                    <div>
+                      <Label>Mother Name</Label>
+                      <Input
+                        value={formData.motherName}
+                        onChange={(e) => setFormData({ ...formData, motherName: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <Label>Present Address <span className="text-destructive">*</span></Label>
+                      <Input
+                        value={formData.address}
+                        onChange={(e) => setFormData({ ...formData, address: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <Label>Pincode</Label>
+                      <Input
+                        value={formData.pincode}
+                        onChange={(e) => setFormData({ ...formData, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })}
+                        maxLength={6}
+                      />
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <Label>Address</Label>
-                  <Input value={formData.address} onChange={(e) => setFormData({...formData, address: e.target.value})} required />
-                </div>
-                <div>
-                  <Label>Admission Number</Label>
-                  <Input value={formData.enrollmentNo} onChange={(e) => setFormData({...formData, enrollmentNo: e.target.value})} required />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <Label>Program</Label>
-                    <Select value={formData.programId} onValueChange={(value) => setFormData({...formData, programId: value})}>
-                      <SelectTrigger><SelectValue placeholder="Select program" /></SelectTrigger>
-                      <SelectContent>
-                        {programs.filter(p => p && (p.id || p.id)).map((prog) => (
-                          <SelectItem key={prog.id || prog.id} value={(prog.id || prog.id).toString()}>
-                            {prog.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+
+                {/* Section 3: Academic & Enrollment Details */}
+                <div className="space-y-3 rounded-xl border p-4 bg-muted/20">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Academic &amp; Enrollment Details</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <Label>Admission Number <span className="text-destructive">*</span></Label>
+                      <Input
+                        value={formData.enrollmentNo}
+                        onChange={(e) => setFormData({ ...formData, enrollmentNo: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <Label>University Enrollment Number</Label>
+                      <Input
+                        value={formData.uniEnrollmentNumber}
+                        onChange={(e) => setFormData({ ...formData, uniEnrollmentNumber: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                        placeholder="Optional"
+                      />
+                    </div>
+                    <div>
+                      <Label>Program</Label>
+                      <Select value={formData.programId} onValueChange={(value) => setFormData({ ...formData, programId: value })}>
+                        <SelectTrigger><SelectValue placeholder="Select program" /></SelectTrigger>
+                        <SelectContent>
+                          {programs.filter(p => p && p.id).map((prog) => (
+                            <SelectItem key={prog.id} value={prog.id.toString()}>
+                              {prog.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Admission Session</Label>
+                      <Select value={formData.sessionId || '__none__'} onValueChange={(value) => setFormData({ ...formData, sessionId: value === '__none__' ? '' : value })}>
+                        <SelectTrigger><SelectValue placeholder="Select session" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Not Assigned</SelectItem>
+                          {sessions.filter(s => s && s.id).map((sess) => (
+                            <SelectItem key={sess.id} value={sess.id.toString()}>
+                              {sess.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Study Center</Label>
+                      <Select value={formData.centerId} onValueChange={(value) => setFormData({ ...formData, centerId: value })}>
+                        <SelectTrigger><SelectValue placeholder="Select center" /></SelectTrigger>
+                        <SelectContent>
+                          {centers.filter(c => c && c.id).map((center) => (
+                            <SelectItem key={center.id} value={center.id.toString()}>
+                              {center.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Specialisation</Label>
+                      <Input
+                        value={formData.specialisation}
+                        onChange={(e) => setFormData({ ...formData, specialisation: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                        placeholder="e.g. GENERAL, FINANCE"
+                      />
+                    </div>
+                    <div>
+                      <Label>ABC ID</Label>
+                      <Input
+                        value={formData.abcId}
+                        onChange={(e) => setFormData({ ...formData, abcId: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                      />
+                    </div>
+                    <div>
+                      <Label>DEB ID</Label>
+                      <Input
+                        value={formData.debId}
+                        onChange={(e) => setFormData({ ...formData, debId: e.target.value.toUpperCase() })}
+                        className="uppercase"
+                      />
+                    </div>
+                    <div>
+                      <Label>Status</Label>
+                      <Select value={formData.status} onValueChange={(value) => setFormData({ ...formData, status: value })}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="pending">Pending</SelectItem>
+                          <SelectItem value="active">Active</SelectItem>
+                          <SelectItem value="hold">Hold</SelectItem>
+                          <SelectItem value="dropout">Dropout</SelectItem>
+                          <SelectItem value="rejected">Rejected</SelectItem>
+                          <SelectItem value="inactive">Inactive</SelectItem>
+                          <SelectItem value="completed">Completed</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
-                  <div>
-                    <Label>Study Center</Label>
-                    <Select value={formData.centerId} onValueChange={(value) => setFormData({...formData, centerId: value})}>
-                      <SelectTrigger><SelectValue placeholder="Select center" /></SelectTrigger>
-                      <SelectContent>
-                        {centers.filter(c => c && (c.id || c.id)).map((center) => (
-                          <SelectItem key={center.id || center.id} value={(center.id || center.id).toString()}>
-                            {center.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
                 </div>
-                <div>
-                  <Label>Status</Label>
-                  <Select value={formData.status} onValueChange={(value) => setFormData({...formData, status: value})}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="pending">Pending</SelectItem>
-                      <SelectItem value="active">Active</SelectItem>
-                      <SelectItem value="hold">Hold</SelectItem>
-                      <SelectItem value="dropout">Dropout</SelectItem>
-                      <SelectItem value="inactive">Inactive</SelectItem>
-                      <SelectItem value="completed">Completed</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex gap-2">
-                  <Button type="submit" className="flex-1">Save</Button>
-                  <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+
+                <div className="flex gap-2 pt-1">
+                  <Button type="submit" className="flex-1" disabled={savingStudent}>
+                    {savingStudent ? 'Saving...' : 'Save Changes'}
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} disabled={savingStudent}>
+                    Cancel
+                  </Button>
                 </div>
               </form>
             </DialogContent>
@@ -1384,6 +1655,11 @@ export function StudentsPanel() {
                           {field.label}
                         </th>
                       ))}
+                      {canWrite && (
+                        <th className="px-3 py-2.5 whitespace-nowrap text-right sticky right-0 bg-slate-100 dark:bg-slate-800/95 border-l">
+                          Actions
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -1417,6 +1693,23 @@ export function StudentsPanel() {
                             {getStudentDisplayFieldValue(student, index, field.key)}
                           </td>
                         ))}
+                        {canWrite && (
+                          <td
+                            className="px-3 py-2 whitespace-nowrap text-right sticky right-0 bg-background/95 border-l"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleEdit(student)}
+                              className="h-7 px-2 text-xs font-medium text-primary hover:bg-primary/10 gap-1"
+                              title="Edit Student Data"
+                            >
+                              <Edit className="w-3.5 h-3.5" />
+                              Edit
+                            </Button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -1758,6 +2051,19 @@ export function StudentsPanel() {
 
                       {/* Action Toolbar */}
                       <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                        {/* Org Admin: Full Edit Student Data */}
+                        {isOrgAdmin && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs font-semibold bg-primary/10 hover:bg-primary/20 border-primary/30 text-primary gap-1.5 shadow-2xs"
+                            onClick={() => handleEdit(selectedStudent)}
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                            Edit Student Data
+                          </Button>
+                        )}
+
                         {/* Add / Edit Uni Enrollment No */}
                         {['ops_admin', 'ops_sub_admin', 'general_manager', 'project_manager', 'employee', 'org_admin', 'superadmin', 'branch_manager'].includes(user?.role || '') && (
                           <Button

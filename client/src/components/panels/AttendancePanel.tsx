@@ -74,7 +74,7 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
     fetchAttendance();
     fetchHolidays();
     if (canViewAll) fetchEmployees();
-  }, []);
+  }, [isPersonalView, canViewAll]);
 
   const fetchHolidays = async () => {
     try {

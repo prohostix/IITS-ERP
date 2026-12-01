@@ -605,6 +605,12 @@ export const getAttendances = asyncHandler(async (req: AuthRequest, res: Respons
 });
 export const getAttendance = getAttendances;
 
+export const getMyAttendance = asyncHandler(async (req: AuthRequest, res: Response, next: any) => {
+  req.query.userId = req.user.id;
+  req.query.employeeId = req.user.id;
+  return getAttendances(req, res, next);
+});
+
 export const getAttendanceById = asyncHandler(async (req: AuthRequest, res: Response) => {
   const attendance = await prisma.attendance.findUnique({ where: { id: req.params.id }, include: { user: true } });
   if (!attendance) {

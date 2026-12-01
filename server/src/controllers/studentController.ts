@@ -349,7 +349,10 @@ export const createStudent = asyncHandler(async (req: AuthRequest, res: Response
 });
 
 export const updateStudent = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const studentExists = await prisma.student.findUnique({ where: { id: req.params.id } });
+  const studentExists = await prisma.student.findUnique({
+    where: { id: req.params.id },
+    include: { enrollments: { select: { id: true } } }
+  });
   if (!studentExists) {
     res.status(404).json({ success: false, message: 'Student not found' });
     return;
@@ -362,17 +365,219 @@ export const updateStudent = asyncHandler(async (req: AuthRequest, res: Response
       return;
     }
   }
-  const student = await prisma.student.update({
-    where: { id: req.params.id },
-    data: req.body
-  });
 
-  if (req.body.uniEnrollmentNumber !== undefined) {
-    await prisma.enrollment.updateMany({
-      where: { studentId: req.params.id },
-      data: { uniEnrollmentNumber: req.body.uniEnrollmentNumber }
-    });
+  const body = req.body || {};
+  const toUpperOrNull = (val: any) => {
+    if (val === undefined) return undefined;
+    const s = String(val ?? '').trim();
+    return s ? s.toUpperCase() : null;
+  };
+  const toTrimOrNull = (val: any) => {
+    if (val === undefined) return undefined;
+    const s = String(val ?? '').trim();
+    return s ? s : null;
+  };
+
+  // Validate Aadhaar if provided and non-empty
+  if (body.aadhaarNumber !== undefined && String(body.aadhaarNumber ?? '').trim() !== '') {
+    const cleanedAadhaar = String(body.aadhaarNumber).replace(/\D/g, '');
+    if (!/^\d{12}$/.test(cleanedAadhaar)) {
+      res.status(400).json({ success: false, message: 'Aadhaar Number must be exactly 12 digits' });
+      return;
+    }
+    body.aadhaarNumber = cleanedAadhaar;
   }
+
+  const studentData: any = {};
+  const enrollmentData: any = {};
+
+  if (body.name !== undefined) {
+    const cleanName = String(body.name ?? '').trim().toUpperCase();
+    if (cleanName) {
+      studentData.name = cleanName;
+      enrollmentData.studentName = cleanName;
+    }
+  }
+  if (body.phone !== undefined) {
+    const cleanPhone = String(body.phone ?? '').trim();
+    if (cleanPhone) {
+      studentData.phone = cleanPhone;
+      enrollmentData.studentPhone = cleanPhone;
+    }
+  }
+  if (body.address !== undefined) {
+    const cleanAddr = String(body.address ?? '').trim().toUpperCase();
+    studentData.address = cleanAddr;
+    enrollmentData.studentAddress = cleanAddr;
+  }
+  if (body.enrollmentNo !== undefined) {
+    const cleanEnr = String(body.enrollmentNo ?? '').trim().toUpperCase();
+    if (cleanEnr) {
+      studentData.enrollmentNo = cleanEnr;
+    }
+  }
+  if (body.uniEnrollmentNumber !== undefined) {
+    const val = toUpperOrNull(body.uniEnrollmentNumber);
+    studentData.uniEnrollmentNumber = val;
+    enrollmentData.uniEnrollmentNumber = val;
+  }
+  if (body.programId !== undefined && String(body.programId).trim()) {
+    studentData.programId = String(body.programId).trim();
+    enrollmentData.programId = String(body.programId).trim();
+  }
+  if (body.centerId !== undefined && String(body.centerId).trim()) {
+    studentData.centerId = String(body.centerId).trim();
+    enrollmentData.studyCenterId = String(body.centerId).trim();
+  }
+  if (body.sessionId !== undefined) {
+    const val = toTrimOrNull(body.sessionId);
+    studentData.sessionId = val;
+    if (val) enrollmentData.sessionId = val;
+  }
+  if (body.specialisation !== undefined) {
+    const val = toUpperOrNull(body.specialisation);
+    studentData.specialisation = val;
+    enrollmentData.specialisation = val;
+  }
+  if (body.abcId !== undefined) {
+    const val = toUpperOrNull(body.abcId);
+    studentData.abcId = val;
+    enrollmentData.abcId = val;
+  }
+  if (body.debId !== undefined) {
+    const val = toUpperOrNull(body.debId);
+    studentData.debId = val;
+    enrollmentData.debId = val;
+  }
+  if (body.aadhaarNumber !== undefined) {
+    const val = toTrimOrNull(body.aadhaarNumber);
+    studentData.aadhaarNumber = val;
+    enrollmentData.aadhaarNumber = val;
+  }
+  if (body.dob !== undefined) {
+    const val = toTrimOrNull(body.dob);
+    studentData.dob = val;
+    enrollmentData.dob = val;
+  }
+  if (body.gender !== undefined) {
+    const val = toTrimOrNull(body.gender);
+    studentData.gender = val;
+    enrollmentData.gender = val;
+  }
+  if (body.religion !== undefined) {
+    const val = toUpperOrNull(body.religion);
+    studentData.religion = val;
+    enrollmentData.religion = val;
+  }
+  if (body.caste !== undefined) {
+    const val = toUpperOrNull(body.caste);
+    studentData.caste = val;
+    enrollmentData.caste = val;
+  }
+  if (body.fatherName !== undefined) {
+    const val = toUpperOrNull(body.fatherName);
+    studentData.fatherName = val;
+    enrollmentData.fatherName = val;
+  }
+  if (body.motherName !== undefined) {
+    const val = toUpperOrNull(body.motherName);
+    studentData.motherName = val;
+    enrollmentData.motherName = val;
+  }
+  if (body.parentMobile !== undefined) {
+    const val = toTrimOrNull(body.parentMobile);
+    studentData.parentMobile = val;
+    enrollmentData.parentMobile = val;
+  }
+  if (body.pincode !== undefined) {
+    const val = toTrimOrNull(body.pincode);
+    studentData.pincode = val;
+    enrollmentData.pincode = val;
+  }
+  if (body.alternativePhone !== undefined) {
+    const val = toTrimOrNull(body.alternativePhone);
+    studentData.alternativePhone = val;
+    enrollmentData.alternativePhone = val;
+  }
+  if (body.maritalStatus !== undefined) {
+    const val = toTrimOrNull(body.maritalStatus);
+    studentData.maritalStatus = val;
+    enrollmentData.maritalStatus = val;
+  }
+  if (body.currentlyWorking !== undefined) {
+    const val = toTrimOrNull(body.currentlyWorking);
+    studentData.currentlyWorking = val;
+    enrollmentData.currentlyWorking = val;
+  }
+  if (body.status !== undefined && String(body.status).trim()) {
+    studentData.status = String(body.status).trim();
+  }
+
+  // Handle email change safely (Student.email references User.email)
+  let newEmail: string | undefined;
+  if (body.email !== undefined) {
+    const cleanedEmail = String(body.email ?? '').trim().toLowerCase();
+    if (cleanedEmail && cleanedEmail !== studentExists.email.toLowerCase()) {
+      const existingUser = await prisma.user.findUnique({ where: { email: cleanedEmail } });
+      if (existingUser) {
+        res.status(400).json({ success: false, message: 'Email is already in use by another user account' });
+        return;
+      }
+      const existingStudent = await prisma.student.findUnique({ where: { email: cleanedEmail } });
+      if (existingStudent && existingStudent.id !== studentExists.id) {
+        res.status(400).json({ success: false, message: 'Email is already in use by another student' });
+        return;
+      }
+      newEmail = cleanedEmail;
+      enrollmentData.studentEmail = cleanedEmail;
+    }
+  }
+
+  const student = await prisma.$transaction(async (tx) => {
+    // Sync linked User record (email change cascades to Student.email via FK ON UPDATE CASCADE)
+    const userUpdates: any = {};
+    if (newEmail) userUpdates.email = newEmail;
+    if (studentData.name) userUpdates.name = studentData.name;
+    if (studentData.phone) userUpdates.phone = studentData.phone;
+
+    if (Object.keys(userUpdates).length > 0) {
+      const linkedUser = await tx.user.findUnique({ where: { email: studentExists.email } });
+      if (linkedUser) {
+        await tx.user.update({
+          where: { id: linkedUser.id },
+          data: userUpdates
+        });
+      } else if (newEmail) {
+        studentData.email = newEmail;
+      }
+    }
+
+    const updated = await tx.student.update({
+      where: { id: req.params.id },
+      data: studentData
+    });
+
+    // Sync matching fields to linked Enrollment record(s)
+    if (Object.keys(enrollmentData).length > 0) {
+      await tx.enrollment.updateMany({
+        where: { studentId: req.params.id },
+        data: enrollmentData
+      });
+    }
+
+    // If enrollmentNo changed and student has a single enrollment, sync enrollmentNumber if unique
+    if (studentData.enrollmentNo && studentData.enrollmentNo !== studentExists.enrollmentNo && studentExists.enrollments.length === 1) {
+      const conflict = await tx.enrollment.findUnique({ where: { enrollmentNumber: studentData.enrollmentNo } });
+      if (!conflict) {
+        await tx.enrollment.update({
+          where: { id: studentExists.enrollments[0].id },
+          data: { enrollmentNumber: studentData.enrollmentNo }
+        });
+      }
+    }
+
+    return updated;
+  });
 
   res.status(200).json({ success: true, data: student });
 });
