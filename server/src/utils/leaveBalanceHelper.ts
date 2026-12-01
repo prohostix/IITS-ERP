@@ -66,6 +66,45 @@ export function countWorkingLeaveDaysInRange(
   return workingLeaveDays;
 }
 
+export function countDeduplicatedLeaveDaysInRange(
+  leaves: Array<{ type: string; status?: string; startDate: Date | string; endDate: Date | string; isHalfDay?: boolean | null }>,
+  leaveType: string,
+  rangeStart: Date,
+  rangeEnd: Date,
+  workingDays: string[],
+  holidayKeySet: Set<string>,
+  statuses?: string[]
+): number {
+  const dayWeights = new Map<string, number>();
+
+  for (const lr of leaves) {
+    if (lr.type !== leaveType) continue;
+    if (statuses && lr.status && !statuses.includes(lr.status)) continue;
+
+    const s = new Date(Math.max(new Date(lr.startDate).getTime(), rangeStart.getTime()));
+    const e = new Date(Math.min(new Date(lr.endDate).getTime(), rangeEnd.getTime()));
+    const sDay = Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate());
+    const eDay = Date.UTC(e.getUTCFullYear(), e.getUTCMonth(), e.getUTCDate());
+    if (eDay < sDay) continue;
+
+    const weight = lr.isHalfDay ? 0.5 : 1;
+    const cur = new Date(sDay);
+    while (cur.getTime() <= eDay) {
+      const k = `${cur.getUTCFullYear()}-${String(cur.getUTCMonth() + 1).padStart(2, '0')}-${String(cur.getUTCDate()).padStart(2, '0')}`;
+      const dow = cur.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+      if (workingDays.includes(dow) && !holidayKeySet.has(k)) {
+        dayWeights.set(k, Math.max(dayWeights.get(k) || 0, weight));
+      }
+      if (lr.isHalfDay) break;
+      cur.setUTCDate(cur.getUTCDate() + 1);
+    }
+  }
+
+  let total = 0;
+  for (const w of dayWeights.values()) total += w;
+  return Number(total.toFixed(2));
+}
+
 export function buildMonthlyUsageMap(
   leaves: Array<{ type: string; status?: string; startDate: Date | string; endDate: Date | string; isHalfDay?: boolean | null }>,
   year: number,
@@ -75,20 +114,19 @@ export function buildMonthlyUsageMap(
   approvedOnly = true
 ): Record<number, number> {
   const usedByMonth: Record<number, number> = {};
+  const statuses = approvedOnly ? ['approved'] : undefined;
   for (let m = 0; m < 12; m++) {
-    usedByMonth[m] = 0;
-  }
-  for (const lr of leaves) {
-    if (lr.type !== leaveType) continue;
-    if (approvedOnly && lr.status && lr.status !== 'approved') continue;
-    for (let m = 0; m < 12; m++) {
-      const mStart = new Date(Date.UTC(year, m, 1, 0, 0, 0, 0));
-      const mEnd = new Date(Date.UTC(year, m + 1, 0, 23, 59, 59, 999));
-      const days = countWorkingLeaveDaysInRange(lr, mStart, mEnd, workingDays, holidayKeySet);
-      if (days > 0) {
-        usedByMonth[m] = Number((usedByMonth[m] + days).toFixed(2));
-      }
-    }
+    const mStart = new Date(Date.UTC(year, m, 1, 0, 0, 0, 0));
+    const mEnd = new Date(Date.UTC(year, m + 1, 0, 23, 59, 59, 999));
+    usedByMonth[m] = countDeduplicatedLeaveDaysInRange(
+      leaves,
+      leaveType,
+      mStart,
+      mEnd,
+      workingDays,
+      holidayKeySet,
+      statuses
+    );
   }
   return usedByMonth;
 }

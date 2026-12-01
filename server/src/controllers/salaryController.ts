@@ -7,7 +7,7 @@ import {
   parseCarryForwardRules,
   buildMonthlyUsageMap,
   computeMonthlyFifoCarryForward,
-  countWorkingLeaveDaysInRange,
+  countDeduplicatedLeaveDaysInRange,
 } from '../utils/leaveBalanceHelper.js';
 
 export const getSalaryConfigs = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -267,9 +267,15 @@ export const getLeaveAllocations = asyncHandler(async (req: AuthRequest, res: Re
       const isMonthly = baseVal > 0 && baseVal <= 4;
       const usedByMonth = buildMonthlyUsageMap(userLeaves, year, typeKey, workingDays, holidayKeySet, true);
       const usedInMonth = usedByMonth[monthIdx] || 0;
-      const usedInYear = userLeaves
-        .filter((lr) => lr.type === typeKey)
-        .reduce((s, lr) => s + countWorkingLeaveDaysInRange(lr, yearStart, yearEnd, workingDays, holidayKeySet), 0);
+      const usedInYear = countDeduplicatedLeaveDaysInRange(
+        userLeaves,
+        typeKey,
+        yearStart,
+        yearEnd,
+        workingDays,
+        holidayKeySet,
+        ['approved']
+      );
 
       if (isMonthly) {
         const rule = cfRules.find((r) => r.leaveType === typeKey);

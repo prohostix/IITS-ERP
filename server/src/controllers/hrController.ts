@@ -9,6 +9,7 @@ import {
   parseCarryForwardRules,
   buildMonthlyUsageMap,
   computeMonthlyFifoCarryForward,
+  countDeduplicatedLeaveDaysInRange,
 } from '../utils/leaveBalanceHelper.js';
 
 async function resolveLeaveStakeholders(organizationId: string, employeeUserId: string) {
@@ -398,26 +399,10 @@ export async function computeUserLeaveBalance(userId: string, organizationId: st
   const priorMonthsEnd = month > 0 ? new Date(Date.UTC(year, month, 0, 23, 59, 59, 999)) : null;
 
   const buildTypeBalance = (typeKey: string, allocatedVal: number) => {
-    let usedThisMonth = 0;
-    let pendingThisMonth = 0;
-    let usedThisYear = 0;
-    let pendingThisYear = 0;
-    let usedPriorMonths = 0;
-
-    for (const lr of leaves) {
-      if (lr.type !== typeKey) continue;
-      const mDays = countDaysInRange(lr, monthStart, monthEnd);
-      const yDays = countDaysInRange(lr, yearStart, yearEnd);
-      const pDays = priorMonthsEnd ? countDaysInRange(lr, yearStart, priorMonthsEnd) : 0;
-      if (lr.status === 'approved') {
-        usedThisMonth += mDays;
-        usedThisYear += yDays;
-        usedPriorMonths += pDays;
-      } else {
-        pendingThisMonth += mDays;
-        pendingThisYear += yDays;
-      }
-    }
+    const usedThisMonth = countDeduplicatedLeaveDaysInRange(leaves, typeKey, monthStart, monthEnd, orgWorkingDays, holidayKeySet, ['approved']);
+    const pendingThisMonth = countDeduplicatedLeaveDaysInRange(leaves, typeKey, monthStart, monthEnd, orgWorkingDays, holidayKeySet, ['pending', 'dept_approved']);
+    const usedThisYear = countDeduplicatedLeaveDaysInRange(leaves, typeKey, yearStart, yearEnd, orgWorkingDays, holidayKeySet, ['approved']);
+    const pendingThisYear = countDeduplicatedLeaveDaysInRange(leaves, typeKey, yearStart, yearEnd, orgWorkingDays, holidayKeySet, ['pending', 'dept_approved']);
 
     const rule = cfRules.find((r: any) => r.leaveType === typeKey);
     const isMonthlyQuota = allocatedVal > 0 && allocatedVal <= 4;
@@ -606,6 +591,23 @@ export const createLeaveRequest = asyncHandler(async (req: AuthRequest, res: Res
   // Calculate required working days (excluding Sundays & org Holidays)
   const start = new Date(startDate);
   const end = new Date(endDate);
+
+  // Prevent duplicate / overlapping leave requests for the same dates
+  const overlappingLeave = await prisma.leaveRequest.findFirst({
+    where: {
+      userId: req.user.id,
+      status: { in: ['pending', 'dept_approved', 'approved'] },
+      startDate: { lte: end },
+      endDate: { gte: start },
+    },
+    select: { id: true, type: true, status: true, startDate: true, endDate: true },
+  });
+  if (overlappingLeave) {
+    return res.status(400).json({
+      success: false,
+      message: `An overlapping ${overlappingLeave.status} ${overlappingLeave.type} leave request already exists for ${new Date(overlappingLeave.startDate).toISOString().slice(0, 10)} to ${new Date(overlappingLeave.endDate).toISOString().slice(0, 10)}.`,
+    });
+  }
   let requiredDays = 0;
   if (isHalfDay) {
     requiredDays = 0.5;
