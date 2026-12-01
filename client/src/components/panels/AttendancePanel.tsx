@@ -49,10 +49,11 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   const [employeeMonthlyAttendance, setEmployeeMonthlyAttendance] = useState<any[]>([]);
   const [monthlyLoading, setMonthlyLoading] = useState(false);
+  const showMonthlyView = !canViewAll || selectedEmployeeId !== 'all';
 
   // Date Filtering & View Mode States
   const [dateFilter, setDateFilter] = useState<Date | undefined>(new Date());
-  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'calendar'>(!canViewAll ? 'calendar' : 'list');
   const [statusTab, setStatusTab] = useState<'all' | 'present' | 'absent' | 'late' | 'leave'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -71,6 +72,9 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
   });
 
   useEffect(() => {
+    if (!canViewAll) {
+      setViewMode('calendar');
+    }
     fetchAttendance();
     fetchHolidays();
     if (canViewAll) fetchEmployees();
@@ -84,20 +88,23 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
   };
 
   useEffect(() => {
-    if (selectedEmployeeId !== 'all') {
+    if (showMonthlyView) {
       fetchEmployeeMonthlyAttendance();
     }
-  }, [selectedEmployeeId, currentMonth]);
+  }, [selectedEmployeeId, currentMonth, canViewAll, isPersonalView]);
 
   const fetchEmployeeMonthlyAttendance = async () => {
     setMonthlyLoading(true);
     try {
       const monthStart = format(startOfMonth(currentMonth), 'yyyy-MM-dd');
       const monthEnd = format(endOfMonth(currentMonth), 'yyyy-MM-dd');
-      const res = await api.get(`/hr/attendance?employeeId=${selectedEmployeeId}&startDate=${monthStart}&endDate=${monthEnd}`);
+      const url = !canViewAll
+        ? `/hr/attendance/my?startDate=${monthStart}&endDate=${monthEnd}`
+        : `/hr/attendance?employeeId=${selectedEmployeeId}&startDate=${monthStart}&endDate=${monthEnd}`;
+      const res = await api.get(url);
       setEmployeeMonthlyAttendance(res.data.data || []);
     } catch (error) {
-      toast.error('Failed to load employee monthly attendance');
+      toast.error('Failed to load monthly attendance');
     } finally {
       setMonthlyLoading(false);
     }
@@ -256,10 +263,10 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
   };
 
   const handleExportCSV = () => {
-    if (selectedEmployeeId !== 'all') {
-      const currentEmp = employees.find(e => String(e.id) === String(selectedEmployeeId));
+    if (showMonthlyView) {
+      const currentEmp = !canViewAll ? user : employees.find(e => String(e.id) === String(selectedEmployeeId));
       if (!employeeMonthlyAttendance || employeeMonthlyAttendance.length === 0) {
-        toast.error('No monthly attendance records to export for this employee');
+        toast.error('No monthly attendance records to export');
         return;
       }
       const headers = ['Date', 'Status', 'Check In', 'Check Out', 'Late Minutes', 'Working Hours', 'WFH', 'Notes'];
@@ -576,7 +583,16 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
     );
   };
 
-  const selectedEmp = employees.find(e => String(e.id) === String(selectedEmployeeId));
+  const selectedEmp = !canViewAll
+    ? {
+        id: user?.id,
+        name: user?.name,
+        email: user?.email,
+        designation: (user as any)?.designation,
+        role: user?.role,
+        department: (user as any)?.department,
+      }
+    : employees.find(e => String(e.id) === String(selectedEmployeeId));
 
   const renderEmployeeMonthlyView = () => {
     const monthStart = startOfMonth(currentMonth);
@@ -755,14 +771,16 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
                   <Download className="w-3.5 h-3.5" /> Export CSV
                 </Button>
 
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 text-xs gap-1.5 text-muted-foreground hover:text-foreground"
-                  onClick={() => setSelectedEmployeeId('all')}
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" /> Back to All Staff
-                </Button>
+                {canViewAll && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs gap-1.5 text-muted-foreground hover:text-foreground"
+                    onClick={() => setSelectedEmployeeId('all')}
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Back to All Staff
+                  </Button>
+                )}
               </div>
             </div>
           </CardContent>
@@ -1144,8 +1162,8 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
             </div>
           )}
           
-          {/* If viewing All Staff: show Single-day date picker; If viewing individual employee: show Month selector */}
-          {selectedEmployeeId === 'all' ? (
+          {/* If viewing All Staff: show Single-day date picker; If viewing individual/personal monthly: show Month selector */}
+          {!showMonthlyView ? (
             <Popover>
               <PopoverTrigger asChild>
                 <Button variant="outline" className={cn("w-[220px] justify-start text-left font-normal text-xs", !dateFilter && "text-muted-foreground")}>
@@ -1363,8 +1381,8 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
         </div>
       </div>
 
-      {/* Conditionally Render: Individual Employee Monthly View vs All Staff Daily View */}
-      {selectedEmployeeId !== 'all' ? (
+      {/* Conditionally Render: Individual/Personal Monthly View vs All Staff Daily View */}
+      {showMonthlyView ? (
         renderEmployeeMonthlyView()
       ) : (
         <>
