@@ -984,22 +984,26 @@ async function generatePayrollCore(req: AuthRequest, month: string, isSmart: boo
               }
             }
 
-            // Evaluate Early Leaving (checkOut earlier than expected shift/day checkOutTime beyond grace; skip overnight shifts)
-            if (att.checkOut && sched.expectedOutMins > sched.expectedMins) {
+            // Evaluate Early Leaving (checkOut earlier than expected shift/day checkOutTime beyond grace; skip overnight shifts, next-day checkouts, and system auto-punch-outs)
+            const isSystemAutoOut = Boolean((att.checkOutLocation as any)?.systemAutoPunchOut);
+            if (att.checkOut && !isSystemAutoOut && sched.expectedOutMins > sched.expectedMins) {
               const outD = new Date(att.checkOut);
               if (!isNaN(outD.getTime())) {
                 const istOut = new Date(outD.getTime() + 5.5 * 60 * 60 * 1000);
-                const outMins = istOut.getUTCHours() * 60 + istOut.getUTCMinutes();
-                const earlyDiff = sched.expectedOutMins - outMins;
-                if (earlyDiff > earlyLeaveGraceMinutes) {
-                  earlyLeaveDays += 1;
-                  totalEarlyLeaveMinutes += earlyDiff;
-                  const deductibleEarly =
-                    earlyLeaveDeductMode === 'from_start'
-                      ? earlyDiff
-                      : Math.max(0, earlyDiff - earlyLeaveGraceMinutes);
-                  if (earlyLeaveDeductionEnabled && isLateDeductionEnabled) {
-                    totalDeductibleEarlyMinutes += deductibleEarly;
+                const outDateStr = istOut.toISOString().slice(0, 10);
+                if (outDateStr === dayStr) {
+                  const outMins = istOut.getUTCHours() * 60 + istOut.getUTCMinutes();
+                  const earlyDiff = sched.expectedOutMins - outMins;
+                  if (earlyDiff > earlyLeaveGraceMinutes) {
+                    earlyLeaveDays += 1;
+                    totalEarlyLeaveMinutes += earlyDiff;
+                    const deductibleEarly =
+                      earlyLeaveDeductMode === 'from_start'
+                        ? earlyDiff
+                        : Math.max(0, earlyDiff - earlyLeaveGraceMinutes);
+                    if (earlyLeaveDeductionEnabled && isLateDeductionEnabled) {
+                      totalDeductibleEarlyMinutes += deductibleEarly;
+                    }
                   }
                 }
               }

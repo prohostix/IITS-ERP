@@ -544,8 +544,11 @@ export const getAttendances = asyncHandler(async (req: AuthRequest, res: Respons
     let isEarlyLeave = false;
     let earlyLeaveMinutes = 0;
 
+    const isSystemAutoOut = Boolean((a.checkOutLocation as any)?.systemAutoPunchOut);
+
     if (
       a.checkOut &&
+      !isSystemAutoOut &&
       !['absent', 'leave', 'half_day'].includes(a.status) &&
       !a.isHalfDay &&
       !empShift?.isOpenShift
@@ -555,6 +558,7 @@ export const getAttendances = asyncHandler(async (req: AuthRequest, res: Respons
         attDate.getUTCHours() === 18 && attDate.getUTCMinutes() === 30
           ? new Date(attDate.getTime() + 5.5 * 60 * 60 * 1000)
           : attDate;
+      const attDateStr = adjustedDate.toISOString().slice(0, 10);
       const dow = adjustedDate.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
       const ov = dayOverrides.find((o: any) => o?.day === dow);
       const expInStr = ov?.checkInTime || empShift?.startTime || oh?.checkInTime || '09:00';
@@ -565,11 +569,15 @@ export const getAttendances = asyncHandler(async (req: AuthRequest, res: Respons
       const outDate = new Date(a.checkOut);
       if (expectedOutMins > expectedInMins && !isNaN(outDate.getTime())) {
         const istOut = new Date(outDate.getTime() + 5.5 * 60 * 60 * 1000);
-        const outMins = istOut.getUTCHours() * 60 + istOut.getUTCMinutes();
-        const earlyDiff = expectedOutMins - outMins;
-        if (earlyDiff > earlyLeaveGraceMins) {
-          isEarlyLeave = true;
-          earlyLeaveMinutes = earlyDiff;
+        const outDateStr = istOut.toISOString().slice(0, 10);
+        // Only evaluate early leaving if checkOut occurred on the same IST calendar day
+        if (outDateStr === attDateStr) {
+          const outMins = istOut.getUTCHours() * 60 + istOut.getUTCMinutes();
+          const earlyDiff = expectedOutMins - outMins;
+          if (earlyDiff > earlyLeaveGraceMins) {
+            isEarlyLeave = true;
+            earlyLeaveMinutes = earlyDiff;
+          }
         }
       }
     }
