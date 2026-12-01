@@ -185,6 +185,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
     specialisation: '',
     abcId: '',
     debId: '',
+    aadhaarNumber: '',
     dob: '',
     gender: '',
     religion: '',
@@ -210,12 +211,13 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
   const [academicDetails, setAcademicDetails] = useState<StructuredAcademicDetails>(emptyAcademicDetails);
 
   const updateAcademicLevel = (level: keyof StructuredAcademicDetails, field: keyof AcademicLevelInfo, val: string) => {
+    const normalizedVal = field === 'boardUniversity' || field === 'subject' ? val.toUpperCase() : val;
     setAcademicDetails(prev => {
       const next = {
         ...prev,
         [level]: {
           ...prev[level],
-          [field]: val
+          [field]: normalizedVal
         }
       };
       setEducationList(structuredToEducationList(next));
@@ -545,14 +547,14 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
     return defaultRequired;
   };
 
-  const renderField = (key: string, label: string, type: 'text' | 'date' | 'file' | 'number' | 'tel' | 'select' = 'text', options?: string[]) => {
+  const renderField = (key: string, label: string, type: 'text' | 'date' | 'file' | 'number' | 'tel' | 'select' = 'text', options?: string[], defaultRequired = false) => {
     const config = centerConfig?.customEnrollmentFields;
     const parsedConfig = typeof config === 'string' ? JSON.parse(config) : config;
-    const status = parsedConfig?.[key] || 'optional';
+    const status = parsedConfig?.[key] || (defaultRequired ? 'required' : 'optional');
 
-    if (status === 'hidden') return null;
+    if (status === 'hidden' && !defaultRequired) return null;
 
-    const isRequired = isFieldMandatory(key, false);
+    const isRequired = isFieldMandatory(key, defaultRequired);
 
     if (type === 'file') {
       return (
@@ -611,10 +613,17 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
         <Input
           type={type}
           inputMode={type === 'number' || type === 'tel' ? 'numeric' : undefined}
-          value={(form as any)[key]}
+          maxLength={key === 'aadhaarNumber' ? 12 : undefined}
+          className={type === 'text' ? 'uppercase' : undefined}
+          value={(form as any)[key] || ''}
           onChange={e => {
             let val = e.target.value;
-            if (key.toLowerCase().includes('phone')) val = val.replace(/\D/g, '');
+            if (key.toLowerCase().includes('phone') || key === 'aadhaarNumber' || key === 'pincode') {
+              val = val.replace(/\D/g, '');
+              if (key === 'aadhaarNumber') val = val.slice(0, 12);
+            } else if (type === 'text') {
+              val = val.toUpperCase();
+            }
             setForm(f => ({ ...f, [key]: val }));
           }}
           placeholder={`Enter ${label.toLowerCase()}`}
@@ -639,13 +648,17 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
       return;
     }
     
-    // Validate standard base required fields
-    const baseRequired = ['studentName', 'studentEmail', 'studentPhone', 'studentAddress'];
+    // Validate standard base required fields (DOB is strictly mandatory)
+    const baseRequired = ['studentName', 'studentEmail', 'studentPhone', 'dob', 'studentAddress'];
     const missing = [];
     for (const key of baseRequired) {
       if (!(form as any)[key]?.trim()) {
-        missing.push(key);
+        missing.push(key === 'dob' ? 'Date of Birth' : key);
       }
+    }
+    if (form.aadhaarNumber && !/^\d{12}$/.test(form.aadhaarNumber)) {
+      toast.error('Aadhaar Number must be exactly 12 digits');
+      return;
     }
     
     // Validate branch customized required fields
@@ -854,13 +867,18 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
         return false;
       }
     } else if (stepNum === 2) {
-      // Validate Step 2: studentName, studentEmail, studentPhone, studentAddress
-      const baseRequired = ['studentName', 'studentEmail', 'studentPhone', 'studentAddress'];
+      // Validate Step 2: studentName, studentEmail, studentPhone, dob, studentAddress
+      const baseRequired = ['studentName', 'studentEmail', 'studentPhone', 'dob', 'studentAddress'];
       for (const key of baseRequired) {
-        if (isFieldMandatory(key, true) && !(form as any)[key]?.trim()) {
-          toast.error(`Field '${key.replace('student', '')}' is required`);
+        const mustRequire = key === 'dob' ? true : isFieldMandatory(key, true);
+        if (mustRequire && !(form as any)[key]?.trim()) {
+          toast.error(`Field '${key === 'dob' ? 'Date of Birth' : key.replace('student', '')}' is required`);
           return false;
         }
+      }
+      if (form.aadhaarNumber && !/^\d{12}$/.test(form.aadhaarNumber)) {
+        toast.error('Aadhaar Number must be exactly 12 digits');
+        return false;
       }
       if (emailUnique === false) {
         toast.error('An application with this email already exists for the selected program & intake.');
@@ -1213,7 +1231,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label>Full Name {isFieldMandatory('studentName', true) && <span className="text-destructive">*</span>}</Label>
-                  <Input value={form.studentName} onChange={e => setForm(f => ({ ...f, studentName: e.target.value }))} placeholder="Student's name" />
+                  <Input className="uppercase" value={form.studentName} onChange={e => setForm(f => ({ ...f, studentName: e.target.value.toUpperCase() }))} placeholder="STUDENT'S FULL NAME (CAPITAL LETTERS)" />
                 </div>
                 <div className="space-y-1">
                   <Label>Email Address {isFieldMandatory('studentEmail', true) && <span className="text-destructive">*</span>}</Label>
@@ -1226,12 +1244,13 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                   <Label>Phone Number {isFieldMandatory('studentPhone', true) && <span className="text-destructive">*</span>}</Label>
                   <Input type="tel" inputMode="numeric" pattern="[0-9]*" value={form.studentPhone} onChange={e => setForm(f => ({ ...f, studentPhone: e.target.value.replace(/\D/g, '') }))} placeholder="Primary phone" />
                 </div>
-                {renderField('dob', 'Date of Birth', 'date')}
-                {renderField('gender', 'Gender', 'select', ['Male', 'Female', 'Other'])}
+                {renderField('dob', 'Date of Birth', 'date', undefined, true)}
+                {renderField('aadhaarNumber', 'Aadhaar Number (12 digits)', 'tel')}
+                {renderField('gender', 'Gender', 'select', ['MALE', 'FEMALE', 'OTHER'])}
                 {renderField('alternativePhone', 'Alternative Phone', 'tel')}
                 <div className="space-y-1 md:col-span-2">
                   <Label>Home Address {isFieldMandatory('studentAddress', true) && <span className="text-destructive">*</span>}</Label>
-                  <Input value={form.studentAddress} onChange={e => setForm(f => ({ ...f, studentAddress: e.target.value }))} placeholder="Permanent address" />
+                  <Input className="uppercase" value={form.studentAddress} onChange={e => setForm(f => ({ ...f, studentAddress: e.target.value.toUpperCase() }))} placeholder="PERMANENT ADDRESS (CAPITAL LETTERS)" />
                 </div>
                 {renderField('pincode', 'Pincode')}
                 {renderField('maritalStatus', 'Marital Status', 'select', ['Single', 'Married', 'Divorced', 'Widowed'])}

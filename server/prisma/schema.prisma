@@ -484,6 +484,7 @@ model Student {
   specialisation      String?
   abcId               String?
   debId               String?
+  aadhaarNumber       String?
   dob                 String?
   gender              String?
   religion            String?
@@ -899,6 +900,7 @@ model Enrollment {
   specialisation       String?
   abcId                String?
   debId                String?
+  aadhaarNumber        String?
   dob                  String?
   gender               String?
   religion             String?

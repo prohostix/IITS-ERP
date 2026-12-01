@@ -38,6 +38,7 @@ export const STUDENT_DISPLAY_FIELDS: StudentDisplayField[] = [
   { key: 'mother_name', label: 'Mother Name' },
   { key: 'sex', label: 'Sex' },
   { key: 'dob', label: 'Date of Birth' },
+  { key: 'aadhaar_number', label: 'Aadhaar Number', isDefault: true },
   { key: 'mobile', label: 'Mobile', isDefault: true },
   { key: 'email', label: 'Email', isDefault: true },
   { key: 'present_address', label: 'Present Address' },
@@ -256,6 +257,8 @@ export const getStudentDisplayFieldValue = (student: any, index: number, fieldKe
       return student?.gender || enrollment?.gender || '-';
     case 'dob':
       return formatDateVal(student?.dob || enrollment?.dob);
+    case 'aadhaar_number':
+      return student?.aadhaarNumber || enrollment?.aadhaarNumber || '-';
     case 'mobile':
       return student?.phone || enrollment?.studentPhone || '-';
     case 'email':
@@ -1996,6 +1999,10 @@ export function StudentsPanel() {
                           <div>
                             <span className="text-muted-foreground font-medium block">Gender</span>
                             <p className="font-semibold text-foreground mt-0.5 capitalize">{selectedStudent.gender || enrollment.gender || 'N/A'}</p>
+                          </div>
+                          <div>
+                            <span className="text-muted-foreground font-medium block">Aadhaar Number</span>
+                            <p className="font-semibold font-mono text-foreground mt-0.5">{selectedStudent.aadhaarNumber || enrollment.aadhaarNumber || 'N/A'}</p>
                           </div>
                           {(fatherName || motherName) && (
                             <>

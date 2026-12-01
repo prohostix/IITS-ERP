@@ -224,17 +224,78 @@ export const checkEmailUniqueness = asyncHandler(async (req: AuthRequest, res: R
   }
 });
 
+function toUpperText(val: any): any {
+  return typeof val === 'string' ? val.trim().toUpperCase() : val;
+}
+
+function uppercaseEducationalDetails(raw: any): any {
+  const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!Array.isArray(parsed)) return parsed || [];
+  return parsed.map((item: any) => {
+    if (!item || typeof item !== 'object') return item;
+    const out: any = { ...item };
+    for (const k of ['qualification', 'institution', 'boardUniversity', 'subject', 'stream', 'board', 'university', 'degree', 'grade']) {
+      if (typeof out[k] === 'string') out[k] = out[k].trim().toUpperCase();
+    }
+    return out;
+  });
+}
+
 export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { 
-    studentName, studentEmail, studentPhone, studentAddress, programId, documents, educationalDetails, sessionId, specialisation,
-    abcId, debId, dob, gender, religion, caste, fatherName, motherName, parentMobile, studentPhoto, admissionDate,
-    pincode, alternativePhone, maritalStatus, currentlyWorking, paymentMethod, totalFee
+  const {
+    studentName: rawStudentName,
+    studentEmail: rawStudentEmail,
+    studentPhone,
+    studentAddress: rawStudentAddress,
+    programId,
+    documents,
+    educationalDetails: rawEducationalDetails,
+    sessionId,
+    specialisation: rawSpecialisation,
+    abcId: rawAbcId,
+    debId: rawDebId,
+    aadhaarNumber: rawAadhaarNumber,
+    dob,
+    gender: rawGender,
+    religion: rawReligion,
+    caste: rawCaste,
+    fatherName: rawFatherName,
+    motherName: rawMotherName,
+    parentMobile,
+    studentPhoto,
+    admissionDate,
+    pincode,
+    alternativePhone,
+    maritalStatus: rawMaritalStatus,
+    currentlyWorking: rawCurrentlyWorking,
+    paymentMethod,
+    totalFee,
   } = req.body;
+
+  const studentName = toUpperText(rawStudentName);
+  const studentEmail = typeof rawStudentEmail === 'string' ? rawStudentEmail.trim().toLowerCase() : rawStudentEmail;
+  const studentAddress = toUpperText(rawStudentAddress);
+  const specialisation = toUpperText(rawSpecialisation);
+  const abcId = toUpperText(rawAbcId);
+  const debId = toUpperText(rawDebId);
+  const aadhaarNumber = rawAadhaarNumber ? String(rawAadhaarNumber).replace(/\D/g, '') : undefined;
+  const gender = toUpperText(rawGender);
+  const religion = toUpperText(rawReligion);
+  const caste = toUpperText(rawCaste);
+  const fatherName = toUpperText(rawFatherName);
+  const motherName = toUpperText(rawMotherName);
+  const maritalStatus = toUpperText(rawMaritalStatus);
+  const currentlyWorking = toUpperText(rawCurrentlyWorking);
+  const educationalDetails = rawEducationalDetails ? uppercaseEducationalDetails(rawEducationalDetails) : [];
   const organizationId = req.user.organizationId;
   const studyCenterId = req.user.studyCenterId;
 
   if (!studentName || !studentEmail || !studentPhone || !studentAddress || !programId) {
     res.status(400).json({ success: false, message: 'Missing required fields' });
+    return;
+  }
+  if (!dob || !String(dob).trim()) {
+    res.status(400).json({ success: false, message: 'Date of Birth is required' });
     return;
   }
   if (!studyCenterId) {
@@ -248,6 +309,10 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
   }
   if (debId && !/^\d{12}$/.test(debId)) {
     res.status(400).json({ success: false, message: 'DEB ID must be exactly 12 digits' });
+    return;
+  }
+  if (aadhaarNumber && !/^\d{12}$/.test(aadhaarNumber)) {
+    res.status(400).json({ success: false, message: 'Aadhaar Number must be exactly 12 digits' });
     return;
   }
 
@@ -383,6 +448,7 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
           sessionId: finalSessionId,
           abcId,
           debId,
+          aadhaarNumber: aadhaarNumber || null,
           dob,
           gender,
           religion,
@@ -407,9 +473,12 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
       student = await tx.student.update({
         where: { id: student.id },
         data: {
+          name: studentName,
           programId: programId,
           sessionId: finalSessionId,
-          specialisation: specialisation || null
+          specialisation: specialisation || null,
+          ...(dob ? { dob } : {}),
+          ...(aadhaarNumber ? { aadhaarNumber } : {}),
         }
       });
     }
@@ -424,6 +493,7 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
         specialisation,
         abcId,
         debId,
+        aadhaarNumber: aadhaarNumber || null,
         dob,
         gender,
         religion,
@@ -736,11 +806,54 @@ export const getActiveSessions = asyncHandler(async (req: AuthRequest, res: Resp
 
 export const updateEnrollment = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
-  const { 
-    studentName, studentEmail, studentPhone, studentAddress, programId, documents, educationalDetails, sessionId, specialisation,
-    abcId, debId, dob, gender, religion, caste, fatherName, motherName, parentMobile, studentPhoto, admissionDate,
-    pincode, alternativePhone, maritalStatus, currentlyWorking
+  const {
+    studentName: rawStudentName,
+    studentEmail: rawStudentEmail,
+    studentPhone,
+    studentAddress: rawStudentAddress,
+    programId,
+    documents,
+    educationalDetails: rawEducationalDetails,
+    sessionId,
+    specialisation: rawSpecialisation,
+    abcId: rawAbcId,
+    debId: rawDebId,
+    aadhaarNumber: rawAadhaarNumber,
+    dob,
+    gender: rawGender,
+    religion: rawReligion,
+    caste: rawCaste,
+    fatherName: rawFatherName,
+    motherName: rawMotherName,
+    parentMobile,
+    studentPhoto,
+    admissionDate,
+    pincode,
+    alternativePhone,
+    maritalStatus: rawMaritalStatus,
+    currentlyWorking: rawCurrentlyWorking,
   } = req.body;
+
+  const studentName = rawStudentName !== undefined ? toUpperText(rawStudentName) : undefined;
+  const studentEmail = rawStudentEmail !== undefined && typeof rawStudentEmail === 'string' ? rawStudentEmail.trim().toLowerCase() : rawStudentEmail;
+  const studentAddress = rawStudentAddress !== undefined ? toUpperText(rawStudentAddress) : undefined;
+  const specialisation = rawSpecialisation !== undefined ? toUpperText(rawSpecialisation) : undefined;
+  const abcId = rawAbcId !== undefined ? toUpperText(rawAbcId) : undefined;
+  const debId = rawDebId !== undefined ? toUpperText(rawDebId) : undefined;
+  const aadhaarNumber = rawAadhaarNumber !== undefined ? (rawAadhaarNumber ? String(rawAadhaarNumber).replace(/\D/g, '') : null) : undefined;
+  const gender = rawGender !== undefined ? toUpperText(rawGender) : undefined;
+  const religion = rawReligion !== undefined ? toUpperText(rawReligion) : undefined;
+  const caste = rawCaste !== undefined ? toUpperText(rawCaste) : undefined;
+  const fatherName = rawFatherName !== undefined ? toUpperText(rawFatherName) : undefined;
+  const motherName = rawMotherName !== undefined ? toUpperText(rawMotherName) : undefined;
+  const maritalStatus = rawMaritalStatus !== undefined ? toUpperText(rawMaritalStatus) : undefined;
+  const currentlyWorking = rawCurrentlyWorking !== undefined ? toUpperText(rawCurrentlyWorking) : undefined;
+  const educationalDetails = rawEducationalDetails !== undefined ? uppercaseEducationalDetails(rawEducationalDetails) : undefined;
+
+  if (aadhaarNumber && !/^\d{12}$/.test(aadhaarNumber)) {
+    res.status(400).json({ success: false, message: 'Aadhaar Number must be exactly 12 digits' });
+    return;
+  }
   const organizationId = req.user.organizationId;
   const studyCenterId = req.user.studyCenterId;
 
@@ -914,6 +1027,17 @@ export const updateEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
         });
       }
 
+      if (enrollment.studentId && (studentName !== undefined || dob !== undefined || aadhaarNumber !== undefined)) {
+        await tx.student.update({
+          where: { id: enrollment.studentId },
+          data: {
+            ...(studentName !== undefined ? { name: studentName } : {}),
+            ...(dob !== undefined ? { dob } : {}),
+            ...(aadhaarNumber !== undefined ? { aadhaarNumber } : {}),
+          },
+        }).catch(() => {});
+      }
+
       return await tx.enrollment.update({
         where: { id },
         data: {
@@ -924,6 +1048,7 @@ export const updateEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
           specialisation: specialisation !== undefined ? specialisation : enrollment.specialisation,
           abcId: abcId !== undefined ? abcId : enrollment.abcId,
           debId: debId !== undefined ? debId : enrollment.debId,
+          aadhaarNumber: aadhaarNumber !== undefined ? aadhaarNumber : enrollment.aadhaarNumber,
           dob: dob !== undefined ? dob : enrollment.dob,
           gender: gender !== undefined ? gender : enrollment.gender,
           religion: religion !== undefined ? religion : enrollment.religion,

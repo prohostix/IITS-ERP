@@ -30,6 +30,8 @@ interface Enrollment {
   status: string;
   createdAt: string;
   departmentRemarks?: string;
+  dob?: string;
+  aadhaarNumber?: string;
   gender?: string;
   maritalStatus?: string;
   currentlyWorking?: string;
@@ -414,6 +416,7 @@ export function StudyCenterEnrollmentsPanel() {
                   <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground flex-wrap">
                     <span>{e.studentEmail}</span>
                     <span>{e.studentPhone}</span>
+                    {e.aadhaarNumber && <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-muted text-foreground">Aadhaar: {e.aadhaarNumber}</span>}
                     <span>{getProgramName(e)}</span>
                     {getUniversityName(e) && <span>{getUniversityName(e)}</span>}
                     <span>{new Date(e.createdAt).toLocaleDateString()}</span>
@@ -491,6 +494,20 @@ export function StudyCenterEnrollmentsPanel() {
                     <div>
                       <p className="text-xs text-muted-foreground font-semibold">Address</p>
                       <p className="font-medium">{selectedEnrollment.studentAddress}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 text-sm">
+                    <Calendar className="w-4 h-4 text-muted-foreground" />
+                    <div>
+                      <p className="text-xs text-muted-foreground font-semibold">Date of Birth</p>
+                      <p className="font-medium">{selectedEnrollment.dob || 'N/A'}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 text-sm">
+                    <FileText className="w-4 h-4 text-muted-foreground" />
+                    <div>
+                      <p className="text-xs text-muted-foreground font-semibold">Aadhaar Number</p>
+                      <p className="font-medium font-mono">{selectedEnrollment.aadhaarNumber || 'N/A'}</p>
                     </div>
                   </div>
                   {selectedEnrollment.gender && (
