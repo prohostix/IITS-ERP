@@ -158,7 +158,7 @@ export function SalesStaffAdmissionReportPanel() {
     avgConversionRate: 0,
   });
   const [availableYears, setAvailableYears] = useState<number[]>([new Date().getFullYear()]);
-  const [availableSessions, setAvailableSessions] = useState<{ id: string; name: string }[]>([]);
+  const [availableSessions, setAvailableSessions] = useState<{ id: string; name: string; universityId?: string | null }[]>([]);
   const [availableUniversities, setAvailableUniversities] = useState<{ id: string; name: string; code?: string }[]>([]);
   const [availableBranches, setAvailableBranches] = useState<{ id: string; name: string }[]>([]);
 
@@ -319,6 +319,11 @@ export function SalesStaffAdmissionReportPanel() {
     toast.success(`Exported ${admissions.length} admission records to CSV`);
   };
 
+  const filteredSessions = useMemo(() => {
+    if (!selectedUniversityId || selectedUniversityId === 'all') return [];
+    return availableSessions.filter(s => s.universityId === selectedUniversityId);
+  }, [availableSessions, selectedUniversityId]);
+
   const sortedStaffSummary = useMemo(() => {
     if (branchSort === 'default') return staffSummary;
     return [...staffSummary].sort((a, b) => {
@@ -418,7 +423,27 @@ export function SalesStaffAdmissionReportPanel() {
               </div>
             )}
 
-            {/* Session Filter */}
+            {/* University Filter (Select First) */}
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                <GraduationCap className="w-3.5 h-3.5 text-primary" /> University
+              </label>
+              <select
+                value={selectedUniversityId}
+                onChange={(e) => {
+                  setSelectedUniversityId(e.target.value);
+                  setSelectedSessionId('all');
+                }}
+                className="w-full h-9 px-3 rounded-md border border-input bg-background text-sm font-medium focus:ring-2 focus:ring-primary/20 focus:border-primary transition"
+              >
+                <option value="all">All Universities</option>
+                {availableUniversities.map(u => (
+                  <option key={u.id} value={u.id}>{u.name}{u.code ? ` (${u.code})` : ''}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Session Filter (Depends on Selected University) */}
             <div>
               <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-primary" /> Session
@@ -426,28 +451,14 @@ export function SalesStaffAdmissionReportPanel() {
               <select
                 value={selectedSessionId}
                 onChange={(e) => setSelectedSessionId(e.target.value)}
-                className="w-full h-9 px-3 rounded-md border border-input bg-background text-sm font-medium focus:ring-2 focus:ring-primary/20 focus:border-primary transition"
+                disabled={selectedUniversityId === 'all'}
+                className="w-full h-9 px-3 rounded-md border border-input bg-background text-sm font-medium focus:ring-2 focus:ring-primary/20 focus:border-primary transition disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <option value="all">All Sessions</option>
-                {availableSessions.map(s => (
+                <option value="all">
+                  {selectedUniversityId === 'all' ? 'Select University First' : 'All Sessions'}
+                </option>
+                {filteredSessions.map(s => (
                   <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* University Filter */}
-            <div>
-              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                <GraduationCap className="w-3.5 h-3.5 text-primary" /> University
-              </label>
-              <select
-                value={selectedUniversityId}
-                onChange={(e) => setSelectedUniversityId(e.target.value)}
-                className="w-full h-9 px-3 rounded-md border border-input bg-background text-sm font-medium focus:ring-2 focus:ring-primary/20 focus:border-primary transition"
-              >
-                <option value="all">All Universities</option>
-                {availableUniversities.map(u => (
-                  <option key={u.id} value={u.id}>{u.name}{u.code ? ` (${u.code})` : ''}</option>
                 ))}
               </select>
             </div>

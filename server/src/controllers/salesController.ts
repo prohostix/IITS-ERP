@@ -1468,7 +1468,7 @@ export const getSalesStaffAdmissionReport = asyncHandler(async (req: AuthRequest
     }),
     prisma.admissionSession.findMany({
       where: { organizationId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, universityId: true },
       orderBy: { createdAt: 'desc' }
     }),
     prisma.university.findMany({
