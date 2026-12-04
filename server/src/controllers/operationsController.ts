@@ -7,10 +7,27 @@ import { hashPassword, generateUserId } from '../utils/authUtils.js';
 import { mapFrontendToPrismaCourseType, mapPrismaToFrontendCourseType } from '../utils/courseTypeHelper.js';
 import { getBranchScope, resetBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 
+const getBranchUniversityFilter = (user: any) => {
+  if (!isBranchScopedUser(user)) return null;
+  const branchId = user.managedBranch?.id || user.branchId || user.designationRef?.branchId;
+  if (!branchId) return null;
+  return {
+    OR: [
+      { allowedBranches: { some: { id: branchId } } },
+      { allowedBranches: { none: {} } }
+    ]
+  };
+};
+
 // Universities
 export const getUniversities = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const where: any = { organizationId: req.user.organizationId };
+  const uniFilter = getBranchUniversityFilter(req.user);
+  if (uniFilter) {
+    where.AND = [uniFilter];
+  }
   const universities = await prisma.university.findMany({
-    where: { organizationId: req.user.organizationId },
+    where,
     include: { allowedBranches: true }
   });
   const mapped = universities.map(u => ({
@@ -25,6 +42,14 @@ export const getUniversity = asyncHandler(async (req: AuthRequest, res: Response
     where: { id: req.params.id },
     include: { allowedBranches: true }
   });
+  if (university && isBranchScopedUser(req.user)) {
+    const branchId = req.user.managedBranch?.id || req.user.branchId || req.user.designationRef?.branchId;
+    const allowed = university.allowedBranches || [];
+    if (branchId && allowed.length > 0 && !allowed.some((b: any) => b.id === branchId)) {
+      res.status(403).json({ success: false, message: 'Access denied: university not in your branch' });
+      return;
+    }
+  }
   if (university) {
     (university as any)._id = university.id;
     (university as any).allowedBranchIds = university.allowedBranches || [];
@@ -37,11 +62,16 @@ export const createUniversity = asyncHandler(async (req: AuthRequest, res: Respo
   for (const field of ['name', 'code', 'address', 'contact', 'country', 'status', 'subDepartmentId', 'category', 'coordinatorName', 'optionalFields']) {
     if (rest[field] !== undefined) data[field] = rest[field];
   }
+  let effectiveBranchIds = Array.isArray(allowedBranchIds) ? allowedBranchIds : [];
+  if (effectiveBranchIds.length === 0 && isBranchScopedUser(req.user)) {
+    const branchId = req.user.managedBranch?.id || req.user.branchId || req.user.designationRef?.branchId;
+    if (branchId) effectiveBranchIds = [branchId];
+  }
   const university = await prisma.university.create({
     data: {
       ...data,
-      allowedBranches: allowedBranchIds && allowedBranchIds.length > 0
-        ? { connect: allowedBranchIds.map((id: string) => ({ id })) }
+      allowedBranches: effectiveBranchIds.length > 0
+        ? { connect: effectiveBranchIds.map((id: string) => ({ id })) }
         : undefined
     }
   });
@@ -166,8 +196,13 @@ export const activateUniversity = asyncHandler(async (req: AuthRequest, res: Res
 
 // Programs
 export const getPrograms = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const where: any = { organizationId: req.user.organizationId, isDeleted: false };
+  const uniFilter = getBranchUniversityFilter(req.user);
+  if (uniFilter) {
+    where.university = uniFilter;
+  }
   const programs = await prisma.program.findMany({ 
-    where: { organizationId: req.user.organizationId, isDeleted: false }, 
+    where, 
     include: { university: true } 
   });
   const mapped = programs.map(p => ({
@@ -617,6 +652,17 @@ export const suspendStudyCenter = asyncHandler(async (req: AuthRequest, res: Res
 // Admission Sessions
 export const getAdmissionSessions = asyncHandler(async (req: AuthRequest, res: Response) => {
   const where: any = { organizationId: req.user.organizationId };
+  const uniFilter = getBranchUniversityFilter(req.user);
+  if (uniFilter) {
+    where.AND = [
+      {
+        OR: [
+          { university: uniFilter },
+          { program: { university: uniFilter } }
+        ]
+      }
+    ];
+  }
   if (req.query.universityId && req.query.universityId !== 'all') {
     where.universityId = req.query.universityId as string;
   }

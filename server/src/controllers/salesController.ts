@@ -1467,12 +1467,34 @@ export const getSalesStaffAdmissionReport = asyncHandler(async (req: AuthRequest
       orderBy: { createdAt: 'desc' }
     }),
     prisma.admissionSession.findMany({
-      where: { organizationId },
+      where: {
+        organizationId,
+        ...(isBranchScopedUser(req.user) && (req.user.managedBranch?.id || req.user.branchId || req.user.designationRef?.branchId)
+          ? {
+              university: {
+                OR: [
+                  { allowedBranches: { some: { id: req.user.managedBranch?.id || req.user.branchId || req.user.designationRef?.branchId } } },
+                  { allowedBranches: { none: {} } }
+                ]
+              }
+            }
+          : {})
+      },
       select: { id: true, name: true, universityId: true },
       orderBy: { createdAt: 'desc' }
     }),
     prisma.university.findMany({
-      where: { organizationId },
+      where: {
+        organizationId,
+        ...(isBranchScopedUser(req.user) && (req.user.managedBranch?.id || req.user.branchId || req.user.designationRef?.branchId)
+          ? {
+              OR: [
+                { allowedBranches: { some: { id: req.user.managedBranch?.id || req.user.branchId || req.user.designationRef?.branchId } } },
+                { allowedBranches: { none: {} } }
+              ]
+            }
+          : {})
+      },
       select: { id: true, name: true, code: true },
       orderBy: { name: 'asc' }
     })

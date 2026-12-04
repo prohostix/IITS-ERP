@@ -911,8 +911,23 @@ export const getSessionReport = asyncHandler(async (req: AuthRequest, res: Respo
   const { sessionId, status, search, branchId } = req.query as Record<string, string>;
 
   // 1. Fetch available admission sessions
+  const scopedBranchId = isBranchScopedUser(req.user)
+    ? (req.user.managedBranch?.id || req.user.branchId || req.user.designationRef?.branchId || null)
+    : null;
   const availableSessions = await prisma.admissionSession.findMany({
-    where: { organizationId },
+    where: {
+      organizationId,
+      ...(scopedBranchId
+        ? {
+            university: {
+              OR: [
+                { allowedBranches: { some: { id: scopedBranchId } } },
+                { allowedBranches: { none: {} } }
+              ]
+            }
+          }
+        : {})
+    },
     select: {
       id: true,
       name: true,
