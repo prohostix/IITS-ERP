@@ -3,10 +3,10 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { getBranchScope } from '../utils/branchScope.js';
+import { getBranchScope, isBranchScopedUser } from '../utils/branchScope.js';
 
 const STUDENT_CENTER_NOTIF_REGEX =
-  /status change request|status request|enrollment|enrolled|student application|application verified|application rejected|fee advance|fee refund|study center/i;
+  /status change request|status request|enrollment|enrolled|student application|application verified|application rejected|fee advance|fee refund|study center|re-reg|rereg|university fee|admission|center verification|onboarding|wallet top/i;
 
 /**
  * Resolves the sales staff member who referred a study center (or owns an enrollment)
@@ -115,7 +115,7 @@ async function getUserTeamAndCenterScope(user: any, organizationId: string) {
   let teamUserIds: string[] = [user.id];
   let centerIds: string[] = [];
 
-  if (user.role === 'branch_manager') {
+  if (isBranchScopedUser(user)) {
     const scope = await getBranchScope(user);
     teamUserIds = Array.from(new Set([user.id, ...scope.staffIds]));
     centerIds = scope.centerIds;
@@ -232,22 +232,28 @@ export const getMyNotifications = asyncHandler(async (req: AuthRequest, res: Res
   ]);
 
   const role = fullUser?.role || req.user.role;
-  const deptType = fullUser?.department?.type || '';
+  const deptType = fullUser?.department?.type || req.user.department?.type || '';
+  const isScopedToBranch = isBranchScopedUser(req.user);
 
-  const isGlobalOrOpsOrFinance =
-    ['superadmin', 'org_admin', 'ceo', 'general_manager', 'project_manager', 'ops_admin', 'ops_sub_admin', 'finance_admin', 'finance_sub_admin', 'finance'].includes(role) ||
-    deptType === 'operations' ||
-    deptType === 'finance';
+  // Only Main Office (global roles or non-branch-scoped Ops/Finance) sees all notifications
+  const isMainOfficeGlobal =
+    ['superadmin', 'org_admin', 'ceo', 'general_manager', 'project_manager'].includes(role) ||
+    (!isScopedToBranch && (
+      ['ops_admin', 'ops_sub_admin', 'finance_admin', 'finance_sub_admin', 'finance'].includes(role) ||
+      deptType === 'operations' ||
+      deptType === 'finance'
+    ));
 
   let filtered = notifications;
 
-  if (!isGlobalOrOpsOrFinance) {
+  if (!isMainOfficeGlobal) {
     const isSalesOrCenterOrBranch =
+      isScopedToBranch ||
       ['sales', 'sales_admin', 'sales_sub_admin', 'bde', 'bda', 'team_leader', 'counselor', 'branch_manager', 'center_admin'].includes(role) ||
       deptType === 'sales';
 
     if (isSalesOrCenterOrBranch) {
-      const { centerNames, studentNames } = await getUserTeamAndCenterScope(fullUser || req.user, organizationId);
+      const { centerNames, studentNames } = await getUserTeamAndCenterScope(req.user, organizationId);
       filtered = notifications.filter(n => {
         const combined = `${n.title || ''} ${n.message || ''}`;
         if (!STUDENT_CENTER_NOTIF_REGEX.test(combined)) {
