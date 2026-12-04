@@ -3,7 +3,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope } from '../utils/branchScope.js';
+import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
 
 export const getPendingReviews = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -12,7 +12,7 @@ export const getPendingReviews = asyncHandler(async (req: AuthRequest, res: Resp
     organizationId: req.user.organizationId
   };
 
-  if (req.user.role === 'branch_manager') {
+  if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
     where.studyCenterId = { in: scope.centerIds };
   } else if (req.query.branchId && req.query.branchId !== 'all') {
@@ -50,7 +50,7 @@ export const getPendingReviews = asyncHandler(async (req: AuthRequest, res: Resp
 
 export const getDeptReviewEnrollments = asyncHandler(async (req: AuthRequest, res: Response) => {
   const where: any = { organizationId: req.user.organizationId, status: 'pending_doc_review' };
-  if (req.user.role === 'branch_manager') {
+  if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
     where.studyCenterId = { in: scope.centerIds };
   } else if (req.query.branchId && req.query.branchId !== 'all') {

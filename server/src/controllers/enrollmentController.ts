@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { resolveProgramFeeStructure } from '../utils/feeStructureHelper.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope } from '../utils/branchScope.js';
+import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
 import bcrypt from 'bcryptjs';
 
@@ -740,7 +740,7 @@ export const getAllEnrollments = asyncHandler(async (req: AuthRequest, res: Resp
       { studyCenter: { referredBy: { in: staffList } } },
       { salesUserId: { in: staffList } }
     ];
-  } else if (req.user.role === 'branch_manager') {
+  } else if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
     where.OR = [
       { studyCenterId: { in: scope.centerIds } },

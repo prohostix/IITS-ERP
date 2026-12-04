@@ -4,7 +4,7 @@ import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { mapPrismaToFrontendCourseType } from '../utils/courseTypeHelper.js';
-import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope } from '../utils/branchScope.js';
+import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import { calculateAndSyncTargets, filterTargets } from '../utils/targetHelper.js';
 
 // Leads
@@ -1259,7 +1259,7 @@ export const getSalesStaffAdmissionReport = asyncHandler(async (req: AuthRequest
   };
 
   let allowedStaffIds: string[] | null = null;
-  if (req.user.role === 'branch_manager') {
+  if (req.user.role === 'branch_manager' || (isGlobalAuth && isBranchScopedUser(req.user))) {
     const scope = await getBranchScope(req.user);
     allowedStaffIds = scope.staffIds;
   } else if (!isGlobalAuth) {

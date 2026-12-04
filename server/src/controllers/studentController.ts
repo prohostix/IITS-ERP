@@ -4,7 +4,7 @@ import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
-import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope } from '../utils/branchScope.js';
+import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import bcrypt from 'bcryptjs';
 import { createNotification, broadcastNotification, getSalesChainForCenterOrEnrollment } from './notificationController.js';
 
@@ -22,7 +22,7 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
         { enrollments: { some: { studyCenterId: cid } } }
       ]
     });
-  } else if (req.user.role === 'branch_manager') {
+  } else if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
     andConditions.push({
       OR: [
@@ -243,7 +243,7 @@ export const getStudent = asyncHandler(async (req: AuthRequest, res: Response) =
     return;
   }
 
-  if (req.user.role === 'branch_manager') {
+  if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
     const inBranch = scope.centerIds.includes(student.centerId) ||
       student.enrollments?.some((e: any) => scope.centerIds.includes(e.studyCenterId));
@@ -358,7 +358,7 @@ export const updateStudent = asyncHandler(async (req: AuthRequest, res: Response
     return;
   }
 
-  if (req.user.role === 'branch_manager') {
+  if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
     if (!scope.centerIds.includes(studentExists.centerId)) {
       res.status(403).json({ success: false, message: 'Access denied: student not in your branch' });
@@ -1325,7 +1325,7 @@ export const getStatusChangeRequests = asyncHandler(async (req: AuthRequest, res
 
   if (req.user.role === 'center_admin') {
     where.student = { centerId: req.user.studyCenterId || '' };
-  } else if (req.user.role === 'branch_manager') {
+  } else if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
     where.student = { centerId: { in: scope.centerIds } };
   } else if (branchId && branchId !== 'all') {

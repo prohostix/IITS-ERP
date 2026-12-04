@@ -5,7 +5,7 @@ import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { hashPassword, generateUserId } from '../utils/authUtils.js';
 import { mapFrontendToPrismaCourseType, mapPrismaToFrontendCourseType } from '../utils/courseTypeHelper.js';
-import { getBranchScope, resetBranchScope, getBranchScopeByBranchId, getAllBranchesScope } from '../utils/branchScope.js';
+import { getBranchScope, resetBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 
 // Universities
 export const getUniversities = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -247,7 +247,7 @@ export const activateProgram = asyncHandler(async (req: AuthRequest, res: Respon
 // Study Centers
 export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Response) => {
   const where: any = { organizationId: req.user.organizationId };
-  if (req.user.role === 'branch_manager') {
+  if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
     where.id = { in: scope.centerIds };
   } else if (req.query.branchId && req.query.branchId !== 'all') {
@@ -293,7 +293,7 @@ export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Respon
   res.json({ success: true, count: mapped.length, data: mapped });
 });
 export const getStudyCenter = asyncHandler(async (req: AuthRequest, res: Response) => {
-  if (req.user.role === 'branch_manager') {
+  if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
     if (!scope.centerIds.includes(req.params.id)) {
       res.status(403).json({ success: false, message: 'This study center is not in your branch' });
@@ -810,7 +810,10 @@ export const getInternalMarks = asyncHandler(async (req: AuthRequest, res: Respo
   const { branchId } = req.query;
   const orgId = req.user.organizationId;
   const where: any = { organizationId: orgId };
-  if (branchId && branchId !== 'all') {
+  if (isBranchScopedUser(req.user)) {
+    const scope = await getBranchScope(req.user);
+    where.student = { centerId: { in: scope.centerIds } };
+  } else if (branchId && branchId !== 'all') {
     const branchIds = String(branchId).split(',').map(b => b.trim()).filter(Boolean);
     const scopes = await Promise.all(branchIds.map(bid => getBranchScopeByBranchId(orgId, bid)));
     const branchCenterIds = Array.from(new Set(scopes.flatMap(s => s.centerIds)));
@@ -885,7 +888,7 @@ export const getPendingVerificationCenters = asyncHandler(async (req: AuthReques
     organizationId: req.user.organizationId,
     status: { in: ['pending_verification', 'pending', 'pending_payment', 'ops_verified'] } as any
   };
-  if (req.user.role === 'branch_manager') {
+  if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
     where.id = { in: scope.centerIds };
   } else if (req.query.branchId && req.query.branchId !== 'all') {

@@ -3,7 +3,7 @@ import type { Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import prisma from '../lib/prisma.js';
 import type { AuthRequest } from '../middleware/auth.js';
-import { getBranchScope } from '../utils/branchScope.js';
+import { getBranchScope, isBranchScopedUser } from '../utils/branchScope.js';
 import { calculateAndSyncTargets } from '../utils/targetHelper.js';
 
 const GLOBAL_AUTH_ROLES = ['superadmin', 'org_admin', 'ceo', 'general_manager', 'project_manager', 'ops_admin', 'ops_sub_admin', 'finance_admin'];
@@ -321,7 +321,7 @@ export const getAdmissionHierarchyReport = asyncHandler(async (req: AuthRequest,
   let allowedCenterIds: string[] | null = null;
   let allowedStaffIds: string[] | null = null;
 
-  if (req.user.role === 'branch_manager') {
+  if (req.user.role === 'branch_manager' || (isGlobalAuth && isBranchScopedUser(req.user))) {
     const scope = await getBranchScope(req.user);
     allowedCenterIds = scope.centerIds;
     allowedStaffIds = scope.staffIds;
@@ -706,7 +706,7 @@ export const getTargetVsAchievementReport = asyncHandler(async (req: AuthRequest
 
   // Scoping
   let allowedStaffIds: string[] | null = null;
-  if (req.user.role === 'branch_manager') {
+  if (req.user.role === 'branch_manager' || (isGlobalAuth && isBranchScopedUser(req.user))) {
     const scope = await getBranchScope(req.user);
     allowedStaffIds = scope.staffIds;
   } else if (!isGlobalAuth) {
@@ -953,7 +953,7 @@ export const getSessionReport = asyncHandler(async (req: AuthRequest, res: Respo
   let allowedCenterIds: string[] | null = null;
   let allowedStaffIds: string[] | null = null;
 
-  if (req.user.role === 'branch_manager') {
+  if (req.user.role === 'branch_manager' || (isGlobalAuth && isBranchScopedUser(req.user))) {
     const scope = await getBranchScope(req.user);
     allowedCenterIds = scope.centerIds;
     allowedStaffIds = scope.staffIds;

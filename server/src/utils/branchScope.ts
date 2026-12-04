@@ -36,6 +36,51 @@ export function applyBranchManagerRole<T extends Record<string, any>>(user: T | 
 
 export const isBranchManager = (user: any): boolean => user?.role === 'branch_manager';
 
+/**
+ * Returns true if the user belongs to a specific branch and must be isolated
+ * to that branch's data. Only Main Office (GLOBAL_ROLES or users with no
+ * assigned branch) can see all branches.
+ */
+export const isBranchScopedUser = (user: any): boolean => {
+  if (!user) return false;
+  if (GLOBAL_ROLES.includes(user.role)) return false;
+  if (user.role === 'student' || user.role === 'center_admin') return false;
+  return Boolean(
+    user.role === 'branch_manager' ||
+    user.managedBranch?.id ||
+    user.branchId ||
+    user.designationRef?.branchId
+  );
+};
+
+/**
+ * If a non-global user doesn't have branchId set directly (or on designationRef),
+ * resolve it from their department / parent department if that department belongs to a branch.
+ */
+export async function resolveUserBranchFromDepartment(user: any): Promise<void> {
+  if (!user || GLOBAL_ROLES.includes(user.role)) return;
+  if (user.role === 'student' || user.role === 'center_admin') return;
+  if (user.branchId || !user.organizationId) return;
+
+  const deptId = user.departmentId || user.subDepartment?.parentDeptId || user.designationRef?.departmentId;
+  if (!deptId) return;
+
+  const branch = await prisma.branch.findFirst({
+    where: {
+      organizationId: user.organizationId,
+      OR: [
+        { salesDeptId: deptId },
+        { operationsDeptId: deptId },
+        { additionalDepts: { some: { id: deptId } } }
+      ]
+    },
+    select: { id: true }
+  });
+  if (branch?.id) {
+    user.branchId = branch.id;
+  }
+}
+
 export interface BranchScope {
   branchId: string | null;
   branchName: string | null;

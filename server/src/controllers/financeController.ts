@@ -6,7 +6,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
 import { hashPassword, generateUserId } from '../utils/authUtils.js';
 import { calculateAndSyncTargets, filterTargets } from '../utils/targetHelper.js';
-import { getBranchScopeByBranchId, getAllBranchesScope } from '../utils/branchScope.js';
+import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import { emitToUser } from '../config/socket.js';
 
 async function sendExpenseNotification(
@@ -2002,6 +2002,14 @@ export const getReregPendingReport = asyncHandler(async (req: AuthRequest, res: 
   if (req.user.role === 'center_admin') {
     const cid = (req.user as any).studyCenterId || (req.user as any).centerId || req.user.studyCenter?.id;
     centerCondition = { studyCenterId: cid };
+  } else if (isBranchScopedUser(req.user)) {
+    const scope = await getBranchScope(req.user);
+    if (centerId && centerId !== '__all__') {
+      const cids = String(centerId).split(',').map(c => c.trim()).filter(c => scope.centerIds.includes(c));
+      centerCondition = { studyCenterId: { in: cids } };
+    } else {
+      centerCondition = { studyCenterId: { in: scope.centerIds } };
+    }
   } else if (centerId && centerId !== '__all__') {
     const cids = String(centerId).split(',').map(c => c.trim()).filter(Boolean);
     centerCondition = { studyCenterId: cids.length === 1 ? cids[0] : { in: cids } };
@@ -2189,6 +2197,14 @@ export const getReregCompletedReport = asyncHandler(async (req: AuthRequest, res
   if (req.user.role === 'center_admin') {
     const cid = (req.user as any).studyCenterId || (req.user as any).centerId || req.user.studyCenter?.id;
     centerCondition = { studyCenterId: cid };
+  } else if (isBranchScopedUser(req.user)) {
+    const scope = await getBranchScope(req.user);
+    if (centerId && centerId !== '__all__') {
+      const cids = String(centerId).split(',').map(c => c.trim()).filter(c => scope.centerIds.includes(c));
+      centerCondition = { studyCenterId: { in: cids } };
+    } else {
+      centerCondition = { studyCenterId: { in: scope.centerIds } };
+    }
   } else if (centerId && centerId !== '__all__') {
     const cids = String(centerId).split(',').map(c => c.trim()).filter(Boolean);
     centerCondition = { studyCenterId: cids.length === 1 ? cids[0] : { in: cids } };
