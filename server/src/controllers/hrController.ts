@@ -463,51 +463,128 @@ export async function computeUserLeaveBalance(userId: string, organizationId: st
   };
 }
 
+/**
+ * Resolves all subordinate user IDs under a manager in the Org Chart hierarchy:
+ *  - Direct & transitive `reportingTo` chain
+ *  - Direct & transitive child designations (`parentDesignationId`) in the same branch
+ *  - Explicit Branch Manager's branch staff
+ *  - Explicit Department / Sub-Department Manager's staff
+ * Never includes the manager's own user ID.
+ */
+async function getHierarchySubordinateIds(organizationId: string, user: any): Promise<string[]> {
+  const [allUsers, allDesignations] = await Promise.all([
+    prisma.user.findMany({
+      where: { organizationId, status: { not: 'deleted' } },
+      select: {
+        id: true,
+        reportingTo: true,
+        designationId: true,
+        branchId: true,
+        departmentId: true,
+        subDepartmentId: true,
+        designationRef: { select: { branchId: true } },
+      },
+    }),
+    prisma.designation.findMany({
+      where: { organizationId, status: { not: 'deleted' } },
+      select: { id: true, parentDesignationId: true, branchId: true },
+    }),
+  ]);
+
+  const subIds = new Set<string>();
+  const userBranchId = user.managedBranch?.id || user.branchId || user.designationRef?.branchId || null;
+
+  // 1. Direct & transitive reportingTo chain
+  const queue: string[] = [user.id];
+  const visited = new Set<string>([user.id]);
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    for (const u of allUsers) {
+      if (u.reportingTo === curr && !visited.has(u.id)) {
+        visited.add(u.id);
+        subIds.add(u.id);
+        queue.push(u.id);
+      }
+    }
+  }
+
+  // 2. Direct & transitive child designations in the Org Chart
+  if (user.designationId) {
+    const childDesigIds = new Set<string>();
+    const dq: string[] = [user.designationId];
+    while (dq.length > 0) {
+      const cd = dq.shift()!;
+      for (const d of allDesignations) {
+        if (d.parentDesignationId === cd && !childDesigIds.has(d.id)) {
+          childDesigIds.add(d.id);
+          dq.push(d.id);
+        }
+      }
+    }
+    for (const u of allUsers) {
+      if (u.designationId && childDesigIds.has(u.designationId)) {
+        const uBranch = u.branchId || u.designationRef?.branchId || null;
+        if (!userBranchId || !uBranch || uBranch === userBranchId) {
+          subIds.add(u.id);
+        }
+      }
+    }
+  }
+
+  // 3. Explicit Branch Manager: all staff in their managed branch
+  if (user.role === 'branch_manager' || Boolean(user.managedBranch?.id)) {
+    if (userBranchId) {
+      for (const u of allUsers) {
+        const uBranch = u.branchId || u.designationRef?.branchId || null;
+        if (uBranch === userBranchId) subIds.add(u.id);
+      }
+    }
+  }
+
+  // 4. Explicit Department / Sub-Department Manager (assigned via managerId)
+  const managedDeptIds = new Set<string>(
+    ((user as any).managedDepartments || []).map((d: any) => d.id)
+  );
+  if (user.department?.managerId === user.id && user.departmentId) {
+    managedDeptIds.add(user.departmentId);
+  }
+  if (managedDeptIds.size > 0) {
+    for (const u of allUsers) {
+      if (u.departmentId && managedDeptIds.has(u.departmentId)) {
+        subIds.add(u.id);
+      }
+    }
+  }
+
+  const managedSubDeptIds = new Set<string>(
+    ((user as any).managedSubDepartments || []).map((sd: any) => sd.id)
+  );
+  if (managedSubDeptIds.size > 0) {
+    for (const u of allUsers) {
+      if (u.subDepartmentId && managedSubDeptIds.has(u.subDepartmentId)) {
+        subIds.add(u.id);
+      }
+    }
+  }
+
+  subIds.delete(user.id);
+  return Array.from(subIds);
+}
+
 export const getLeaveRequests = asyncHandler(async (req: AuthRequest, res: Response) => {
   const isGodMode = ['hr_admin', 'hr_sub_admin', 'org_admin', 'superadmin', 'ceo', 'general_manager', 'project_manager'].includes(req.user.role) ||
     (req.user.role === 'employee' && req.user.department?.type === 'hr');
-  const hasDirectSubordinates = Boolean((req.user as any).subordinates?.length > 0);
-  const isAssignedDeptManager = Boolean(req.user.department?.managerId === req.user.id) || Boolean((req.user as any).managedDepartments?.length > 0) || Boolean((req.user as any).managedSubDepartments?.length > 0) || Boolean(req.user.isDepartmentManager);
-  const isDeptManager = ['ops_admin', 'ops_sub_admin', 'finance_admin', 'finance_sub_admin', 'finance', 'sales_admin', 'sales_sub_admin', 'center_admin', 'branch_manager'].includes(req.user.role) || isAssignedDeptManager || Boolean(req.user.subDepartmentId) || hasDirectSubordinates;
   const whereClause: any = { organizationId: req.user.organizationId };
 
-  // Dept / Reporting managers see their own department's and direct subordinates' leaves
-  if (!isGodMode && isDeptManager) {
-    let userDeptId = req.user.departmentId || req.user.subDepartment?.parentDeptId;
-    const managedIds = ((req.user as any).managedDepartments || []).map((d: any) => d.id);
-    if (!userDeptId && managedIds.length > 0) {
-      userDeptId = managedIds[0];
+  // Non-HR managers strictly see leave requests of their Org Chart subordinates
+  if (!isGodMode) {
+    const subordinateIds = await getHierarchySubordinateIds(req.user.organizationId, req.user);
+    if (subordinateIds.length > 0) {
+      whereClause.userId = { in: subordinateIds };
+    } else {
+      res.json({ success: true, count: 0, data: [] });
+      return;
     }
-    if (!userDeptId) {
-      let deptType: string | null = null;
-      if (['ops_admin', 'ops_sub_admin'].includes(req.user.role)) deptType = 'operations';
-      else if (['finance_admin', 'finance_sub_admin', 'finance'].includes(req.user.role)) deptType = 'finance';
-      else if (['sales_admin', 'sales_sub_admin'].includes(req.user.role)) deptType = 'sales';
-
-      if (deptType) {
-        const dept = await prisma.department.findFirst({
-          where: { organizationId: req.user.organizationId, type: deptType }
-        });
-        if (dept) userDeptId = dept.id;
-      }
-    }
-
-    const orFilters: any[] = [{ user: { reportingTo: req.user.id } }];
-    const allDepts = Array.from(new Set([userDeptId, ...managedIds].filter(Boolean)));
-    if (isAssignedDeptManager || ['ops_admin', 'ops_sub_admin', 'finance_admin', 'finance_sub_admin', 'sales_admin', 'sales_sub_admin'].includes(req.user.role)) {
-      if (allDepts.length > 0) {
-        orFilters.push({ departmentId: { in: allDepts } });
-      }
-    }
-    if (req.user.branchId && req.user.role === 'branch_manager') {
-      orFilters.push({ user: { branchId: req.user.branchId } });
-    }
-    if (req.user.subDepartmentId && Boolean((req.user as any).managedSubDepartments?.length > 0)) {
-      orFilters.push({ user: { subDepartmentId: req.user.subDepartmentId } });
-    }
-    whereClause.OR = orFilters;
-  } else if (!isGodMode && !isDeptManager) {
-    whereClause.userId = req.user.id;
   }
 
   // Support ?status= filter (e.g. status=pending)
@@ -778,37 +855,13 @@ export const approveLeave = asyncHandler(async (req: AuthRequest, res: Response)
     return;
   }
 
-  // Verify department / reporting manager's authority
+  // Verify reporting manager's hierarchy authority
   if (!isHr && !isGodMode && !['hr_admin', 'hr_sub_admin'].includes(req.user.role)) {
-    const isDirectReportingMgr = existing.user?.reportingTo === req.user.id;
-    const isAssignedDeptManager = Boolean(req.user.department?.managerId === req.user.id) || Boolean((req.user as any).managedDepartments?.length > 0) || Boolean(req.user.isDepartmentManager);
-    let userDeptId = req.user.departmentId || req.user.subDepartment?.parentDeptId;
-    const managedIds = ((req.user as any).managedDepartments || []).map((d: any) => d.id);
-    if (!userDeptId && managedIds.length > 0) {
-      userDeptId = managedIds[0];
-    }
-    if (!userDeptId) {
-      let deptType: string | null = null;
-      if (['ops_admin', 'ops_sub_admin'].includes(req.user.role)) deptType = 'operations';
-      else if (['finance_admin', 'finance_sub_admin', 'finance'].includes(req.user.role)) deptType = 'finance';
-      else if (['sales_admin', 'sales_sub_admin'].includes(req.user.role)) deptType = 'sales';
-
-      if (deptType) {
-        const dept = await prisma.department.findFirst({
-          where: { organizationId: req.user.organizationId, type: deptType }
-        });
-        if (dept) userDeptId = dept.id;
-      }
-    }
-
-    const allDepts = Array.from(new Set([userDeptId, ...managedIds].filter(Boolean)));
-    const isBranchMatch = Boolean(req.user.branchId && existing.user?.branchId === req.user.branchId);
-    const isDeptMatch = Boolean(existing.departmentId && allDepts.includes(existing.departmentId));
-
-    if (!isDirectReportingMgr && !isDeptMatch && !isBranchMatch && !isAssignedDeptManager) {
+    const subordinateIds = await getHierarchySubordinateIds(req.user.organizationId, req.user);
+    if (!subordinateIds.includes(existing.userId)) {
       res.status(403).json({
         success: false,
-        message: 'You can only approve leave requests for your reporting team or department.'
+        message: 'You can only approve leave requests for employees reporting within your hierarchy.'
       });
       return;
     }
