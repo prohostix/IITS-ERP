@@ -37,7 +37,7 @@ import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
 import { CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
-import { Users, GraduationCap, MapPin, Building2, Target, FileText, ArrowRight, ArrowUpRight, Search, Activity, BookOpen, Layers } from 'lucide-react';
+import { Users, GraduationCap, MapPin, Building2, Target, ArrowRight, ArrowUpRight, BookOpen, Layers } from 'lucide-react';
 import { cn } from '@/lib/utils';export function ModernOrgAdminDashboard({ initialTab, onNavigate }: { initialTab?: string, onNavigate?: (tab: string) => void }) {
   const { user } = useAuth();
   const hasPayrollAccess = canAccessPayroll(user);

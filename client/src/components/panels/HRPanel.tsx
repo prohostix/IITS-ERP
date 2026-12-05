@@ -6,20 +6,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
-import {
-  Users,
-  Plus,
-  CheckCircle,
-  Clock,
-  Download,
-  MessageSquare,
-} from 'lucide-react';
+import { Users, CheckCircle, Clock, Download, MessageSquare } from 'lucide-react';
 import {
   BarChart,
   Bar,
@@ -105,12 +97,12 @@ export function HRPanel({ activeModule }: HRPanelProps) {
   const role = user?.role || '';
   const canApproveLeaves = ['hr_admin', 'ops_admin', 'finance_admin', 'finance', 'sales_admin', 'center_admin', 'branch_manager', 'org_admin', 'superadmin', 'ceo'].includes(role);
 
-  const handleCloseVacancy = async (id: string) => {
+  const handleCloseVacancy = async (_id: string) => {
     toast.success(`Vacancy closed successfully`);
     fetchData();
   };
 
-  const handleResolveComplaint = async (id: string) => {
+  const handleResolveComplaint = async (_id: string) => {
     toast.success(`Complaint resolved successfully`);
     fetchData();
   };

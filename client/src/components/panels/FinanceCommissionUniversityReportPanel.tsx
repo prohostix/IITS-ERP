@@ -1,19 +1,12 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Card, CardContent, CardHeader, CardTitle, CardDescription
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue
-} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  Landmark, ArrowDownLeft, ArrowUpRight, RefreshCw, Download, Printer,
-  Search, CheckCircle2, Clock, AlertCircle, IndianRupee, Eye, Building2,
-  Calendar, Layers, Filter, RotateCcw
-} from 'lucide-react';
+import { Landmark, ArrowDownLeft, ArrowUpRight, RefreshCw, Download, Printer, Search, CheckCircle2, Clock, Eye, Building2, Layers, RotateCcw } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { MultiSelectFilter } from '@/components/ui/MultiSelectFilter';

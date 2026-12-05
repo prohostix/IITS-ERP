@@ -1,33 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'wouter';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { 
-  Database, 
-  ChevronRight, 
-  LogOut, 
-  Search, 
-  Sun, 
-  Moon,
-  LayoutDashboard,
-  Users,
-  CheckCircle2,
-  Building2,
-  GraduationCap,
-  FileText,
-  TrendingUp,
-  UserCircle,
-  Settings,
-  ShieldCheck,
-  Calendar,
-  MessageSquare,
-  Wallet,
-  Clock,
-  Menu,
-  GitBranch,
-  Bell,
-  Camera,
-  Upload
-} from 'lucide-react';
+import { ChevronRight, LogOut, Search, Sun, Moon, LayoutDashboard, Users, CheckCircle2, Building2, GraduationCap, FileText, TrendingUp, UserCircle, Settings, ShieldCheck, Calendar, MessageSquare, Wallet, Clock, Menu, GitBranch, Bell, Camera, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { NotificationBell } from '@/components/notifications/NotificationBell';

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Card, CardContent, CardHeader, CardTitle, CardDescription
 } from '@/components/ui/card';
@@ -9,11 +9,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  Landmark, RefreshCw, Download, Printer, Search, CheckCircle2, Clock,
-  Lock, Building2, Layers, Eye, FileText, Image, ExternalLink, Calendar, RotateCcw,
-  Receipt
-} from 'lucide-react';
+import { Landmark, RefreshCw, Download, Printer, Search, CheckCircle2, Clock, Building2, Layers, ExternalLink, Calendar, RotateCcw, Receipt } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { MultiSelectFilter } from '@/components/ui/MultiSelectFilter';
 import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/ActiveFilterBar';

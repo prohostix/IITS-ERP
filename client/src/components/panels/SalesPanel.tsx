@@ -356,7 +356,7 @@ export function SalesPanel({ activeModule }: SalesPanelProps) {
             columns={leadColumns}
             title="All Leads"
             searchFields={['centerName', 'contactName', 'email']}
-            actions={(row) => [
+            actions={(_row) => [
             ].filter(Boolean)}
           />
         </TabsContent>
@@ -367,7 +367,7 @@ export function SalesPanel({ activeModule }: SalesPanelProps) {
             columns={leadColumns}
             title="New Leads"
             searchFields={['centerName', 'contactName']}
-            actions={(row) => [
+            actions={(_row) => [
             ]}
           />
         </TabsContent>

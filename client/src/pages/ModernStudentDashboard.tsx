@@ -4,26 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import api from '@/lib/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { 
-  GraduationCap, 
-  BookOpen, 
-  Download, 
-  FileText, 
-  ClipboardList, 
-  LogOut, 
-  MapPin, 
-  School,
-  FileDown,
-  ExternalLink,
-  Play,
-  LayoutDashboard,
-  Wallet,
-  Calendar,
-  Bell,
-  Search,
-  Menu,
-  X
-} from 'lucide-react';
+import { GraduationCap, BookOpen, Download, FileText, LogOut, FileDown, ExternalLink, Play, LayoutDashboard, Wallet, Calendar, Bell, Search, Menu, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ProgramFeeStructurePanel } from '@/components/panels/ProgramFeeStructurePanel';

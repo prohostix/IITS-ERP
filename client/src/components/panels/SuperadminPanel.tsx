@@ -209,7 +209,7 @@ export function SuperadminPanel({ activeModule }: SuperadminPanelProps) {
         columns={organizationColumns}
         title="All Organizations"
         searchFields={['name', 'email', 'phone']}
-        actions={(row) => [
+        actions={(_row) => [
         ]}
       />
     </div>
@@ -279,7 +279,7 @@ export function SuperadminPanel({ activeModule }: SuperadminPanelProps) {
         columns={licenseColumns}
         title="All Licenses"
         searchFields={['name', 'type']}
-        actions={(row) => [
+        actions={(_row) => [
         ]}
       />
     </div>

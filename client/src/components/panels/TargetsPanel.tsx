@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Plus, Edit, Trash2, Target, CheckCircle2, XCircle, Clock, Building2, Calendar, User as UserIcon, RotateCcw } from 'lucide-react';
+import { Plus, Edit, Trash2, Target, CheckCircle2, XCircle, Clock, Building2, Calendar, RotateCcw } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';

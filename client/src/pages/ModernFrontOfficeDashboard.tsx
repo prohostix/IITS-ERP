@@ -1,32 +1,5 @@
 import { useState, useEffect } from 'react';
-import { 
-  Users, 
-  Calendar, 
-  Clock, 
-  Building2, 
-  CheckCircle2, 
-  UserPlus, 
-  Plus, 
-  DoorOpen, 
-  Bell, 
-  Briefcase,
-  Layers,
-  ArrowRight,
-  Phone,
-  Mail,
-  FileText,
-  Sparkles,
-  MapPin,
-  LogOut,
-  RefreshCw,
-  AlertCircle,
-  Check,
-  Search,
-  ChevronRight,
-  Coffee,
-  XCircle,
-  HelpCircle
-} from 'lucide-react';
+import { Users, Calendar, Clock, CheckCircle2, UserPlus, Plus, DoorOpen, ArrowRight, Phone, FileText, LogOut, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';

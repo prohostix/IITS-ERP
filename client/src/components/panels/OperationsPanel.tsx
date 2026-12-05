@@ -278,7 +278,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
         columns={universityColumns}
         title="All Universities"
         searchFields={['name', 'code']}
-        actions={(row) => [
+        actions={(_row) => [
         ]}
       />
     </div>
@@ -313,7 +313,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
             columns={centerColumns}
             title="All Centers"
             searchFields={['name', 'code', 'email']}
-            actions={(row) => [
+            actions={(_row) => [
             ].filter(Boolean)}
           />
         </TabsContent>
@@ -333,7 +333,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
             columns={centerColumns}
             title="Pending Approvals"
             searchFields={['name', 'code']}
-            actions={(row) => [
+            actions={(_row) => [
             ]}
           />
         </TabsContent>
@@ -370,7 +370,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
             columns={studentColumns}
             title="All Students"
             searchFields={['name', 'enrollmentNo', 'email']}
-            actions={(row) => [
+            actions={(_row) => [
             ]}
           />
         </TabsContent>
@@ -390,7 +390,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
             columns={studentColumns}
             title="Pending Admissions"
             searchFields={['name', 'enrollmentNo']}
-            actions={(row) => [
+            actions={(_row) => [
             ]}
           />
         </TabsContent>
@@ -523,7 +523,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
         columns={sessionColumns}
         title="All Sessions"
         searchFields={['name']}
-        actions={(row) => [
+        actions={(_row) => [
         ].filter(Boolean)}
       />
     </div>

@@ -1,8 +1,5 @@
 import { useState, useEffect } from 'react';
-import { 
-  Plus, Edit, Trash2, Key, Users, ArrowRightLeft, TrendingUp, TrendingDown, 
-  Upload, Loader2, Image as ImageIcon, Search, Filter, Ban, UserX, UserMinus, RotateCcw, CheckCircle2, ShieldAlert, FileText, UserCircle 
-} from 'lucide-react';
+import { Plus, Edit, Trash2, Key, Users, ArrowRightLeft, TrendingUp, TrendingDown, Upload, Loader2, Image as ImageIcon, Search, Ban, UserX, RotateCcw, CheckCircle2, ShieldAlert, FileText, UserCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';

@@ -1,25 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import {
-  RefreshCw,
-  CheckCircle,
-  Clock,
-  DollarSign,
-  Upload,
-  Calendar,
-  FileText,
-  ChevronDown,
-  ChevronRight,
-  Search,
-  Lock,
-  Receipt,
-  Users,
-  CheckSquare,
-  Square,
-  Eye,
-  ExternalLink,
-  Layers,
-  ArrowRight
-} from 'lucide-react';
+import { RefreshCw, CheckCircle, Clock, DollarSign, Upload, Calendar, FileText, ChevronDown, ChevronRight, Search, Lock, Receipt, Users, CheckSquare, Square, Eye, ExternalLink } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -1000,7 +980,7 @@ export function FinanceUniversityFeePanel() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {selectedPaymentsList.map((p, idx) => (
+                    {selectedPaymentsList.map((p, _idx) => (
                       <tr key={p.id} className="hover:bg-muted/20">
                         <td className="py-2 px-3 font-medium text-foreground">{p.student?.name}</td>
                         <td className="py-2 px-3 font-mono text-muted-foreground">{p.student?.enrollmentNo}</td>
