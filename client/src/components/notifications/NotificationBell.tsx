@@ -84,16 +84,17 @@ export function NotificationBell({ userId, organizationId, onNavigate }: Notific
     fetchNotifications();
   }, [fetchNotifications]);
 
-  // Track auth token so logout + re-login always reconnects with the fresh token
-  const authToken = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-
-  // Socket.io real-time
+  // Socket.io real-time (authenticates via httpOnly cookie withCredentials, plus optional legacy Bearer fallback)
   useEffect(() => {
-    if (!userId || !organizationId || !authToken) return;
+    if (!userId || !organizationId) return;
 
     const rawUrl = import.meta.env.VITE_API_URL?.replace('/api/v1', '');
     const socket = io(rawUrl && rawUrl !== '' ? rawUrl : window.location.origin, {
-      auth: (cb) => cb({ token: localStorage.getItem('token') || '' }),
+      withCredentials: true,
+      auth: (cb) => {
+        const legacyToken = typeof window !== 'undefined' ? localStorage.getItem('token') : '';
+        cb(legacyToken ? { token: legacyToken } : {});
+      },
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 3,
       timeout: 5000,
@@ -123,7 +124,7 @@ export function NotificationBell({ userId, organizationId, onNavigate }: Notific
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [userId, organizationId, authToken, fetchNotifications]);
+  }, [userId, organizationId, fetchNotifications]);
 
   // Close on outside click
   useEffect(() => {

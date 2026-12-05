@@ -61,6 +61,12 @@ export const authUpdatePasswordSchema = z
   })
   .strict();
 
+export const authRefreshSchema = z
+  .object({
+    refreshToken: optNullableStr,
+  })
+  .strict();
+
 // ============================================================================
 // USERS
 // ============================================================================

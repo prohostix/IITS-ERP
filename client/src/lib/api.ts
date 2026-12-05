@@ -1,42 +1,91 @@
-import axios, { type AxiosInstance, type AxiosError } from 'axios';
+import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
 
+function readCookie(name: string): string {
+  if (typeof document === 'undefined') return '';
+  const match = document.cookie
+    .split('; ')
+    .find((row) => row.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : '';
+}
+
+interface RetryableConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
 class ApiService {
   private api: AxiosInstance;
+  private refreshPromise: Promise<boolean> | null = null;
 
   constructor() {
     this.api = axios.create({
       baseURL: API_BASE_URL,
+      withCredentials: true,
       headers: {
         'Content-Type': 'application/json',
       },
     });
 
-    // Request interceptor to add auth token
+    // Request interceptor: attach X-CSRF-Token for cookie-authenticated mutations
+    // and optional legacy Bearer fallback during rollout.
     this.api.interceptors.request.use(
       (config) => {
-        const token = localStorage.getItem('token');
-        if (token) {
-          config.headers.Authorization = `Bearer ${token}`;
+        const method = (config.method || 'get').toUpperCase();
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+          const csrfToken = readCookie('pype_csrf_token');
+          if (csrfToken) {
+            config.headers['X-CSRF-Token'] = csrfToken;
+          }
+        }
+        const legacyToken = localStorage.getItem('token');
+        if (legacyToken && !config.headers.Authorization) {
+          config.headers.Authorization = `Bearer ${legacyToken}`;
         }
         return config;
       },
       (error) => Promise.reject(error)
     );
 
-    // Response interceptor for error handling
+    // Response interceptor: silently refresh session once on 401 before redirecting
     this.api.interceptors.response.use(
       (response) => response,
-      (error: AxiosError) => {
-        if (error.response?.status === 401) {
+      async (error: AxiosError) => {
+        const originalConfig = error.config as RetryableConfig | undefined;
+        const url = originalConfig?.url || '';
+        const isAuthEndpoint =
+          url.includes('/auth/login') ||
+          url.includes('/auth/refresh') ||
+          url.includes('/auth/logout');
+
+        if (error.response?.status === 401 && originalConfig && !originalConfig._retry && !isAuthEndpoint) {
+          originalConfig._retry = true;
+          const refreshed = await this.tryRefreshSession();
+          if (refreshed) {
+            return this.api.request(originalConfig);
+          }
           localStorage.removeItem('token');
           localStorage.removeItem('user');
-          window.location.href = '/login';
+          if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login') && !url.includes('/auth/me')) {
+            window.location.href = '/login';
+          }
         }
         return Promise.reject(error);
       }
     );
+  }
+
+  private async tryRefreshSession(): Promise<boolean> {
+    if (!this.refreshPromise) {
+      this.refreshPromise = this.api
+        .post('/auth/refresh', {})
+        .then((res) => Boolean(res.data?.success))
+        .catch(() => false)
+        .finally(() => {
+          this.refreshPromise = null;
+        });
+    }
+    return this.refreshPromise;
   }
 
   // Generic HTTP methods for direct access

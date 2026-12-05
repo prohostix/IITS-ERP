@@ -1,7 +1,8 @@
 // @ts-nocheck
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
 import prisma from '../lib/prisma.js';
+import { verifyToken } from '../utils/jwt.js';
+import { ACCESS_COOKIE_NAME, parseCookieHeader } from './cookiesAndCsrf.js';
 import { applyBranchManagerRole, resolveUserBranchFromDepartment } from '../utils/branchScope.js';
 
 export interface AuthRequest extends Request {
@@ -21,6 +22,9 @@ export const protect = async (
       req.headers.authorization.startsWith('Bearer')
     ) {
       token = req.headers.authorization.split(' ')[1];
+    } else {
+      const cookies = (req as any).cookies || parseCookieHeader(req.headers.cookie);
+      token = cookies[ACCESS_COOKIE_NAME];
     }
 
     if (!token) {
@@ -29,7 +33,7 @@ export const protect = async (
     }
 
     try {
-      const decoded: any = jwt.verify(token, process.env.JWT_SECRET || 'secret');
+      const decoded: any = verifyToken(token);
       
       const user = await prisma.user.findUnique({
         where: { id: decoded.id },

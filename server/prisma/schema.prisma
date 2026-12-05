@@ -260,6 +260,7 @@ model User {
   createdVisitors               Visitor[]              @relation("CreatedVisitorLogs")
   permissions                   Json?                  @default("[]")
 
+  refreshTokens             RefreshToken[]
   @@index([organizationId, role])
   @@index([departmentId])
   @@index([organizationId, status])
@@ -2127,4 +2128,20 @@ model Visitor {
   @@index([hostUserId])
   @@index([visitDate])
   @@index([status])
+}
+
+model RefreshToken {
+  id                  String    @id @default(uuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash           String    @unique
+  expiresAt           DateTime
+  revokedAt           DateTime?
+  replacedByTokenHash String?
+  ipAddress           String?
+  userAgent           String?
+  createdAt           DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }

@@ -2,6 +2,7 @@ import { Server as HTTPServer } from 'http';
 import { Server, Socket } from 'socket.io';
 import prisma from '../lib/prisma.js';
 import { verifyToken } from '../utils/jwt.js';
+import { ACCESS_COOKIE_NAME, parseCookieHeader } from '../middleware/cookiesAndCsrf.js';
 
 interface SocketUser {
   id: string;
@@ -40,9 +41,12 @@ export const initializeSocket = (httpServer: HTTPServer): Server => {
         typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
           ? authHeader.slice(7).trim()
           : '';
+      const cookies = parseCookieHeader(socket.handshake.headers?.cookie);
+      const cookieToken = cookies[ACCESS_COOKIE_NAME] || '';
       const rawToken =
         (typeof socket.handshake.auth?.token === 'string' && socket.handshake.auth.token.trim()) ||
-        bearerToken;
+        bearerToken ||
+        cookieToken;
 
       if (!rawToken) {
         return next(new Error('Authentication required'));

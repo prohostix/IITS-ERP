@@ -38,13 +38,10 @@ export async function getSignedUploadUrl(rawUrl?: string | null): Promise<string
   if (!trimmed) return '';
   if (!isPrivateUploadUrl(trimmed)) return trimmed;
 
-  const token = localStorage.getItem('token') || '';
-  if (!token) return '';
-
   const filename = extractUploadFilename(trimmed);
   const cached = signedUrlCache.get(filename);
   const now = Date.now();
-  if (cached && cached.tokenKey === token && cached.expiresAt - now > 30_000) {
+  if (cached && cached.expiresAt - now > 30_000) {
     return cached.url;
   }
 
@@ -56,7 +53,7 @@ export async function getSignedUploadUrl(rawUrl?: string | null): Promise<string
 
     const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/api\/v1\/?$/, '');
     const fullUrl = apiBase && !signedPath.startsWith('http') ? `${apiBase}${signedPath}` : signedPath;
-    signedUrlCache.set(filename, { url: fullUrl, expiresAt, tokenKey: token });
+    signedUrlCache.set(filename, { url: fullUrl, expiresAt, tokenKey: 'cookie' });
     return fullUrl;
   } catch {
     return '';

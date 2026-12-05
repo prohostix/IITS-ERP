@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 import {
   register,
   login,
+  refreshSession,
   getMe,
   updateDetails,
   updatePassword,
@@ -13,6 +14,7 @@ import { validateBody } from '../middleware/validate.js';
 import {
   authRegisterSchema,
   authLoginSchema,
+  authRefreshSchema,
   authUpdateDetailsSchema,
   authUpdatePasswordSchema,
 } from '../validation/coreSchemas.js';
@@ -30,6 +32,17 @@ const registerLimiter = rateLimit({
   },
 });
 
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: Number(process.env.LOGIN_RATE_LIMIT_MAX || '20') || 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many login requests from this IP. Please try again later.',
+  },
+});
+
 router.post(
   '/register',
   registerLimiter,
@@ -38,8 +51,9 @@ router.post(
   validateBody(authRegisterSchema),
   register
 );
-router.post('/login', validateBody(authLoginSchema), login);
-router.post('/logout', protect, logout);
+router.post('/login', loginLimiter, validateBody(authLoginSchema), login);
+router.post('/refresh', validateBody(authRefreshSchema), refreshSession);
+router.post('/logout', logout);
 router.get('/me', protect, getMe);
 router.put('/updatedetails', protect, validateBody(authUpdateDetailsSchema), updateDetails);
 router.put('/updatepassword', protect, validateBody(authUpdatePasswordSchema), updatePassword);

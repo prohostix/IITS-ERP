@@ -10,12 +10,17 @@ import path from 'path';
 import { createServer } from 'http';
 import { connectDatabase, prisma } from './config/database.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { assertJwtConfig } from './utils/jwt.js';
+import { cookieParserMiddleware, csrfProtect } from './middleware/cookiesAndCsrf.js';
 import { startEscalationCron } from './services/escalationService.js';
 import { initializeSocket } from './config/socket.js';
 import { startAllCronJobs } from './services/cronService.js';
 
 // Load env vars
 dotenv.config();
+
+// Refuse to start without a strong JWT_SECRET (>= 32 chars in production, no weak/fallback secret)
+assertJwtConfig();
 
 // Import routes
 import authRoutes from './routes/authRoutes.js';
@@ -62,13 +67,26 @@ connectDatabase();
 // Security middleware
 app.use(helmet());
 
-// CORS
+// CORS (exact-origin allowlist, ignoring empty strings and "*")
+const allowedCorsOrigins = (process.env.CORS_ORIGIN || process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim())
+  .filter((o) => o !== '' && o !== '*');
+
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      if (!origin || allowedCorsOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS origin not allowed: ${origin}`));
+    },
     credentials: true,
   })
 );
+
+// Parse cookies before upload/API routes
+app.use(cookieParserMiddleware);
 
 // Serve uploaded documents privately behind authentication, org, and role checks
 app.use('/uploads', uploadRoutes);
@@ -76,6 +94,9 @@ app.use('/uploads', uploadRoutes);
 // Body parser
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// CSRF protection for cookie-authenticated mutating API requests
+app.use('/api', csrfProtect);
 
 // Compression
 app.use(compression());
