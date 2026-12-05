@@ -98,7 +98,12 @@ test('ErrorHandler: production hides stack, SQL, file paths, raw error.message a
 
   const logged = [];
   const origConsoleError = console.error;
+  const origStderrWrite = process.stderr.write.bind(process.stderr);
   console.error = (...args) => logged.push(args);
+  process.stderr.write = (chunk, ...rest) => {
+    logged.push(String(chunk));
+    return origStderrWrite(chunk, ...rest);
+  };
 
   const ctx = await startTestApp((app) => {
     app.get('/boom', () => {
@@ -152,6 +157,7 @@ test('ErrorHandler: production hides stack, SQL, file paths, raw error.message a
     assert.ok(!JSON.stringify(leakyBody).includes('/app/src/'));
   } finally {
     console.error = origConsoleError;
+    process.stderr.write = origStderrWrite;
     process.env.NODE_ENV = prevEnv;
     await ctx.close();
   }

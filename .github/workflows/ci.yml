@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['hardening-*']
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Typecheck, Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install & Build Server
+        working-directory: server
+        run: |
+          npm ci
+          npx prisma generate
+          npm run build
+
+      - name: Run Server Automated Tests
+        working-directory: server
+        env:
+          NODE_ENV: test
+          JWT_SECRET: ci-test-jwt-secret-key-at-least-32-characters-long
+          CORS_ORIGIN: http://localhost:5173
+        run: node --test tests/*.test.mjs
+
+      - name: Install, Typecheck & Build Client
+        working-directory: client
+        run: |
+          npm ci
+          npx tsc -p tsconfig.app.json --noEmit
+          npm run build
+
+  security-scan:
+    name: Secret Scan & Dependency Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history for secret scan
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js for npm audit
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Dependency Audit Report (non-blocking)
+        run: |
+          echo "=== Server npm audit (high+) ==="
+          (cd server && npm audit --audit-level=high || true)
+          echo "=== Client npm audit (high+) ==="
+          (cd client && npm audit --audit-level=high || true)

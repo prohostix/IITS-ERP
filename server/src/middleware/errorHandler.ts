@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
+import { logger } from '../utils/logger.js';
 
 export interface ErrorResponse extends Error {
   statusCode?: number;
@@ -110,11 +111,12 @@ export const errorHandler = (
     clientMessage = 'An unexpected error occurred';
   }
 
-  // Always log full error details server-side
-  console.error('[ErrorHandler]', {
+  // Always log full error details server-side via structured JSON logger
+  logger.error('request_error', {
     errorId,
+    requestId: (req as any).requestId,
     method: req.method,
-    path: req.originalUrl,
+    path: (req.originalUrl || req.url || '').split('?')[0],
     statusCode,
     name: err.name,
     code: err.code,

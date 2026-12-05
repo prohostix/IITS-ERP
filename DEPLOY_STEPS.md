@@ -56,3 +56,24 @@ sudo nginx -t && sudo systemctl reload nginx
    ```bash
    gunzip -c "$BACKUP_FILE" | psql "$DATABASE_URL"
    ```
+
+## 8. Nginx `/health` Proxy & PM2 Log Rotation
+Route `/health` and `/health/ready` to Express instead of the SPA fallback in `/etc/nginx/sites-available/pypeerp.com`:
+```nginx
+location = /health {
+    proxy_pass http://127.0.0.1:5000/api/v1/health;
+    proxy_set_header Host $host;
+}
+location = /health/ready {
+    proxy_pass http://127.0.0.1:5000/api/v1/health/ready;
+    proxy_set_header Host $host;
+}
+```
+Enable PM2 log rotation so structured JSON logs never fill disk:
+```bash
+pm2 install pm2-logrotate
+pm2 set pm2-logrotate:max_size 20M
+pm2 set pm2-logrotate:retain 14
+pm2 set pm2-logrotate:compress true
+pm2 set pm2-logrotate:rotateInterval '0 0 * * *'
+```
