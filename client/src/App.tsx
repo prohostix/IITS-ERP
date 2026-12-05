@@ -16,6 +16,7 @@ import api from '@/lib/api';
 import { toast } from 'sonner';
 import { useLocation, Router } from 'wouter';
 import { TaskExplanationModal } from '@/components/TaskExplanationModal';
+import { toCanonicalSlug } from '@/lib/routes';
 
 type ViewMode = 'dashboard' | 'table';
 
@@ -68,7 +69,10 @@ const TABLE_TO_TAB: Record<string, string> = {
   my_attendance: 'my_attendance',
   'my-attendance': 'my_attendance',
   my_payslips: 'my_payslips',
+  'pay-slips': 'my_payslips',
+  pay_slips: 'my_payslips',
   my_documents: 'my_documents',
+  'my-documents': 'my_documents',
   manager_hiring: 'manager_hiring',
   my_subdept: 'my_subdept',
   attendance: 'attendance',
@@ -101,6 +105,28 @@ const TABLE_TO_TAB: Record<string, string> = {
   'pending-payment': 'pending_payment',
   program_fees: 'program_fees',
   wallet_topups: 'wallet_topups',
+  'wallet-topups': 'wallet_topups',
+  'sub-departments': 'subdepartments',
+  'center-admissions': 'center_admissions',
+  'leave-requests': 'leaves',
+  'study-centers': 'centers',
+  'admission-sessions': 'admission_sessions',
+  'internal-marks': 'marks',
+  'activity-report': 'activity_report',
+  'program-allocations': 'program_allocations',
+  'enrollment-review': 'enrollment_review',
+  'invite-links': 'invite_links',
+  'center-onboarding': 'center_onboarding',
+  'center-wallet': 'wallet',
+  'enroll-student': 'enroll',
+  'center-enrollments': 'enrollments',
+  'center-programs': 'programs',
+  'university-fees': 'university_fees',
+  'fee-structures': 'fees',
+  'program-fees': 'program_fees',
+  'auth-fees': 'auth_fees',
+  'enrollments-finance': 'enrollments_finance',
+  'student-payment-log': 'student_payment_log',
   enrollments_finance: 'enrollments_finance',
   student_ledger: 'student_ledger',
   'student-ledger': 'student_ledger',
@@ -200,8 +226,17 @@ function App() {
     }
   };
 
-  // Parse path (e.g., "/users" -> "users", "/" -> "")
-  const pathPart = location.split('/')[1] || '';
+  // Parse path (e.g., "/users" -> "users", "/" -> "") and canonicalize legacy slugs to kebab-case
+  const rawPathPart = location.split('/')[1] || '';
+  const canonicalSlug = rawPathPart ? toCanonicalSlug(rawPathPart) : '';
+  const pathPart = canonicalSlug;
+
+  // Redirect legacy underscore/alias URLs (e.g. /pay_slips, /wallet_topups, /my_payslips) to canonical kebab-case
+  useEffect(() => {
+    if (rawPathPart && canonicalSlug && rawPathPart !== canonicalSlug && rawPathPart !== 'register' && rawPathPart !== 'login') {
+      setLocation(`/${canonicalSlug}`, { replace: true });
+    }
+  }, [rawPathPart, canonicalSlug, setLocation]);
 
   // Determine activeTable, viewMode, and activeTab from the URL path
   let activeTable = pathPart;
@@ -426,8 +461,7 @@ function App() {
 
     if (user.role === 'ops_admin' || user.role === 'ops_sub_admin' || user.role === 'general_manager' || user.role === 'project_manager') {
       const isSubDeptManager = Boolean((user as any)?.subDepartmentId);
-      const items = getOpsNavItems(isSubDeptManager, true);
-      return [...items, { id: 'center_admissions', label: 'Centers Admissions' }];
+      return getOpsNavItems(isSubDeptManager, true);
     }
 
     if (user.role === 'finance_admin' || user.role === 'finance_sub_admin') {
@@ -439,8 +473,7 @@ function App() {
     }
 
     if (user.role === 'sales_admin' || user.role === 'sales_sub_admin') {
-      const items = getSalesNavItems(true);
-      return [...items, { id: 'center_admissions', label: 'Centers Admissions' }];
+      return getSalesNavItems(true);
     }
 
     if (user.role === 'front_office_admin') {
@@ -517,8 +550,8 @@ function App() {
     // Section headers are non-clickable
     if (table.startsWith('__')) return;
     
-    // Use wouter to change URL, which naturally drives the state above
-    setLocation(`/${table}`);
+    // Always navigate using canonical kebab-case URL slugs
+    setLocation(`/${toCanonicalSlug(table)}`);
   };
 
   const fetchTableData = async () => {

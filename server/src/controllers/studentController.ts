@@ -4,6 +4,7 @@ import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
+import { getCanonicalStudentCounts } from '../utils/metricsCounter.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import bcrypt from 'bcryptjs';
@@ -134,12 +135,8 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
 
   const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
 
-  const [statusGroups, filteredTotal, students, allBranchesScope] = await Promise.all([
-    prisma.student.groupBy({
-      by: ['status'],
-      where: countWhere,
-      _count: { _all: true },
-    }),
+  const [canonicalCounts, filteredTotal, students, allBranchesScope] = await Promise.all([
+    getCanonicalStudentCounts(prisma, countWhere),
     prisma.student.count({ where }),
     prisma.student.findMany({
       where,
@@ -180,21 +177,14 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
     getAllBranchesScope(req.user.organizationId)
   ]);
 
-  let totalCount = 0;
-  let activeCount = 0;
-  let pendingCount = 0;
-  let holdCount = 0;
-  let dropoutCount = 0;
-  let rejectedCount = 0;
-  for (const g of statusGroups) {
-    const c = g._count._all;
-    totalCount += c;
-    if (g.status === 'active') activeCount += c;
-    else if (g.status === 'pending') pendingCount += c;
-    else if (g.status === 'hold') holdCount += c;
-    else if (g.status === 'dropout') dropoutCount += c;
-    else if (g.status === 'rejected' || g.status === 'rejected_by_university') rejectedCount += c;
-  }
+  const {
+    total: totalCount,
+    active: activeCount,
+    pending: pendingCount,
+    hold: holdCount,
+    dropout: dropoutCount,
+    rejected: rejectedCount,
+  } = canonicalCounts;
 
   // Map center/program to centerId/programId for frontend object checks compatibility + attach branch info & university rejection/transfer metadata
   const mappedStudents = students.map((s) => {

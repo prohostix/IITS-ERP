@@ -281,10 +281,12 @@ export function SubDepartmentsPanel() {
       </CardHeader>
       <CardContent>
         {subDepartments.length === 0 ? (
-          <div className="text-center py-12 text-muted-foreground">
-            <Building2 className="w-12 h-12 mx-auto mb-4 opacity-50" />
-            <p className="font-medium">No sub-departments found</p>
-            <p className="text-sm">Create your first sub-department to get started</p>
+          <div className="text-center py-12 px-4 text-muted-foreground space-y-2">
+            <Building2 className="w-12 h-12 mx-auto mb-2 opacity-40" />
+            <p className="font-semibold text-foreground">No sub-departments created yet</p>
+            <p className="text-sm max-w-md mx-auto">
+              Sub-departments help organize teams by university, program, or region. Use the button above to add your first one.
+            </p>
           </div>
         ) : (
           <div className="space-y-4">

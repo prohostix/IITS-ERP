@@ -525,11 +525,15 @@ export function PayrollPanel({ isEmployeeView: isEmployeeViewProp = false }: Pay
               {loading ? (
                 <div className="space-y-3">{[1, 2, 3].map(i => <div key={i} className="h-16 bg-muted rounded-lg animate-pulse" />)}</div>
               ) : filtered.length === 0 ? (
-                <div className="text-center py-12 text-muted-foreground">
-                  <DollarSign className="w-12 h-12 mx-auto mb-4 opacity-30" />
-                  <p>{isEmployeeView ? 'No payslips available yet' : 'No payroll records'}</p>
-                  <p className="text-sm">
-                    {isEmployeeView ? 'Once your payroll is generated and processed, payslips will appear here' : 'Generate payroll to get started'}
+                <div className="text-center py-12 px-4 text-muted-foreground space-y-2">
+                  <DollarSign className="w-12 h-12 mx-auto mb-2 opacity-30" />
+                  <p className="font-semibold text-foreground">
+                    {isEmployeeView ? 'No pay slips published yet' : 'No payroll records for this period'}
+                  </p>
+                  <p className="text-sm max-w-md mx-auto">
+                    {isEmployeeView
+                      ? 'Your monthly pay slips will appear here once HR generates and confirms your payroll.'
+                      : 'Select a month and run Smart Payroll or Monthly Payroll to generate draft records.'}
                   </p>
                 </div>
               ) : (
