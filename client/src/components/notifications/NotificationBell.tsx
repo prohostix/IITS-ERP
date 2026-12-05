@@ -87,9 +87,12 @@ export function NotificationBell({ userId, organizationId, onNavigate }: Notific
   // Socket.io real-time
   useEffect(() => {
     if (!userId || !organizationId) return;
+    const token = localStorage.getItem('token');
+    if (!token) return;
 
     const rawUrl = import.meta.env.VITE_API_URL?.replace('/api/v1', '');
     const socket = io(rawUrl && rawUrl !== '' ? rawUrl : window.location.origin, {
+      auth: { token },
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 3,
       timeout: 5000,

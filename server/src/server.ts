@@ -52,6 +52,7 @@ import debugRoutes from './routes/debugRoutes.js';
 import enrollmentRoutes from './routes/enrollmentRoutes.js';
 import commissionRoutes from './routes/commissionRoutes.js';
 import frontOfficeRoutes from './routes/frontOfficeRoutes.js';
+import uploadRoutes from './routes/uploadRoutes.js';
 
 const app: Application = express();
 app.set('trust proxy', 1);
@@ -70,8 +71,8 @@ app.use(
   })
 );
 
-// Serve uploaded files
-app.use('/uploads', express.static(path.resolve(process.env.UPLOAD_PATH || './uploads')));
+// Serve uploaded documents privately behind authentication, org, and role checks
+app.use('/uploads', uploadRoutes);
 
 // Body parser
 app.use(express.json());
@@ -132,6 +133,7 @@ app.use(`/api/${API_VERSION}/enrollment`, enrollmentRoutes);
 app.use(`/api/${API_VERSION}/backups`, backupRoutes);
 app.use(`/api/${API_VERSION}/commissions`, commissionRoutes);
 app.use(`/api/${API_VERSION}/front-office`, frontOfficeRoutes);
+app.use(`/api/${API_VERSION}/uploads`, uploadRoutes);
 
 // Health check
 app.get('/health', async (req, res) => {
