@@ -1,4 +1,3 @@
-// @ts-nocheck
 import cron from 'node-cron';
 import prisma from '../lib/prisma.js';
 import { getNextSuperior } from '../controllers/taskController.js';
