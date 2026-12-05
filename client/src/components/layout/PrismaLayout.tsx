@@ -5,6 +5,8 @@ import { ChevronRight, LogOut, Search, Sun, Moon, LayoutDashboard, Users, CheckC
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
+import { PrivateUploadImg } from '@/lib/privateUploads';
+import { toCanonicalSlug } from '@/lib/routes';
 import { PunchWidget } from '@/components/attendance/PunchWidget';
 import { toast } from 'sonner';
 import api from '@/lib/api';
@@ -252,33 +254,33 @@ export function PrismaLayout({
                 </div>
               );
             }
-            const isActive = activeTable === table.id;
+            const isActive = activeTable === table.id || activeTable === toCanonicalSlug(table.id);
             return (
-              <Link key={table.id} href={`/${table.id}`}>
-                <a
-                  onClick={() => {
-                    if (window.innerWidth < 1024) setIsSidebarOpen(false);
-                  }}
-                  className={cn(
-                    'w-full px-4 py-2.5 rounded-lg text-left text-sm transition-all duration-200 flex items-center gap-3 group',
-                    isActive
-                      ? 'bg-sidebar-primary/20 text-sidebar-primary font-semibold shadow-sm'
-                      : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground'
-                  )}
-                >
-                  <div className={cn(
-                    "p-1.5 rounded-md transition-colors shrink-0",
-                    isActive
-                      ? "bg-sidebar-primary text-white"
-                      : "bg-sidebar-accent text-sidebar-foreground/60 group-hover:text-sidebar-foreground"
-                  )}>
-                    {table.icon}
-                  </div>
-                  <span className="truncate">{table.label}</span>
-                  {isActive && (
-                    <div className="ml-auto w-1.5 h-1.5 rounded-full bg-sidebar-primary shrink-0" />
-                  )}
-                </a>
+              <Link
+                key={table.id}
+                href={`/${toCanonicalSlug(table.id)}`}
+                onClick={() => {
+                  if (window.innerWidth < 1024) setIsSidebarOpen(false);
+                }}
+                className={cn(
+                  'w-full px-4 py-2.5 rounded-lg text-left text-sm transition-all duration-200 flex items-center gap-3 group',
+                  isActive
+                    ? 'bg-sidebar-primary/20 text-sidebar-primary font-semibold shadow-sm'
+                    : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground'
+                )}
+              >
+                <div className={cn(
+                  "p-1.5 rounded-md transition-colors shrink-0",
+                  isActive
+                    ? "bg-sidebar-primary text-white"
+                    : "bg-sidebar-accent text-sidebar-foreground/60 group-hover:text-sidebar-foreground"
+                )}>
+                  {table.icon}
+                </div>
+                <span className="truncate">{table.label}</span>
+                {isActive && (
+                  <div className="ml-auto w-1.5 h-1.5 rounded-full bg-sidebar-primary shrink-0" />
+                )}
               </Link>
             );
           })}
@@ -294,7 +296,7 @@ export function PrismaLayout({
                 title="Click to change profile photo"
               >
                 {currentAvatar ? (
-                  <img src={currentAvatar} alt={userName} className="w-full h-full object-cover" />
+                  <PrivateUploadImg src={currentAvatar} alt={userName} className="w-full h-full object-cover" />
                 ) : (
                   userName?.charAt(0) || 'U'
                 )}
@@ -416,7 +418,7 @@ export function PrismaLayout({
           <div className="flex flex-col items-center gap-4 py-4">
             <div className="w-24 h-24 rounded-full border-2 border-primary/40 overflow-hidden flex items-center justify-center bg-muted">
               {currentAvatar ? (
-                <img src={currentAvatar} alt={userName} className="w-full h-full object-cover" />
+                <PrivateUploadImg src={currentAvatar} alt={userName} className="w-full h-full object-cover" />
               ) : (
                 <span className="text-3xl font-bold text-muted-foreground">{userName?.charAt(0) || 'U'}</span>
               )}

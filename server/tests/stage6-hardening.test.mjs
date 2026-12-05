@@ -74,4 +74,8 @@ test('Stage 6 UI checks: no hardcoded +14.2%/+6.8%, no static Live Treasury Reco
   const ops = fs.readFileSync(path.join(ROOT_DIR, 'client/src/pages/ModernOpsDashboard.tsx'), 'utf8');
   assert.ok(!hr.includes('Unknown tab:'), 'HR dashboard must not show raw Unknown tab error');
   assert.ok(!ops.includes('Unknown tab:'), 'Ops dashboard must not show raw Unknown tab error');
+
+  const layout = fs.readFileSync(path.join(ROOT_DIR, 'client/src/components/layout/PrismaLayout.tsx'), 'utf8');
+  assert.ok(!layout.includes('<img src={currentAvatar}'), 'PrismaLayout must use PrivateUploadImg for avatars');
+  assert.ok(!layout.includes('<Link key={table.id} href={`/${table.id}`}>\n                <a'), 'PrismaLayout must not nest <a> inside wouter <Link>');
 });
