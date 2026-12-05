@@ -114,11 +114,11 @@ export function FinanceRefundReportPanel() {
     const fetchMetadata = async () => {
       try {
         const [uRes, pRes, sRes, cRes, bRes] = await Promise.allSettled([
-          api.get('/universities'),
-          api.get('/programs'),
-          api.get('/sessions'),
-          api.get('/study-centers'),
-          api.get('/branches'),
+          api.get('/operations/universities'),
+          api.get('/operations/programs'),
+          api.get('/operations/sessions'),
+          api.get('/operations/centers?limit=200'),
+          api.get('/org/branches'),
         ]);
 
         if (uRes.status === 'fulfilled') setUniversities(uRes.value.data?.data || uRes.value.data || []);

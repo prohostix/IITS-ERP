@@ -78,4 +78,8 @@ test('Stage 6 UI checks: no hardcoded +14.2%/+6.8%, no static Live Treasury Reco
   const layout = fs.readFileSync(path.join(ROOT_DIR, 'client/src/components/layout/PrismaLayout.tsx'), 'utf8');
   assert.ok(!layout.includes('<img src={currentAvatar}'), 'PrismaLayout must use PrivateUploadImg for avatars');
   assert.ok(!layout.includes('<Link key={table.id} href={`/${table.id}`}>\n                <a'), 'PrismaLayout must not nest <a> inside wouter <Link>');
+
+  const refundPanel = fs.readFileSync(path.join(ROOT_DIR, 'client/src/components/panels/FinanceRefundReportPanel.tsx'), 'utf8');
+  assert.ok(!refundPanel.includes("api.get('/universities')"), 'FinanceRefundReportPanel must use /operations/universities');
+  assert.ok(!refundPanel.includes("api.get('/study-centers')"), 'FinanceRefundReportPanel must use /operations/centers');
 });
