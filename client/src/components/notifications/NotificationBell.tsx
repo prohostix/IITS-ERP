@@ -84,15 +84,16 @@ export function NotificationBell({ userId, organizationId, onNavigate }: Notific
     fetchNotifications();
   }, [fetchNotifications]);
 
+  // Track auth token so logout + re-login always reconnects with the fresh token
+  const authToken = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+
   // Socket.io real-time
   useEffect(() => {
-    if (!userId || !organizationId) return;
-    const token = localStorage.getItem('token');
-    if (!token) return;
+    if (!userId || !organizationId || !authToken) return;
 
     const rawUrl = import.meta.env.VITE_API_URL?.replace('/api/v1', '');
     const socket = io(rawUrl && rawUrl !== '' ? rawUrl : window.location.origin, {
-      auth: { token },
+      auth: (cb) => cb({ token: localStorage.getItem('token') || '' }),
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 3,
       timeout: 5000,
@@ -120,8 +121,9 @@ export function NotificationBell({ userId, organizationId, onNavigate }: Notific
 
     return () => {
       socket.disconnect();
+      socketRef.current = null;
     };
-  }, [userId, organizationId, fetchNotifications]);
+  }, [userId, organizationId, authToken, fetchNotifications]);
 
   // Close on outside click
   useEffect(() => {

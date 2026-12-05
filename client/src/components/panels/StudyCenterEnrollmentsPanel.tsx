@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
+import { getSignedUploadUrl, openPrivateUpload } from '@/lib/privateUploads';
 import { toast } from 'sonner';
 import { 
   type StructuredAcademicDetails, 
@@ -231,7 +232,13 @@ export function StudyCenterEnrollmentsPanel() {
     }
   };
 
-  const handlePrintApp = (e: Enrollment) => {
+  const handlePrintApp = async (e: Enrollment) => {
+    const photoDoc = e.documents?.find(d => d.name === 'Photo');
+    const sigDoc = e.documents?.find(d => d.name?.toLowerCase() === 'signature');
+    const [signedPhotoUrl, signedSigUrl] = await Promise.all([
+      photoDoc?.url ? getSignedUploadUrl(photoDoc.url) : Promise.resolve(''),
+      sigDoc?.url ? getSignedUploadUrl(sigDoc.url) : Promise.resolve(''),
+    ]);
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
     printWindow.document.write(`
@@ -261,9 +268,9 @@ export function StudyCenterEnrollmentsPanel() {
                 </table>
               </td>
               <td style="border: none; padding: 0; padding-left: 20px; width: 20%; vertical-align: top;">
-                ${e.documents?.find(d => d.name === 'Photo') ? 
+                ${signedPhotoUrl ? 
                   `<div style="width: 120px; height: 150px; border: 1px solid #ccc; padding: 5px;">
-                     <img src="${e.documents.find(d => d.name === 'Photo')?.url.startsWith('/') ? e.documents.find(d => d.name === 'Photo')?.url : `/uploads/${e.documents.find(d => d.name === 'Photo')?.url}`}" style="width: 100%; height: 100%; object-fit: cover;" />
+                     <img src="${signedPhotoUrl}" style="width: 100%; height: 100%; object-fit: cover;" />
                    </div>` : 
                   `<div style="width: 120px; height: 150px; border: 1px solid #ccc; display: flex; align-items: center; justify-content: center; color: #999; font-size: 12px; text-align: center;">Photo <br/>Not Provided</div>`
                 }
@@ -303,19 +310,12 @@ export function StudyCenterEnrollmentsPanel() {
             </table>
           ` : ''}
 
-          ${(() => {
-            const sigDoc = e.documents?.find(d => d.name?.toLowerCase() === 'signature');
-            if (sigDoc) {
-              const sigSrc = sigDoc.url.startsWith('/') || sigDoc.url.startsWith('http') ? sigDoc.url : `/uploads/${sigDoc.url}`;
-              return `
+          ${signedSigUrl ? `
                 <div class="section-title">Candidate Signature</div>
                 <div style="margin-top: 10px; width: 200px; height: 80px; border: 1px solid #ccc; padding: 5px; display: flex; align-items: center; justify-content: center;">
-                  <img src="${sigSrc}" style="max-width: 100%; max-height: 100%; object-fit: contain;" />
+                  <img src="${signedSigUrl}" style="max-width: 100%; max-height: 100%; object-fit: contain;" />
                 </div>
-              `;
-            }
-            return '';
-          })()}
+              ` : ''}
 
           <script>
             window.onload = () => { window.print(); window.close(); }
@@ -629,14 +629,13 @@ export function StudyCenterEnrollmentsPanel() {
                               {doc.status === 'approved' && <Badge className="bg-success/10 text-success text-[10px] uppercase">Approved</Badge>}
                               {doc.status === 'rejected' && <Badge className="bg-destructive/10 text-destructive text-[10px] uppercase">Rejected</Badge>}
                             </div>
-                            <a
-                              href={doc.url.startsWith('/') ? doc.url : `/uploads/${doc.url}`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              onClick={() => openPrivateUpload(doc.url)}
                               className="text-xs text-primary hover:underline font-semibold flex-shrink-0"
                             >
                               View
-                            </a>
+                            </button>
                           </div>
                           {doc.remarks && <p className="text-xs text-destructive ml-6">Remark: {doc.remarks}</p>}
                         </div>
@@ -1063,14 +1062,13 @@ export function StudyCenterEnrollmentsPanel() {
                             />
                           </label>
                           {currDoc && (
-                            <a
-                              href={currDoc.url.startsWith('/') ? currDoc.url : `/uploads/${currDoc.url}`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              onClick={() => openPrivateUpload(currDoc.url)}
                               className="text-xs text-primary font-semibold hover:underline px-2 py-1 shrink-0"
                             >
                               View
-                            </a>
+                            </button>
                           )}
                         </div>
                       </div>
@@ -1092,7 +1090,7 @@ export function StudyCenterEnrollmentsPanel() {
                           )}
                         </div>
                         <div className="flex gap-2 items-center shrink-0">
-                          <a href={doc.url.startsWith('/') ? doc.url : `/uploads/${doc.url}`} target="_blank" rel="noreferrer" className="text-primary hover:underline font-semibold">View</a>
+                          <button type="button" onClick={() => openPrivateUpload(doc.url)} className="text-primary hover:underline font-semibold">View</button>
                           <Button type="button" variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => handleRemoveDocument(idx)}>
                             <Trash2 className="w-3.5 h-3.5" />
                           </Button>

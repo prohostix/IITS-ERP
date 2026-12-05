@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useLocation } from 'wouter';
 import { useAuth } from '@/hooks/useAuth';
 import api from '@/lib/api';
+import { getSignedUploadUrl, openPrivateUpload } from '@/lib/privateUploads';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { 
@@ -174,26 +175,12 @@ export function ModernStudentDashboard() {
   };
 
   const handleView = (m: any) => {
-    const isExternalUrl = m.fileUrl && m.fileUrl.startsWith('http');
-    if (isExternalUrl) {
-      window.open(m.fileUrl, '_blank');
-      return;
-    }
-    const apiBase = import.meta.env.VITE_API_URL || '/api/v1';
-    const serverUrl = apiBase.replace('/api/v1', '');
-    const url = `${serverUrl}${m.fileUrl}`;
-    window.open(url, '_blank');
+    void openPrivateUpload(m.fileUrl);
   };
 
-  const handleDownload = (m: any) => {
-    const isExternalUrl = m.fileUrl && m.fileUrl.startsWith('http');
-    if (isExternalUrl) {
-      window.open(m.fileUrl, '_blank');
-      return;
-    }
-    const apiBase = import.meta.env.VITE_API_URL || '/api/v1';
-    const serverUrl = apiBase.replace('/api/v1', '');
-    const url = `${serverUrl}${m.fileUrl}`;
+  const handleDownload = async (m: any) => {
+    const url = await getSignedUploadUrl(m.fileUrl);
+    if (!url) return;
     const a = document.createElement('a');
     a.href = url;
     a.download = m.fileName;

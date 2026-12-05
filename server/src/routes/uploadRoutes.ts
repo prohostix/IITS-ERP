@@ -1,17 +1,38 @@
 import express, { NextFunction, Response } from 'express';
 import { protect, AuthRequest } from '../middleware/auth.js';
-import { getPrivateUpload } from '../controllers/uploadController.js';
+import { getPrivateUpload, signUploadUrl, verifyUploadSignature } from '../controllers/uploadController.js';
 
 const router = express.Router();
 
-// Allow token via Authorization header (preferred) or ?token= for browser <img>/download elements
-const attachQueryTokenIfPresent = (req: AuthRequest, _res: Response, next: NextFunction) => {
-  if (!req.headers.authorization && typeof req.query.token === 'string' && req.query.token.trim()) {
-    req.headers.authorization = `Bearer ${req.query.token.trim()}`;
+// Issue a short-lived signed URL after full JWT + org + role authorization
+router.post('/sign', protect, signUploadUrl);
+
+// Allow either valid short-lived HMAC signature (?sig=&exp=) OR standard Bearer JWT via protect
+const authenticateUploadRequest = (req: AuthRequest, res: Response, next: NextFunction) => {
+  const rawFilename = String(req.params.filename || '');
+  if (rawFilename.includes('..') || rawFilename.includes('/') || rawFilename.includes('\\')) {
+    res.status(400).json({ success: false, message: 'Invalid filename' });
+    return;
   }
-  next();
+
+  const sig = typeof req.query.sig === 'string' ? req.query.sig : '';
+  const exp = typeof req.query.exp === 'string' ? req.query.exp : '';
+  if (sig && exp) {
+    if (verifyUploadSignature(rawFilename, sig, exp)) {
+      (req as any).uploadSignatureVerified = true;
+      return next();
+    }
+    res.status(401).json({ success: false, message: 'Invalid or expired download signature' });
+    return;
+  }
+
+  return protect(req, res, next);
 };
 
-router.get('/:filename', attachQueryTokenIfPresent, protect, getPrivateUpload);
+// Reject nested/traversal paths like /uploads/../../etc/passwd cleanly
+router.get('/:filename', authenticateUploadRequest, getPrivateUpload);
+router.use((_req, res) => {
+  res.status(400).json({ success: false, message: 'Invalid upload path' });
+});
 
 export default router;

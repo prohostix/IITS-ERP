@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import api from '@/lib/api';
+import { PrivateUploadImg, openPrivateUpload } from '@/lib/privateUploads';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
@@ -1755,9 +1756,9 @@ export function StudentsPanel() {
                       {/* Student Photo */}
                       <div className="relative w-12 h-12 rounded-full border-2 border-primary/20 overflow-hidden shrink-0 bg-slate-100 dark:bg-slate-800 shadow-sm flex items-center justify-center">
                         {photoUrl ? (
-                          <img 
-                            src={photoUrl} 
-                            alt={student.name || 'Student Photo'} 
+                          <PrivateUploadImg
+                            src={photoUrl}
+                            alt={student.name || 'Student Photo'}
                             className="w-full h-full object-cover"
                             onError={(e) => {
                               (e.target as HTMLElement).style.display = 'none';
@@ -1993,7 +1994,7 @@ export function StudentsPanel() {
                     {/* Avatar / Photo */}
                     <div className="relative w-20 h-20 rounded-2xl border-2 border-primary/25 overflow-hidden shrink-0 shadow-md bg-muted flex items-center justify-center">
                       {photo ? (
-                        <img
+                        <PrivateUploadImg
                           src={photo}
                           alt={selectedStudent.name}
                           className="w-full h-full object-cover"
@@ -2547,14 +2548,13 @@ export function StudentsPanel() {
                                       {doc.status === 'rejected' && <Badge className="bg-destructive/15 text-destructive text-[10px] uppercase shrink-0">Rejected</Badge>}
                                     </div>
                                     {doc.url && (
-                                      <a
-                                        href={doc.url.startsWith('/') || doc.url.startsWith('http') ? doc.url : `/uploads/${doc.url}`}
-                                        target="_blank"
-                                        rel="noreferrer"
+                                      <button
+                                        type="button"
+                                        onClick={() => openPrivateUpload(doc.url)}
                                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 font-semibold text-[11px] shrink-0 transition-colors"
                                       >
                                         <Eye className="w-3 h-3" /> View
-                                      </a>
+                                      </button>
                                     )}
                                   </div>
                                   {doc.remarks && <p className="text-[11px] text-destructive pl-5">Remark: {doc.remarks}</p>}

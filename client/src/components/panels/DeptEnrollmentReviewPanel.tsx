@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
+import { PrivateUploadImg, openPrivateUpload } from '@/lib/privateUploads';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 
@@ -446,9 +447,9 @@ export function DeptEnrollmentReviewPanel() {
                   {/* Student Photo - Application Form Style */}
                   {selectedEnrollment.studentPhoto && (
                     <div className="absolute top-0 right-0 w-24 h-28 border border-border rounded overflow-hidden shadow-sm hidden sm:block">
-                      <img 
-                        src={selectedEnrollment.studentPhoto.startsWith('/') ? selectedEnrollment.studentPhoto : `/uploads/${selectedEnrollment.studentPhoto}`} 
-                        alt="Student Photo" 
+                      <PrivateUploadImg
+                        src={selectedEnrollment.studentPhoto}
+                        alt="Student Photo"
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -590,14 +591,13 @@ export function DeptEnrollmentReviewPanel() {
                           </div>
                           
                           <div className="flex items-center gap-3">
-                            <a
-                              href={doc.url.startsWith('/') ? doc.url : `/uploads/${doc.url}`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              onClick={() => openPrivateUpload(doc.url)}
                               className="text-xs text-primary hover:underline font-semibold flex-shrink-0"
                             >
                               View
-                            </a>
+                            </button>
                             {activeTab === 'pending' && (
                               <div className="flex items-center gap-1 border-l pl-3 ml-1">
                                 <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-success hover:bg-success/10 hover:text-success" onClick={() => handleDocumentStatus(selectedEnrollment.id, doc.name, 'approved')}>

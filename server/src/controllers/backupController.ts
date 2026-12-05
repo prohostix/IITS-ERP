@@ -122,25 +122,57 @@ export const importDatabaseBackup = asyncHandler(async (req: AuthRequest, res: R
   }
 
   try {
+    const modelKeys = Object.keys(data);
+
+    // Reject any model outside the allowlist before writing anything
+    for (const model of modelKeys) {
+      if (!ALLOWED_BACKUP_MODELS.has(model)) {
+        res.status(400).json({
+          success: false,
+          message: `Disallowed model in backup payload: ${model}`,
+        });
+        return;
+      }
+      if (!Array.isArray(data[model])) {
+        res.status(400).json({
+          success: false,
+          message: `Backup payload for model ${model} must be an array`,
+        });
+        return;
+      }
+      for (const record of data[model]) {
+        if (!record || typeof record !== 'object' || !record.id) {
+          res.status(400).json({
+            success: false,
+            message: `Invalid record in backup payload for model ${model}`,
+          });
+          return;
+        }
+        if (model === 'organization' && record.id !== targetOrgId) {
+          res.status(403).json({
+            success: false,
+            message: 'Backup payload contains organization record belonging to another organization',
+          });
+          return;
+        }
+        if (model !== 'organization' && record.organizationId && record.organizationId !== targetOrgId) {
+          res.status(403).json({
+            success: false,
+            message: `Backup payload contains ${model} record belonging to another organization`,
+          });
+          return;
+        }
+      }
+    }
+
     const results: Record<string, number> = {};
     const prismaClient = prisma as any;
 
-    for (const model of Object.keys(data)) {
-      if (!ALLOWED_BACKUP_MODELS.has(model) || !prismaClient[model] || !Array.isArray(data[model])) {
-        continue;
-      }
+    for (const model of modelKeys) {
+      if (!prismaClient[model]) continue;
 
       let successCount = 0;
       for (const record of data[model]) {
-        if (!record || typeof record !== 'object' || !record.id) continue;
-
-        // Enforce single-organization isolation on every imported record
-        if (model === 'organization') {
-          if (record.id !== targetOrgId) continue;
-        } else if (record.organizationId && record.organizationId !== targetOrgId) {
-          continue;
-        }
-
         const scopedRecord =
           model === 'organization'
             ? record

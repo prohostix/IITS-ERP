@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import api from '@/lib/api';
+import { openPrivateUpload } from '@/lib/privateUploads';
 
 interface LeaveRequest {
   id: string;
@@ -490,14 +491,13 @@ export function LeavesPanel({ isPersonalView = false }: { isPersonalView?: boole
                           {/* Attached document link */}
                           {leave.attachmentUrl && (
                             <div className="mt-1.5">
-                              <a
-                                href={leave.attachmentUrl.startsWith('/') || leave.attachmentUrl.startsWith('http') ? leave.attachmentUrl : `/uploads/${leave.attachmentUrl}`}
-                                target="_blank"
-                                rel="noreferrer"
+                              <button
+                                type="button"
+                                onClick={() => openPrivateUpload(leave.attachmentUrl)}
                                 className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline bg-primary/10 px-2 py-0.5 rounded transition-colors"
                               >
                                 <Paperclip className="w-3 h-3" /> Supporting Document
-                              </a>
+                              </button>
                             </div>
                           )}
 
