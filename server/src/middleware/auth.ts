@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import prisma from '../lib/prisma.js';
@@ -62,10 +61,15 @@ export const protect = async (
         return;
       }
 
-      user.isDepartmentManager = Boolean(user.department?.managerId === user.id) || Boolean((user as any).managedDepartments?.length > 0);
-      applyBranchManagerRole(user);
-      await resolveUserBranchFromDepartment(user);
-      req.user = user;
+      const authUser = {
+        ...user,
+        isDepartmentManager:
+          Boolean(user.department?.managerId === user.id) ||
+          Boolean((user as any).managedDepartments?.length > 0),
+      };
+      applyBranchManagerRole(authUser);
+      await resolveUserBranchFromDepartment(authUser);
+      req.user = authUser;
       next();
     } catch (error) {
       res.status(401).json({ success: false, message: 'Invalid token' });
