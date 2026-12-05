@@ -1,27 +1,6 @@
 import { useState, useEffect } from 'react';
-import { 
-  Users, 
-  UserPlus, 
-  Clock, 
-  Search, 
-  Filter, 
-  Download, 
-  CheckCircle2, 
-  LogOut, 
-  Calendar, 
-  Building2, 
-  Phone, 
-  Mail, 
-  FileText, 
-  AlertCircle, 
-  RefreshCw,
-  MoreVertical,
-  Check,
-  Edit2,
-  Trash2,
-  Eye
-} from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Users, UserPlus, Clock, Search, Download, CheckCircle2, LogOut, Building2, Phone, Mail, FileText, RefreshCw, Edit2, Trash2 } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';

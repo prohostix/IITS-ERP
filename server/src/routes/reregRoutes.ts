@@ -11,6 +11,8 @@ import {
 } from '../controllers/reregController.js';
 import { protect, authorize } from '../middleware/auth.js';
 
+import { validateBody } from '../middleware/validate.js';
+import { reregRulesSchema, reregProcessSchema } from '../validation/moduleSchemas.js';
 const router = express.Router();
 
 // All routes require authentication
@@ -19,7 +21,7 @@ router.use(protect);
 // REREG rules management
 router
   .route('/rules')
-  .post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), createOrUpdateReregRules)
+  .post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(reregRulesSchema), createOrUpdateReregRules)
   .get(authorize('finance_admin', 'finance', 'ops_admin', 'superadmin', 'org_admin'), getReregRules);
 
 // REREG processing
@@ -33,7 +35,7 @@ router
 
 router
   .route('/process/:studentId')
-  .post(authorize('ops_admin', 'superadmin', 'org_admin'), processRereg);
+  .post(authorize('ops_admin', 'superadmin', 'org_admin'), validateBody(reregProcessSchema), processRereg);
 
 // Cron job endpoint (should be protected with API key in production)
 router

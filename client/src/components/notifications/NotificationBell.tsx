@@ -84,12 +84,17 @@ export function NotificationBell({ userId, organizationId, onNavigate }: Notific
     fetchNotifications();
   }, [fetchNotifications]);
 
-  // Socket.io real-time
+  // Socket.io real-time (authenticates via httpOnly cookie withCredentials, plus optional legacy Bearer fallback)
   useEffect(() => {
     if (!userId || !organizationId) return;
 
     const rawUrl = import.meta.env.VITE_API_URL?.replace('/api/v1', '');
     const socket = io(rawUrl && rawUrl !== '' ? rawUrl : window.location.origin, {
+      withCredentials: true,
+      auth: (cb) => {
+        const legacyToken = typeof window !== 'undefined' ? localStorage.getItem('token') : '';
+        cb(legacyToken ? { token: legacyToken } : {});
+      },
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 3,
       timeout: 5000,
@@ -117,6 +122,7 @@ export function NotificationBell({ userId, organizationId, onNavigate }: Notific
 
     return () => {
       socket.disconnect();
+      socketRef.current = null;
     };
   }, [userId, organizationId, fetchNotifications]);
 

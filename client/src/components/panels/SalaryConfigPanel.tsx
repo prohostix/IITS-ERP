@@ -198,7 +198,6 @@ export function SalaryConfigPanel() {
   };
 
   const gross = calcGross;
-  const net = calcNet;
 
   return (
     <div className="space-y-6">

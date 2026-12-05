@@ -1,17 +1,17 @@
 #!/bin/bash
 
-# Exit immediately if a command exits with a non-zero status
-set -e
+# Exit immediately on any error, undefined variable, or failed pipeline
+set -euo pipefail
 
-# Configuration
-EC2_USER="ubuntu"
-EC2_IP="35.154.243.111"
-SSH_KEY_PATH="$HOME/Downloads/perp.pem"
+# Configuration (server IP must come from environment)
+EC2_USER="${DEPLOY_SSH_USER:-ubuntu}"
+EC2_IP="${DEPLOY_SERVER_IP:?DEPLOY_SERVER_IP environment variable is required}"
+SSH_KEY_PATH="${DEPLOY_SSH_KEY_PATH:-$HOME/Downloads/perp.pem}"
 DEPLOY_ARCHIVE="deploy.tar.gz"
-REMOTE_APP_DIR="/var/www/pype-erp"
+REMOTE_APP_DIR="${DEPLOY_REMOTE_DIR:-/var/www/pype-erp}"
 
 echo "==========================================="
-echo "🚀 Starting Deployment to AWS EC2: $EC2_IP"
+echo "🚀 Starting Deployment to Server: $EC2_IP"
 echo "==========================================="
 
 # Ensure the SSH key exists and has the correct permissions
@@ -21,88 +21,117 @@ if [ ! -f "$SSH_KEY_PATH" ]; then
 fi
 chmod 400 "$SSH_KEY_PATH"
 
+# Local preflight: verify newly added migrations (post-2026-10) contain no DROP or TRUNCATE
+echo "🛡️  Checking recent Prisma migrations for destructive SQL (DROP / TRUNCATE)..."
+for MIG_SQL in server/prisma/migrations/202612*/migration.sql server/prisma/migrations/202[7-9]*/migration.sql; do
+    if [ -f "$MIG_SQL" ] && grep -nwiE '\b(DROP|TRUNCATE)\b' "$MIG_SQL"; then
+        echo "❌ ABORT: Destructive SQL (DROP or TRUNCATE) detected in $MIG_SQL!"
+        exit 1
+    fi
+done
+
 # 1. Build Client
 echo "🔨 Building Client..."
-cd client
-npm install
-npm run build
-cd ..
+(cd client && npm ci && npm run build)
 
 # 2. Build Server
 echo "🔨 Building Server..."
-cd server
-npm install
-npm run build
-cd ..
+(cd server && npm ci && npm run build)
 
 # 3. Create Deployment Package
 echo "📦 Packaging deployment files..."
 rm -f "$DEPLOY_ARCHIVE"
-# Package the dist folders, package files, and prisma files
-tar -czvf "$DEPLOY_ARCHIVE" client/dist server/dist server/package.json server/package-lock.json server/prisma server/prisma.config.ts server/scripts 2>/dev/null || tar -czvf "$DEPLOY_ARCHIVE" client/dist server/dist server/package.json server/package-lock.json server/prisma server/scripts
+if [ -f server/prisma.config.ts ]; then
+    tar -czf "$DEPLOY_ARCHIVE" client/dist server/dist server/package.json server/package-lock.json server/prisma server/prisma.config.ts server/scripts
+else
+    tar -czf "$DEPLOY_ARCHIVE" client/dist server/dist server/package.json server/package-lock.json server/prisma server/scripts
+fi
 
-# 4. Upload to EC2
-echo "☁️ Uploading to EC2..."
-scp -i "$SSH_KEY_PATH" -o StrictHostKeyChecking=no "$DEPLOY_ARCHIVE" "$EC2_USER@$EC2_IP:~/"
+# 4. Upload to Server
+echo "☁️ Uploading to Server..."
+scp -i "$SSH_KEY_PATH" -o StrictHostKeyChecking=accept-new "$DEPLOY_ARCHIVE" "$EC2_USER@$EC2_IP:~/"
 
-# 5. Execute commands on EC2
-echo "🔄 Running deployment tasks on EC2..."
-ssh -i "$SSH_KEY_PATH" -o StrictHostKeyChecking=no "$EC2_USER@$EC2_IP" << EOF
-set -e
+# 5. Execute commands on Server
+echo "🔄 Running deployment tasks on Server..."
+ssh -i "$SSH_KEY_PATH" -o StrictHostKeyChecking=accept-new "$EC2_USER@$EC2_IP" << 'EOF'
+set -euo pipefail
+
+DEPLOY_ARCHIVE="deploy.tar.gz"
+REMOTE_APP_DIR="${DEPLOY_REMOTE_DIR:-/var/www/pype-erp}"
+BACKUP_DIR="$REMOTE_APP_DIR/backups"
+TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
 # Prepare temp directory
 rm -rf ~/deploy_tmp
 mkdir -p ~/deploy_tmp
-tar -xzvf ~/$DEPLOY_ARCHIVE -C ~/deploy_tmp/ > /dev/null
+tar -xzf ~/"$DEPLOY_ARCHIVE" -C ~/deploy_tmp/
 
 # Sync files to target web directory
 echo "📦 Syncing files to $REMOTE_APP_DIR..."
-sudo mkdir -p $REMOTE_APP_DIR
-sudo chown -R ubuntu:ubuntu $REMOTE_APP_DIR
-rsync -av ~/deploy_tmp/client/ $REMOTE_APP_DIR/client/
-rsync -av ~/deploy_tmp/server/ $REMOTE_APP_DIR/server/
+sudo mkdir -p "$REMOTE_APP_DIR" "$BACKUP_DIR"
+sudo chown -R "$(whoami)":"$(whoami)" "$REMOTE_APP_DIR"
+rsync -a --delete ~/deploy_tmp/client/ "$REMOTE_APP_DIR/client/"
+rsync -a ~/deploy_tmp/server/ "$REMOTE_APP_DIR/server/"
 
-# Fix Prisma v7 config dynamically if missing
-if [ ! -f $REMOTE_APP_DIR/server/prisma.config.ts ]; then
-cat > $REMOTE_APP_DIR/server/prisma.config.ts << "CONFIG"
-import "dotenv/config";
-import { defineConfig } from "prisma/config";
+cd "$REMOTE_APP_DIR/server"
 
-export default defineConfig({
-  schema: "prisma/schema.prisma",
-  migrations: {
-    path: "prisma/migrations",
-  },
-  datasource: {
-    url: process.env["DATABASE_URL"],
-  },
-});
-CONFIG
+# Load DATABASE_URL from server .env without echoing secrets
+if [ ! -f .env ]; then
+    echo "❌ ABORT: $REMOTE_APP_DIR/server/.env not found"
+    exit 1
+fi
+set -a
+source .env
+set +a
+
+if [ -z "${DATABASE_URL:-}" ]; then
+    echo "❌ ABORT: DATABASE_URL is not set in .env"
+    exit 1
 fi
 
-# Clean old static url config if present
-sed -i '/url      = env("DATABASE_URL")/d' $REMOTE_APP_DIR/server/prisma/schema.prisma
+# Mandatory pre-migration pg_dump backup — abort deploy if backup fails or is empty
+BACKUP_FILE="$BACKUP_DIR/pre_deploy_${TIMESTAMP}.sql.gz"
+echo "💾 Taking pre-migration database backup to $BACKUP_FILE..."
+pg_dump "$DATABASE_URL" --no-owner --no-acl | gzip -c > "$BACKUP_FILE"
+if [ ! -s "$BACKUP_FILE" ]; then
+    echo "❌ ABORT: Database backup failed or produced an empty file: $BACKUP_FILE"
+    exit 1
+fi
+echo "✅ Backup verified ($(du -h "$BACKUP_FILE" | cut -f1))"
 
-# Setup Backend
+# Verify pending migrations contain no DROP or TRUNCATE before running migrate deploy
+echo "🛡️  Checking pending migrations for DROP / TRUNCATE..."
+PENDING_OUTPUT="$(npx prisma migrate status 2>&1 || true)"
+PENDING_MIGRATIONS="$(echo "$PENDING_OUTPUT" | awk '/Following migration/{flag=1;next}/^$/{flag=0}flag' | sed 's/^[[:space:]]*//' | grep -v '^$' || true)"
+if [ -n "$PENDING_MIGRATIONS" ]; then
+    for MIG in $PENDING_MIGRATIONS; do
+        SQL_FILE="prisma/migrations/$MIG/migration.sql"
+        if [ -f "$SQL_FILE" ] && grep -nwiE '\b(DROP|TRUNCATE)\b' "$SQL_FILE"; then
+            echo "❌ ABORT: Pending migration $MIG contains DROP or TRUNCATE!"
+            exit 1
+        fi
+    done
+fi
+
+# Install production dependencies
 echo "📦 Installing server dependencies..."
-cd $REMOTE_APP_DIR/server
-npm install --production
+npm ci --omit=dev
 
-echo "🔄 Running Prisma Database Sync..."
+# Generate Prisma client and apply additive migrations safely
+echo "🔄 Running Prisma Migrate Deploy..."
 npx prisma generate
-npx prisma db push --accept-data-loss || true
+npx prisma migrate deploy
 
-echo "🔄 Synchronizing Org Hierarchy reportingTo chain..."
-node scripts/sync-reporting-chain.cjs || true
-
+# Restart Backend with PM2
 echo "🔄 Restarting Backend with PM2..."
-# Kill any incorrectly placed PM2 process (like ~/app/server)
-pm2 delete erp-backend || true
-# Start it from the correct directory
-pm2 start dist/server.js --name "erp-backend"
+if pm2 describe erp-backend >/dev/null 2>&1; then
+    pm2 reload erp-backend --update-env
+else
+    pm2 start dist/server.js --name "erp-backend"
+fi
 pm2 save
 
-echo "✅ EC2 Deployment tasks completed successfully!"
+echo "✅ Deployment tasks completed successfully!"
 EOF
 
 # Clean up local archive
@@ -110,5 +139,4 @@ rm -f "$DEPLOY_ARCHIVE"
 
 echo "==========================================="
 echo "🎉 Deployment successfully completed!"
-echo "🌍 Your application is live at: https://pypeerp.com/"
 echo "==========================================="

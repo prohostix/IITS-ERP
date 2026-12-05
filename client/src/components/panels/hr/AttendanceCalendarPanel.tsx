@@ -6,7 +6,6 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths, getDay } from 'date-fns';
-import { Badge } from '@/components/ui/badge';
 
 export function AttendanceCalendarPanel() {
   const [employees, setEmployees] = useState<any[]>([]);

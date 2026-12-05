@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
+import { openPrivateUpload } from '@/lib/privateUploads';
 import { toast } from 'sonner';
 
 interface TopUp {
@@ -185,9 +186,9 @@ export function WalletTopUpsPanel() {
                       <span>Amount: <strong className="text-foreground">₹{t.amount.toLocaleString()}</strong></span>
                       {t.referenceNumber && <span>Ref: {t.referenceNumber}</span>}
                       {t.proofDocument && (
-                        <a href={t.proofDocument.startsWith('/') ? t.proofDocument : `/uploads/${t.proofDocument}`} target="_blank" rel="noreferrer" className="text-primary hover:underline font-semibold">
+                        <button type="button" onClick={() => openPrivateUpload(t.proofDocument)} className="text-primary hover:underline font-semibold">
                           View Proof
-                        </a>
+                        </button>
                       )}
                       <span>{new Date(t.createdAt).toLocaleDateString()}</span>
                     </div>

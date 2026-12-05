@@ -1073,7 +1073,8 @@ export const updateEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
       });
     });
   } catch (error: any) {
-    res.status(400).json({ success: false, message: error.message || 'Failed to update enrollment' });
+    console.error('[EnrollmentController] updateEnrollment failed:', error);
+    res.status(400).json({ success: false, message: 'Failed to update enrollment' });
     return;
   }
 

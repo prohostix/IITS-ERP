@@ -33,12 +33,10 @@ import { FinanceCenterVerificationPanel } from '@/components/panels/FinanceCente
 import { OrgMeetingRoomsPanel } from '@/components/panels/OrgMeetingRoomsPanel';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import api from '@/lib/api';
-import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
 import { CardDescription } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
-import { Users, GraduationCap, MapPin, Building2, Target, FileText, ArrowRight, ArrowUpRight, Search, Activity, BookOpen, Layers } from 'lucide-react';
-import { cn } from '@/lib/utils';export function ModernOrgAdminDashboard({ initialTab, onNavigate }: { initialTab?: string, onNavigate?: (tab: string) => void }) {
+import { Users, GraduationCap, MapPin, Building2, Target, ArrowRight, ArrowUpRight, BookOpen, Layers } from 'lucide-react';
+import { cn } from '@/lib/utils';export function ModernOrgAdminDashboard({ initialTab, onNavigate: _onNavigate }: { initialTab?: string, onNavigate?: (tab: string) => void }) {
   const { user } = useAuth();
   const hasPayrollAccess = canAccessPayroll(user);
   const [metrics, setMetrics] = useState<any>({});
@@ -298,11 +296,6 @@ function OrgMetricCard({ title, value, icon, subtext, onClick, colorClass = "fro
 }
 
 function PipelineStep({ label, value, percentage, color, subtext }: any) {
-  let badgeClasses = "bg-primary/10 text-primary";
-  if (color.includes('info') || color.includes('blue')) badgeClasses = "bg-blue-500/10 text-blue-500";
-  if (color.includes('success') || color.includes('emerald')) badgeClasses = "bg-emerald-500/10 text-emerald-500";
-  if (color.includes('warning') || color.includes('orange')) badgeClasses = "bg-orange-500/10 text-orange-500";
-
   return (
     <div className="space-y-3 group">
       <div className="flex items-center justify-between">

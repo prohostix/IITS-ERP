@@ -1,18 +1,5 @@
 import { useState, useEffect } from 'react';
-import { 
-  Clock, 
-  Calendar, 
-  Zap, 
-  MessageSquare, 
-  Bell, 
-  Star,
-  Trophy,
-  Target,
-  FileText,
-  User,
-  RefreshCw,
-  ArrowUpRight,
-} from 'lucide-react';
+import { Clock, Calendar, Zap, MessageSquare, Bell, Star, Trophy, Target, FileText, RefreshCw, ArrowUpRight } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';

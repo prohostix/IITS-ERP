@@ -30,14 +30,6 @@ interface Enrollment {
   session: { id: string; name: string };
 }
 
-interface Metrics {
-  totalEnrolled: number;
-  totalPrograms: number;
-  totalCenters: number;
-  recentEnrollments: number;
-  university: { id: string; name: string; code: string };
-}
-
 export function UniversityStudentsPanel() {
   const [universities, setUniversities] = useState<University[]>([]);
   const [loading, setLoading] = useState(false);

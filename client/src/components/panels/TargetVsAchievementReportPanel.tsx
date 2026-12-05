@@ -1,19 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import {
-  Target,
-  TrendingUp,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  RefreshCw,
-  Search,
-  FileSpreadsheet,
-  Calendar,
-  ArrowUpRight,
-  ArrowDownRight,
-  Users,
-  Percent
-} from 'lucide-react';
+import { Target, TrendingUp, CheckCircle2, AlertTriangle, RefreshCw, Search, FileSpreadsheet, ArrowUpRight, ArrowDownRight, Users } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';

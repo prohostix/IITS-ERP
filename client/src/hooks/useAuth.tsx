@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import type { User, UserRole } from '@/types/erp';
 import api from '@/lib/api';
+import { clearSignedUploadCache } from '@/lib/privateUploads';
 
 interface AuthContextType {
   user: User | null;
@@ -18,48 +19,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Check for existing session on mount
+  // Check for existing cookie-based session on mount
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (token) {
-      // Verify token and get user data
-      api.get('/auth/me')
-        .then(response => {
-          if (response.data.success) {
-            setUser(response.data.data);
-          }
-        })
-        .catch(() => {
-          localStorage.removeItem('token');
-        })
-        .finally(() => {
-          setLoading(false);
-        });
-    } else {
-      setLoading(false);
-    }
+    api.get('/auth/me')
+      .then((response) => {
+        if (response.data.success) {
+          setUser(response.data.data);
+        }
+      })
+      .catch(() => {
+        localStorage.removeItem('token');
+        setUser(null);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, []);
 
   const login = useCallback(async (email: string, password: string): Promise<boolean> => {
     try {
       const response = await api.post('/auth/login', { email, password });
-      
+
       if (response.data.success) {
-        const { token, user: userData } = response.data.data;
-        localStorage.setItem('token', token);
+        const { user: userData } = response.data.data;
+        // Session lives in httpOnly cookies; never persist JWT in localStorage
+        localStorage.removeItem('token');
+        clearSignedUploadCache();
         setUser(userData);
         return true;
       }
       return false;
-    } catch (error) {
+    } catch (_error) {
       return false;
     }
   }, []);
 
   const logout = useCallback(() => {
-    localStorage.removeItem('token');
-    setUser(null);
-    window.location.href = '/login';
+    api.post('/auth/logout', {}).catch(() => {}).finally(() => {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      clearSignedUploadCache();
+      setUser(null);
+      window.location.href = '/login';
+    });
   }, []);
 
   const hasRole = useCallback((roles: UserRole[]): boolean => {
@@ -96,6 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       employee: ['tasks', 'attendance', 'leave', 'profile', 'sales', 'reports'],
       staff: ['tasks', 'attendance', 'leave', 'profile'],
       bde: ['sales', 'leads', 'deals', 'tasks', 'attendance', 'leave', 'profile', 'reports'],
+      student: ['profile', 'materials', 'exams'],
     };
 
     const userPermissions = rolePermissions[user.role] || [];

@@ -5,22 +5,68 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import fs from 'fs';
 import path from 'path';
 
-// Trigger a JSON-based database tables backup export
+const ORG_SCOPED_BACKUP_MODELS = [
+  'user',
+  'department',
+  'subDepartment',
+  'university',
+  'program',
+  'studyCenter',
+  'admissionSession',
+  'programFeeStructure',
+  'student',
+  'enrollment',
+  'invoice',
+  'expense',
+  'target',
+  'task',
+  'notification',
+  'auditLog',
+] as const;
+
+const ALLOWED_BACKUP_MODELS = new Set<string>([
+  'organization',
+  ...ORG_SCOPED_BACKUP_MODELS,
+]);
+
+// Trigger a JSON-based single-organization backup export (superadmin only)
 export const exportDatabaseBackup = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user?.role !== 'superadmin') {
+    res.status(403).json({ success: false, message: 'Only superadmin can export database backups' });
+    return;
+  }
+
+  const organizationId = String(
+    req.query.organizationId || req.body?.organizationId || ''
+  ).trim();
+
+  if (!organizationId) {
+    res.status(400).json({
+      success: false,
+      message: 'organizationId query parameter is required; exports are scoped to a single organization',
+    });
+    return;
+  }
+
+  const organization = await prisma.organization.findUnique({
+    where: { id: organizationId },
+  });
+  if (!organization) {
+    res.status(404).json({ success: false, message: 'Organization not found' });
+    return;
+  }
+
   try {
-    const backupData: any = {};
+    const backupData: Record<string, any[]> = {
+      organization: [organization],
+    };
 
-    // Get all Prisma models dynamically or list critical tables
-    const models = [
-      'user', 'organization', 'license', 'department', 'subDepartment',
-      'university', 'program', 'studyCenter', 'admissionSession', 
-      'programFeeStructure', 'student', 'enrollment', 'invoice', 
-      'payment', 'expense', 'target', 'task', 'notification', 'auditLog'
-    ];
-
-    for (const model of models) {
-      if (prisma[model]) {
-        backupData[model] = await prisma[model].findMany();
+    const prismaClient = prisma as any;
+    for (const model of ORG_SCOPED_BACKUP_MODELS) {
+      if (prismaClient[model]) {
+        backupData[model] = await prismaClient[model].findMany({
+          where: { organizationId },
+        });
       }
     }
 
@@ -29,71 +75,133 @@ export const exportDatabaseBackup = asyncHandler(async (req: AuthRequest, res: R
       fs.mkdirSync(backupDir, { recursive: true });
     }
 
-    const filename = `backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    const safeOrgSlug = organizationId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const filename = `backup-${safeOrgSlug}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
     const filePath = path.join(backupDir, filename);
-    
-    fs.writeFileSync(filePath, JSON.stringify(backupData, null, 2));
+
+    fs.writeFileSync(filePath, JSON.stringify({ organizationId, data: backupData }, null, 2));
 
     res.json({
       success: true,
-      message: 'Backup generated successfully',
+      message: 'Organization backup generated successfully',
+      organizationId,
       filename,
-      filePath,
       recordCounts: Object.fromEntries(
-        Object.entries(backupData).map(([k, v]: [string, any]) => [k, v.length])
-      )
+        Object.entries(backupData).map(([k, v]) => [k, v.length])
+      ),
     });
   } catch (error: any) {
     res.status(500).json({
       success: false,
       message: 'Failed to generate database backup',
-      error: error.message
     });
   }
 });
 
-// Import database backup JSON file payload
+// Import single-organization backup JSON payload (superadmin only)
 export const importDatabaseBackup = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { data } = req.body;
-  if (!data) {
+  if (req.user?.role !== 'superadmin') {
+    res.status(403).json({ success: false, message: 'Only superadmin can import database backups' });
+    return;
+  }
+
+  const { organizationId, data } = req.body || {};
+  const targetOrgId = typeof organizationId === 'string' ? organizationId.trim() : '';
+
+  if (!targetOrgId) {
+    res.status(400).json({
+      success: false,
+      message: 'organizationId is required when importing a backup',
+    });
+    return;
+  }
+
+  if (!data || typeof data !== 'object') {
     res.status(400).json({ success: false, message: 'Missing backup data payload' });
     return;
   }
 
   try {
-    // Process imports inside transaction or table sequentially
-    const results: any = {};
-    const models = Object.keys(data);
+    const modelKeys = Object.keys(data);
 
-    for (const model of models) {
-      if (prisma[model] && Array.isArray(data[model])) {
-        let successCount = 0;
-        for (const record of data[model]) {
-          try {
-            await prisma[model].upsert({
-              where: { id: record.id },
-              update: record,
-              create: record,
-            });
-            successCount++;
-          } catch (err) {
-            // Ignore single record conflicts during restore
-          }
-        }
-        results[model] = successCount;
+    // Reject any model outside the allowlist before writing anything
+    for (const model of modelKeys) {
+      if (!ALLOWED_BACKUP_MODELS.has(model)) {
+        res.status(400).json({
+          success: false,
+          message: `Disallowed model in backup payload: ${model}`,
+        });
+        return;
       }
+      if (!Array.isArray(data[model])) {
+        res.status(400).json({
+          success: false,
+          message: `Backup payload for model ${model} must be an array`,
+        });
+        return;
+      }
+      for (const record of data[model]) {
+        if (!record || typeof record !== 'object' || !record.id) {
+          res.status(400).json({
+            success: false,
+            message: `Invalid record in backup payload for model ${model}`,
+          });
+          return;
+        }
+        if (model === 'organization' && record.id !== targetOrgId) {
+          res.status(403).json({
+            success: false,
+            message: 'Backup payload contains organization record belonging to another organization',
+          });
+          return;
+        }
+        if (model !== 'organization' && record.organizationId && record.organizationId !== targetOrgId) {
+          res.status(403).json({
+            success: false,
+            message: `Backup payload contains ${model} record belonging to another organization`,
+          });
+          return;
+        }
+      }
+    }
+
+    const results: Record<string, number> = {};
+    const prismaClient = prisma as any;
+
+    for (const model of modelKeys) {
+      if (!prismaClient[model]) continue;
+
+      let successCount = 0;
+      for (const record of data[model]) {
+        const scopedRecord =
+          model === 'organization'
+            ? record
+            : { ...record, organizationId: targetOrgId };
+
+        try {
+          await prismaClient[model].upsert({
+            where: { id: scopedRecord.id },
+            update: scopedRecord,
+            create: scopedRecord,
+          });
+          successCount++;
+        } catch {
+          // Ignore single record conflicts during restore
+        }
+      }
+      results[model] = successCount;
     }
 
     res.json({
       success: true,
-      message: 'Backup restored/upserted successfully',
-      results
+      message: 'Organization backup restored/upserted successfully',
+      organizationId: targetOrgId,
+      results,
     });
-  } catch (error: any) {
+  } catch {
     res.status(500).json({
       success: false,
       message: 'Failed to restore backup',
-      error: error.message
     });
   }
 });

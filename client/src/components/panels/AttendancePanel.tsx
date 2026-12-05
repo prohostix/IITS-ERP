@@ -8,6 +8,7 @@ import {
   format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths, getDay, isSameMonth 
 } from 'date-fns';
 import { toast } from 'sonner';
+import { PaginationBar, type PaginationState } from '@/components/ui/PaginationBar';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -110,12 +111,15 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
     }
   };
 
-  const fetchAttendance = async () => {
+  const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 50, total: 0, totalPages: 1 });
+
+  const fetchAttendance = async (targetPage: number = pagination.page) => {
     setLoading(true);
     try {
-      const endpoint = canViewAll ? '/hr/attendance' : '/hr/attendance/my';
+      const endpoint = canViewAll ? `/hr/attendance?page=${targetPage}&limit=50` : '/hr/attendance/my';
       const response = await api.get(endpoint);
       setAttendance(response.data.data || []);
+      if (response.data.pagination) setPagination(response.data.pagination);
     } catch (error) {
     } finally {
       setLoading(false);
@@ -124,7 +128,7 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
 
   const fetchEmployees = async () => {
     try {
-      const response = await api.get('/users?status=active');
+      const response = await api.get('/users?status=active&limit=200');
       const allUsers = response.data.data || [];
       setEmployees(allUsers.filter((u: any) => !['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'].includes(u.role) && u.status !== 'resigned'));
     } catch (error) {
@@ -1481,6 +1485,7 @@ export function AttendancePanel({ isPersonalView = false }: { isPersonalView?: b
           )}
         </>
       )}
+      {canViewAll && <PaginationBar pagination={pagination} onPageChange={(p) => fetchAttendance(p)} />}
     </div>
   );
 }

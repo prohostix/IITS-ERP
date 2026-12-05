@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { NotFoundPanel } from '@/components/ui/NotFoundPanel';
 import api from '@/lib/api';
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
 import { StudentsPanel } from '@/components/panels/StudentsPanel';
@@ -130,7 +131,7 @@ export function ModernOpsDashboard({ initialTab, onNavigate: _onNavigate }: { in
       case 'holidays': return <HolidaysPanel />;
       case 'notice-board': return <NoticeBoardPanel />;
       case 'polls': return <PollsPanel />;
-      default: return <div className="p-8 text-center text-red-500 font-bold">Unknown tab: {activeTab} (initialTab: {initialTab})</div>;
+      default: return <NotFoundPanel onGoHome={() => setActiveTab('overview')} />;
     }
   };
 

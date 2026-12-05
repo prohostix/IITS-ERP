@@ -10,6 +10,9 @@ import {
 } from '../controllers/sessionRequestController.js';
 import { protect, authorize } from '../middleware/auth.js';
 
+import { validateBody } from '../middleware/validate.js';
+import { remarksOnlySchema } from '../validation/coreSchemas.js';
+import { sessionRequestCreateSchema } from '../validation/moduleSchemas.js';
 const router = express.Router();
 
 // All routes require authentication
@@ -18,7 +21,7 @@ router.use(protect);
 // Session request management
 router
   .route('/request')
-  .post(protect, createSessionRequest); // Any authenticated user can request
+  .post(protect, validateBody(sessionRequestCreateSchema), createSessionRequest); // Any authenticated user can request
 
 router
   .route('/requests')
@@ -34,7 +37,7 @@ router
 
 router
   .route('/requests/:id/reject')
-  .patch(authorize('ops_admin', 'superadmin', 'org_admin'), rejectSessionRequest);
+  .patch(authorize('ops_admin', 'superadmin', 'org_admin'), validateBody(remarksOnlySchema), rejectSessionRequest);
 
 router
   .route('/stats')

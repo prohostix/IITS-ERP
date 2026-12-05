@@ -1,23 +1,6 @@
 import { useState, useEffect } from 'react';
-import { 
-  Building2, 
-  Plus, 
-  Edit2, 
-  Trash2, 
-  Users, 
-  MapPin, 
-  CheckCircle2, 
-  AlertTriangle, 
-  RefreshCw, 
-  Settings, 
-  Tv, 
-  Wifi, 
-  Video, 
-  Wind,
-  Layers,
-  Calendar
-} from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Building2, Plus, Edit2, Trash2, Users, MapPin, CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';

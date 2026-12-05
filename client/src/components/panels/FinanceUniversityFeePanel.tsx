@@ -1,25 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import {
-  RefreshCw,
-  CheckCircle,
-  Clock,
-  DollarSign,
-  Upload,
-  Calendar,
-  FileText,
-  ChevronDown,
-  ChevronRight,
-  Search,
-  Lock,
-  Receipt,
-  Users,
-  CheckSquare,
-  Square,
-  Eye,
-  ExternalLink,
-  Layers,
-  ArrowRight
-} from 'lucide-react';
+import { RefreshCw, CheckCircle, Clock, DollarSign, Upload, Calendar, FileText, ChevronDown, ChevronRight, Search, Lock, Receipt, Users, CheckSquare, Square, Eye, ExternalLink } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -214,7 +194,7 @@ export function FinanceUniversityFeePanel() {
   };
 
   const groupedPayments = useMemo(() => {
-    return payments.reduce((acc: any, p: any) => {
+    return payments.reduce<Record<string, { student: Student; enrollmentId: string; cycles: UniversityFeePayment[] }>>((acc, p) => {
       if (!acc[p.enrollmentId]) {
         acc[p.enrollmentId] = {
           student: p.student,
@@ -224,7 +204,7 @@ export function FinanceUniversityFeePanel() {
       }
       acc[p.enrollmentId].cycles.push(p);
       return acc;
-    }, {} as Record<string, { student: Student; enrollmentId: string; cycles: UniversityFeePayment[] }>);
+    }, {});
   }, [payments]);
 
   const groupedArray = Object.values(groupedPayments).filter(group => {
@@ -1000,7 +980,7 @@ export function FinanceUniversityFeePanel() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {selectedPaymentsList.map((p, idx) => (
+                    {selectedPaymentsList.map((p, _idx) => (
                       <tr key={p.id} className="hover:bg-muted/20">
                         <td className="py-2 px-3 font-medium text-foreground">{p.student?.name}</td>
                         <td className="py-2 px-3 font-mono text-muted-foreground">{p.student?.enrollmentNo}</td>

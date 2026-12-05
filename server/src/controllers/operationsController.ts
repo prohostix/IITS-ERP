@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import { hashPassword, generateUserId } from '../utils/authUtils.js';
 import { mapFrontendToPrismaCourseType, mapPrismaToFrontendCourseType } from '../utils/courseTypeHelper.js';
 import { getBranchScope, resetBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
@@ -292,9 +293,13 @@ export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Respon
   if (req.query.universityId) {
     where.universityIds = { has: req.query.universityId as string };
   }
-  const [centers, allBranchesScope] = await Promise.all([
+  const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
+  const [centers, total, allBranchesScope] = await Promise.all([
     prisma.studyCenter.findMany({
       where,
+      skip,
+      take,
+      orderBy: { createdAt: 'desc' },
       include: {
         referrer: {
           select: {
@@ -312,6 +317,7 @@ export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Respon
         }
       }
     }),
+    prisma.studyCenter.count({ where }),
     getAllBranchesScope(req.user.organizationId)
   ]);
   const mapped = centers.map(c => {
@@ -325,7 +331,8 @@ export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Respon
       branchName: c.branchName || resolvedBranch?.branchName || fallbackName || null
     };
   });
-  res.json({ success: true, count: mapped.length, data: mapped });
+  const pagination = buildPaginationMeta(total, page, limit);
+  res.json({ success: true, count: mapped.length, ...pagination, pagination, data: mapped });
 });
 export const getStudyCenter = asyncHandler(async (req: AuthRequest, res: Response) => {
   if (isBranchScopedUser(req.user)) {
@@ -1217,7 +1224,7 @@ export const bulkImportStudyCenters = asyncHandler(async (req: AuthRequest, res:
       results.errors.push({
         row: rowNum,
         code,
-        message: err.message || 'Database error occurred during creation'
+        message: 'Database error occurred during creation'
       });
     }
   }

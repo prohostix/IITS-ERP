@@ -3,19 +3,24 @@ import express, { Application } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
-import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import path from 'path';
 import { createServer } from 'http';
-import { connectDatabase, prisma } from './config/database.js';
+import { connectDatabase } from './config/database.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { assertJwtConfig } from './utils/jwt.js';
+import { cookieParserMiddleware, csrfProtect } from './middleware/cookiesAndCsrf.js';
+import { requestLogger } from './utils/logger.js';
 import { startEscalationCron } from './services/escalationService.js';
 import { initializeSocket } from './config/socket.js';
 import { startAllCronJobs } from './services/cronService.js';
 
 // Load env vars
 dotenv.config();
+
+// Refuse to start without a strong JWT_SECRET (>= 32 chars in production, no weak/fallback secret)
+assertJwtConfig();
 
 // Import routes
 import authRoutes from './routes/authRoutes.js';
@@ -48,10 +53,11 @@ import backupRoutes from './routes/backupRoutes.js';
 import incentiveRoutes from './routes/incentiveRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import publicRoutes from './routes/publicRoutes.js';
-import debugRoutes from './routes/debugRoutes.js';
 import enrollmentRoutes from './routes/enrollmentRoutes.js';
 import commissionRoutes from './routes/commissionRoutes.js';
 import frontOfficeRoutes from './routes/frontOfficeRoutes.js';
+import uploadRoutes from './routes/uploadRoutes.js';
+import healthRoutes from './routes/healthRoutes.js';
 
 const app: Application = express();
 app.set('trust proxy', 1);
@@ -59,43 +65,84 @@ app.set('trust proxy', 1);
 // Connect to database
 connectDatabase();
 
-// Security middleware
-app.use(helmet());
+// CORS allowlist (exact origins, ignoring empty strings and "*")
+const allowedCorsOrigins = (process.env.CORS_ORIGIN || process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim())
+  .filter((o) => o !== '' && o !== '*');
 
-// CORS
+// Security headers + CSP compatible with the React SPA, Google Fonts, signed uploads, and Socket.io
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        connectSrc: ["'self'", 'ws:', 'wss:', ...allowedCorsOrigins],
+        frameAncestors: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+      },
+    },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
+
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      if (!origin || allowedCorsOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS origin not allowed: ${origin}`));
+    },
     credentials: true,
   })
 );
 
-// Serve uploaded files
-app.use('/uploads', express.static(path.resolve(process.env.UPLOAD_PATH || './uploads')));
+// Parse cookies before upload/API routes
+app.use(cookieParserMiddleware);
 
-// Body parser
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Structured JSON request logging with request ID and duration
+app.use(requestLogger);
+
+// Serve uploaded documents privately behind authentication, org, and role checks
+app.use('/uploads', uploadRoutes);
+
+// Body parser with explicit size limit
+const JSON_BODY_LIMIT = process.env.JSON_BODY_LIMIT || '2mb';
+app.use(express.json({ limit: JSON_BODY_LIMIT }));
+app.use(express.urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
+
+// CSRF protection for cookie-authenticated mutating API requests
+app.use('/api', csrfProtect);
 
 // Compression
 app.use(compression());
 
-// Logging
-if (process.env.NODE_ENV === 'development') {
-  app.use(morgan('dev'));
-}
+// API version
+const API_VERSION = process.env.API_VERSION || 'v1';
 
-// Rate limiting
+// Health probes (mounted before rate-limiting; no auth, no versions/hostnames/secrets)
+app.use(`/api/${API_VERSION}/health`, healthRoutes);
+app.use('/health', healthRoutes);
+
+// Rate limiting (general API; stricter limits remain on /auth/login and /auth/register)
 const limiter = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW || '15') * 60 * 1000,
-  max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100'),
-  message: 'Too many requests from this IP, please try again later.',
+  max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '600'),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many requests from this IP, please try again later.',
+  },
 });
 
 app.use('/api', limiter);
-
-// API version
-const API_VERSION = process.env.API_VERSION || 'v1';
 
 // Mount routes
 app.use(`/api/${API_VERSION}/auth`, authRoutes);
@@ -132,27 +179,13 @@ app.use(`/api/${API_VERSION}/enrollment`, enrollmentRoutes);
 app.use(`/api/${API_VERSION}/backups`, backupRoutes);
 app.use(`/api/${API_VERSION}/commissions`, commissionRoutes);
 app.use(`/api/${API_VERSION}/front-office`, frontOfficeRoutes);
+app.use(`/api/${API_VERSION}/uploads`, uploadRoutes);
 
-// Health check
-app.get('/health', async (req, res) => {
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-    res.status(200).json({
-      success: true,
-      message: 'ERP System API is running',
-      database: 'connected',
-      timestamp: new Date().toISOString(),
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'ERP System API is running, but database is disconnected',
-      database: 'disconnected',
-      error: (error as any).message,
-      timestamp: new Date().toISOString(),
-    });
-  }
-});
+// Never mount debug routes in production
+if (process.env.NODE_ENV !== 'production') {
+  const { default: debugRoutes } = await import('./routes/debugRoutes.js');
+  app.use(`/api/${API_VERSION}/debug`, debugRoutes);
+}
 
 // Error handlers
 app.use(notFound);

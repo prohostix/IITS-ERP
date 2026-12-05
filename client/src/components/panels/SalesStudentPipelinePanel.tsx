@@ -123,14 +123,14 @@ export function SalesStudentPipelinePanel() {
       {/* Summary cards */}
       {summary && (
         <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {[
+          {([
             { key: 'total', label: 'Total', color: 'text-foreground' },
             { key: 'document_review', label: 'Ops Review', color: 'text-yellow-600' },
             { key: 'finance_review', label: 'Finance', color: 'text-blue-600' },
             { key: 'enrolled', label: 'Enrolled', color: 'text-green-600' },
             { key: 'ops_rejected', label: 'Ops Rejected', color: 'text-red-600' },
             { key: 'rejected', label: 'Fin. Rejected', color: 'text-red-600' },
-          ].map(({ key, label, color }) => (
+          ] as const).map(({ key, label, color }) => (
             <button
               key={key}
               onClick={() => setStatusFilter(statusFilter === key ? 'all' : key)}

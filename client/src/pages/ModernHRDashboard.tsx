@@ -26,8 +26,8 @@ import { LeavesPanel } from '@/components/panels/LeavesPanel';
 import { AttendancePanel } from '@/components/panels/AttendancePanel';
 import { VacanciesPanel } from '@/components/panels/VacanciesPanel';
 import { HolidaysPanel } from '@/components/panels/HolidaysPanel';
-import { EmployeesPanel } from '@/components/panels/EmployeesPanel';
 import { ComplaintsPanel } from '@/components/panels/ComplaintsPanel';
+import { NotFoundPanel } from '@/components/ui/NotFoundPanel';
 import { HRUsersPanel } from '@/components/panels/HRUsersPanel';
 import { TasksPanel } from '@/components/panels/TasksPanel';
 import { PayrollPanel } from '@/components/panels/PayrollPanel';
@@ -82,9 +82,10 @@ export function ModernHRDashboard({ initialTab, onNavigate: _onNavigate }: { ini
           <div className="lg:col-span-3"><OverviewContent metrics={metrics} onNavigate={handleTabChange} hasPayrollAccess={hasPayrollAccess} /></div>
         </div>
       );
-      case 'users': return <HRUsersPanel key="users" />;
+      case 'users':
+      case 'employees':
+        return <HRUsersPanel key="users" />;
       case 'resigned-staff': return <HRUsersPanel key="resigned-staff" defaultStatus="resigned" />;
-      case 'employees': return <EmployeesPanel key="employees" />;
       case 'leaves': return <LeavesPanel key="leaves" />;
       case 'leave_approvals':
       case 'leave-approvals': return <LeaveApprovalsPanel key="leave-approvals" />;
@@ -130,7 +131,7 @@ export function ModernHRDashboard({ initialTab, onNavigate: _onNavigate }: { ini
       case 'my-tada': return <TADAClaimsPanel key="my_tada" mode="employee" />;
       case 'subdepartments': return <SubDepartmentsPanel key="subdepartments" />;
       case 'notice-board': return <NoticeBoardPanel key="notice-board" />;
-      default: return <div className="p-8 text-center text-red-500 font-bold">Unknown tab: {activeTab} (initialTab: {initialTab})</div>;
+      default: return <NotFoundPanel onGoHome={() => handleTabChange('overview')} />;
     }
   };
 

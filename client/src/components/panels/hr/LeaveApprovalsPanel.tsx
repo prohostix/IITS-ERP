@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ExternalLink } from 'lucide-react';
 import api from '@/lib/api';
+import { openPrivateUpload } from '@/lib/privateUploads';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { useAuth } from '@/hooks/useAuth';
@@ -111,9 +112,9 @@ export function LeaveApprovalsPanel() {
       header: 'Attachment',
       render: (row: any) => (
         row.attachmentUrl ? (
-          <a href={row.attachmentUrl} target="_blank" rel="noopener noreferrer" className="text-blue-500 inline-flex items-center hover:underline text-xs">
+          <button type="button" onClick={() => openPrivateUpload(row.attachmentUrl)} className="text-blue-500 inline-flex items-center hover:underline text-xs">
             <ExternalLink className="w-3.5 h-3.5 mr-1" /> View
-          </a>
+          </button>
         ) : (
           <span className="text-muted-foreground text-xs">None</span>
         )

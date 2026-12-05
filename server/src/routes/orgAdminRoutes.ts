@@ -13,6 +13,8 @@ import {
 } from '../controllers/branchController.js';
 import { protect, authorize } from '../middleware/auth.js';
 
+import { validateBody } from '../middleware/validate.js';
+import { ceoPanelSchema, departmentCreateSchema, assignHierarchySchema, designationSchema, designationUpdateSchema, userIdOnlySchema, branchSchema, branchUpdateSchema, branchManagerSchema, branchDepartmentsSchema } from '../validation/moduleSchemas.js';
 const router = express.Router();
 
 router.use(protect);
@@ -28,28 +30,28 @@ router.get('/designations', getDesignations);
 router.use(authorize('org_admin', 'superadmin', 'hr_admin', 'hr_sub_admin', 'ceo', 'general_manager', 'project_manager', 'branch_manager', 'finance_admin', 'finance', 'ops_admin', 'ops_sub_admin', 'sales_admin'));
 
 // CEO Panel routes
-router.route('/ceo-panels').get(getCeoPanels).post(createCeoPanel);
-router.route('/ceo-panels/:id').get(getCeoPanel).patch(updateCeoPanel).delete(deleteCeoPanel);
+router.route('/ceo-panels').get(getCeoPanels).post(validateBody(ceoPanelSchema), createCeoPanel);
+router.route('/ceo-panels/:id').get(getCeoPanel).patch(validateBody(ceoPanelSchema), updateCeoPanel).delete(deleteCeoPanel);
 
 // Custom Department routes
-router.route('/departments/custom').get(getCustomDepartments).post(createCustomDepartment);
+router.route('/departments/custom').get(getCustomDepartments).post(validateBody(departmentCreateSchema), createCustomDepartment);
 
 // Hierarchy routes
 router.get('/hierarchy', getOrgHierarchy);
-router.patch('/hierarchy/assign', assignHierarchy);
+router.patch('/hierarchy/assign', validateBody(assignHierarchySchema), assignHierarchy);
 router.post('/hierarchy/sync', syncHierarchyReporting);
 
 // Designation routes
-router.route('/designations').get(getDesignations).post(createDesignation);
-router.route('/designations/:id').patch(updateDesignation).delete(deleteDesignation);
-router.patch('/designations/:id/assign', assignUserToDesignation);
-router.patch('/designations/:id/unassign', unassignUserFromDesignation);
+router.route('/designations').get(getDesignations).post(validateBody(designationSchema), createDesignation);
+router.route('/designations/:id').patch(validateBody(designationUpdateSchema), updateDesignation).delete(deleteDesignation);
+router.patch('/designations/:id/assign', validateBody(userIdOnlySchema), assignUserToDesignation);
+router.patch('/designations/:id/unassign', validateBody(userIdOnlySchema), unassignUserFromDesignation);
 
 // Branch write routes (admin-only)
-router.post('/branches', createBranch);
-router.patch('/branches/:id', updateBranch);
+router.post('/branches', validateBody(branchSchema), createBranch);
+router.patch('/branches/:id', validateBody(branchUpdateSchema), updateBranch);
 router.delete('/branches/:id', deleteBranch);
-router.patch('/branches/:id/manager', assignBranchManager);
-router.patch('/branches/:id/departments', updateBranchDepartments);
+router.patch('/branches/:id/manager', validateBody(branchManagerSchema), assignBranchManager);
+router.patch('/branches/:id/departments', validateBody(branchDepartmentsSchema), updateBranchDepartments);
 
 export default router;

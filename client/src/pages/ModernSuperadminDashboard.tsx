@@ -37,7 +37,6 @@ import { SalesStaffAdmissionReportPanel } from '@/components/panels/SalesStaffAd
 import { FinanceSalesUsersReportPanel } from '@/components/panels/FinanceSalesUsersReportPanel';
 import { OpsCenterVerificationPanel } from '@/components/panels/OpsCenterVerificationPanel';
 import { FinanceCenterVerificationPanel } from '@/components/panels/FinanceCenterVerificationPanel';
-import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
 import { SuperadminBillingPanel } from '@/components/panels/SuperadminBillingPanel';
 
 const globalActivity = [

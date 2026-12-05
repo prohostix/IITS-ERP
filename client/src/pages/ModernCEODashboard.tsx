@@ -49,6 +49,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { formatINRLakh } from '@/lib/currency';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { CEOTasksPanel } from '@/components/panels/CEOTasksPanel';
@@ -133,8 +134,26 @@ export function ModernCEODashboard({ initialTab, onNavigate }: { initialTab?: st
         badge="Strategic Oversight"
         description="Real-time institutional performance, fiscal trajectory, student enrollments, and cross-departmental operations."
         metrics={[
-          { label: 'Total Revenue', value: metrics.totalRevenue ? `₹${(metrics.totalRevenue / 1000).toFixed(1)}K` : '₹0', change: '+14.2%', isPositive: true },
-          { label: 'Active Students', value: metrics.totalStudents?.toLocaleString() || '0', change: '+6.8%', isPositive: true },
+          {
+            label: 'Total Revenue',
+            value: formatINRLakh(metrics.totalRevenue),
+            ...(metrics.revenueGrowthPct !== null && metrics.revenueGrowthPct !== undefined
+              ? {
+                  change: `${metrics.revenueGrowthPct >= 0 ? '+' : ''}${metrics.revenueGrowthPct}%`,
+                  isPositive: metrics.revenueGrowthPct >= 0,
+                }
+              : {}),
+          },
+          {
+            label: 'Active Students',
+            value: metrics.totalStudents?.toLocaleString() || '0',
+            ...(metrics.studentGrowthPct !== null && metrics.studentGrowthPct !== undefined
+              ? {
+                  change: `${metrics.studentGrowthPct >= 0 ? '+' : ''}${metrics.studentGrowthPct}%`,
+                  isPositive: metrics.studentGrowthPct >= 0,
+                }
+              : {}),
+          },
           { label: 'Pending Tasks', value: metrics.pendingTasks || 0, change: metrics.overdueTasks ? `${metrics.overdueTasks} overdue` : 'On track', isPositive: !metrics.overdueTasks },
           { label: 'Escalations', value: metrics.activeEscalations || 0, change: metrics.criticalEscalations ? `${metrics.criticalEscalations} crit` : 'Clear', isPositive: !metrics.criticalEscalations },
         ]}
@@ -157,7 +176,7 @@ export function ModernCEODashboard({ initialTab, onNavigate }: { initialTab?: st
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             <MetricCard
               title="Total Revenue"
-              value={metrics.totalRevenue ? `₹${(metrics.totalRevenue / 1000).toFixed(1)}K` : '₹0'}
+              value={formatINRLakh(metrics.totalRevenue)}
               trend={metrics.totalRevenue ? 'Live stream' : 'No data yet'}
               trendType="up"
               icon={<DollarSign className="w-5 h-5" />}

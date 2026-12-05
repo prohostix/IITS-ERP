@@ -112,7 +112,7 @@ export function UniversitiesPanel() {
 
   const resetForm = () => {
     setEditingId(null);
-    setFormData({ name: '', code: '', address: '', contact: '', coordinatorName: '', status: 'active' });
+    setFormData({ name: '', code: '', address: '', contact: '', coordinatorName: '', status: 'active', category: 'premium', optionalFields: '[]' });
     setSelectedBranchIds([]);
     setAccessMode('all');
   };

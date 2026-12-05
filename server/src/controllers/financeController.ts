@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
 import { hashPassword, generateUserId } from '../utils/authUtils.js';
 import { calculateAndSyncTargets, filterTargets } from '../utils/targetHelper.js';
@@ -787,15 +788,24 @@ export const deleteTarget = asyncHandler(async (req: AuthRequest, res: Response)
 
 // Fee Structures
 export const getFeeStructures = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const fees = await prisma.feeStructure.findMany({
-    where: { organizationId: req.user.organizationId },
-    include: { program: true }
-  });
+  const where = { organizationId: req.user.organizationId };
+  const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
+  const [fees, total] = await Promise.all([
+    prisma.feeStructure.findMany({
+      where,
+      skip,
+      take,
+      orderBy: { createdAt: 'desc' },
+      include: { program: true }
+    }),
+    prisma.feeStructure.count({ where }),
+  ]);
   const mapped = fees.map(f => ({
     ...f,
     programId: f.program || f.programId
   }));
-  res.json({ success: true, count: mapped.length, data: mapped });
+  const pagination = buildPaginationMeta(total, page, limit);
+  res.json({ success: true, count: mapped.length, ...pagination, pagination, data: mapped });
 });
 export const getFeeStructure = asyncHandler(async (req: AuthRequest, res: Response) => {
   const fee = await prisma.feeStructure.findUnique({

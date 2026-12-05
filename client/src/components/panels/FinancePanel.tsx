@@ -401,7 +401,7 @@ export function FinancePanel({ activeModule }: FinancePanelProps) {
             columns={invoiceColumns}
             title="Pending Invoices"
             searchFields={['invoiceNo']}
-            actions={(row) => []}
+            actions={(_row) => []}
           />
         </TabsContent>
 
@@ -411,7 +411,7 @@ export function FinancePanel({ activeModule }: FinancePanelProps) {
             columns={invoiceColumns}
             title="Overdue Invoices"
             searchFields={['invoiceNo']}
-            actions={(row) => []}
+            actions={(_row) => []}
           />
         </TabsContent>
       </Tabs>
@@ -466,7 +466,7 @@ export function FinancePanel({ activeModule }: FinancePanelProps) {
             columns={expenseColumns}
             title="Pending Claims"
             searchFields={['description']}
-            actions={(row) => []}
+            actions={(_row) => []}
           />
         </TabsContent>
 
@@ -568,7 +568,7 @@ export function FinancePanel({ activeModule }: FinancePanelProps) {
             ]}
             title="Pending Center Approvals"
             searchFields={['name', 'code']}
-            actions={(row) => []}
+            actions={(_row) => []}
           />
         </TabsContent>
 
@@ -583,7 +583,7 @@ export function FinancePanel({ activeModule }: FinancePanelProps) {
             ]}
             title="Pending Student Approvals"
             searchFields={['name', 'enrollmentNo']}
-            actions={(row) => []}
+            actions={(_row) => []}
           />
         </TabsContent>
 
@@ -597,7 +597,7 @@ export function FinancePanel({ activeModule }: FinancePanelProps) {
             ]}
             title="Pending Session Approvals"
             searchFields={['name']}
-            actions={(row) => []}
+            actions={(_row) => []}
           />
         </TabsContent>
       </Tabs>

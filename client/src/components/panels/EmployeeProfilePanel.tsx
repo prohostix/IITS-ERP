@@ -692,8 +692,8 @@ export function EmployeeProfilePanel({ userId, open, onClose, initialTab = 'over
 
                 {/* Gross / Net preview */}
                 {(salaryConfigForm.basicSalary || 0) > 0 && (() => {
-                  const gross = (salaryConfigForm.basicSalary || 0) + Object.values(salaryConfigForm.allowances || {}).reduce((s, v) => s + (v || 0), 0);
-                  const net = gross - Object.values(salaryConfigForm.deductions || {}).reduce((s, v) => s + (v || 0), 0);
+                  const gross = (salaryConfigForm.basicSalary || 0) + Object.values(salaryConfigForm.allowances || {}).reduce<number>((s, v) => s + (Number(v) || 0), 0);
+                  const net = gross - Object.values(salaryConfigForm.deductions || {}).reduce<number>((s, v) => s + (Number(v) || 0), 0);
                   return (
                     <div className="flex gap-4 p-3 rounded-xl bg-muted/50 text-sm">
                       <div><span className="text-muted-foreground">Gross: </span><span className="font-bold">₹{gross.toLocaleString()}</span></div>

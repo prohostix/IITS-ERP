@@ -1,22 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import {
-  Building2,
-  Users,
-  GraduationCap,
-  Download,
-  RefreshCw,
-  Search,
-  Filter,
-  TrendingUp,
-  Layers,
-  ChevronRight,
-  ShieldCheck,
-  CheckCircle2,
-  Clock,
-  XCircle,
-  FileSpreadsheet,
-  Network
-} from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Building2, Users, RefreshCw, Search, TrendingUp, CheckCircle2, Clock, FileSpreadsheet, Network } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';

@@ -10,21 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import {
-  AlertTriangle,
-  Clock,
-  Send,
-  User,
-  Paperclip,
-  CheckCircle2,
-  Building2,
-  Calendar,
-  Layers,
-  ShieldAlert,
-  ArrowRight,
-  ExternalLink,
-  Crown
-} from 'lucide-react';
+import { AlertTriangle, Clock, Send, Paperclip, CheckCircle2, ShieldAlert, ExternalLink, Crown } from 'lucide-react';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';

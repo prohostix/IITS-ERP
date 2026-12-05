@@ -14,6 +14,8 @@ import {
 } from '../controllers/ceoController.js';
 import { protect, authorize } from '../middleware/auth.js';
 
+import { validateBody } from '../middleware/validate.js';
+import { escalationUpdateSchema, ceoAssignTaskSchema } from '../validation/moduleSchemas.js';
 const router = express.Router();
 
 router.use(protect);
@@ -30,11 +32,11 @@ router.get('/enrollment-overview', getStudentEnrollmentOverview);
 
 // Escalation routes
 router.get('/escalations', getEscalations);
-router.patch('/escalations/:id', handleEscalation);
+router.patch('/escalations/:id', validateBody(escalationUpdateSchema), handleEscalation);
 
 // Task assignment routes
 router.get('/managers', getDepartmentManagers);
-router.post('/tasks', assignTask);
+router.post('/tasks', validateBody(ceoAssignTaskSchema), assignTask);
 
 // KPI / KRA org-wide report
 router.get('/kpi-kra-report', getKPIKRAReport);

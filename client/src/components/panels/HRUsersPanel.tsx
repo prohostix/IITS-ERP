@@ -1,8 +1,5 @@
 import { useState, useEffect } from 'react';
-import { 
-  Plus, Edit, Trash2, Key, Users, ArrowRightLeft, TrendingUp, TrendingDown, 
-  Upload, Loader2, Image as ImageIcon, Search, Filter, Ban, UserX, UserMinus, RotateCcw, CheckCircle2, ShieldAlert, FileText, UserCircle 
-} from 'lucide-react';
+import { Plus, Edit, Trash2, Key, Users, ArrowRightLeft, TrendingUp, TrendingDown, Upload, Loader2, Image as ImageIcon, Search, Ban, UserX, RotateCcw, CheckCircle2, ShieldAlert, FileText, UserCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,6 +23,8 @@ import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
+import { PrivateUploadImg } from '@/lib/privateUploads';
+import { PaginationBar, type PaginationState } from '@/components/ui/PaginationBar';
 import { EmployeeProfilePanel } from '@/components/panels/EmployeeProfilePanel';
 
 interface User {
@@ -35,14 +34,17 @@ interface User {
   email: string;
   role: string;
   designation?: string;
-  departmentId?: string;
+  departmentId?: string | { id: string; name?: string } | null;
   additionalDepartmentIds?: string[];
-  subDepartmentId?: string;
-  reportingTo?: string;
+  subDepartmentId?: string | { id: string; name?: string } | null;
+  reportingTo?: string | { id: string; name?: string } | null;
   department?: { name: string; id?: string };
   additionalDepartments?: { id: string; name: string }[];
   subDepartment?: { name: string };
   reportingToUser?: { name: string };
+  permissions?: string[];
+  avatar?: string | null;
+  canAddPrograms?: boolean;
   status?: string;
   remarks?: string;
 }
@@ -71,6 +73,7 @@ interface DesignationOption {
 
 export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string }) {
   const [users, setUsers] = useState<User[]>([]);
+  const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 50, total: 0, totalPages: 1 });
   const [departments, setDepartments] = useState<Department[]>([]);
   const [subDepartments, setSubDepartments] = useState<SubDepartment[]>([]);
   const [designations, setDesignations] = useState<DesignationOption[]>([]);
@@ -194,16 +197,19 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
     }
   }, [defaultStatus]);
 
-  const fetchUsers = async () => {
+  const fetchUsers = async (targetPage: number = pagination.page) => {
     setLoading(true);
     try {
-      const response = await api.get('/users');
+      const response = await api.get(`/users?page=${targetPage}&limit=50`);
       const allUsers = response.data.data || response.data || [];
       // Exclude top-level admin roles, centers and students — everyone else is headcount
       const staffUsers = allUsers.filter((user: User) =>
         !['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'].includes(user.role)
       );
       setUsers(staffUsers);
+      if (response.data.pagination) {
+        setPagination(response.data.pagination);
+      }
     } catch (_error) {
     } finally {
       setLoading(false);
@@ -470,9 +476,17 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
 
   const openTransferDialog = (user: User) => {
     setSelectedUser(user);
+    const deptIdStr =
+      typeof user.departmentId === 'object' && user.departmentId !== null
+        ? user.departmentId.id
+        : (user.departmentId || '');
+    const subDeptIdStr =
+      typeof user.subDepartmentId === 'object' && user.subDepartmentId !== null
+        ? user.subDepartmentId.id
+        : (user.subDepartmentId || '');
     setTransferData({
-      departmentId: user.departmentId || '',
-      subDepartmentId: user.subDepartmentId || '',
+      departmentId: deptIdStr,
+      subDepartmentId: subDeptIdStr,
       reason: '',
     });
     setTransferDialogOpen(true);
@@ -480,10 +494,14 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
 
   const openPromotionDialog = (user: User, type: 'promotion' | 'demotion') => {
     setSelectedUser(user);
+    const reportingToStr =
+      typeof user.reportingTo === 'object' && user.reportingTo !== null
+        ? user.reportingTo.id
+        : (user.reportingTo || '');
     setPromotionData({
       newDesignation: user.designation || '',
       newRole: user.role,
-      reportingTo: user.reportingTo || '',
+      reportingTo: reportingToStr,
       type,
     });
     setPromotionDialogOpen(true);
@@ -592,7 +610,7 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
               <div className="flex items-center gap-6 pb-2">
                 <div className="relative w-24 h-24 rounded-full border-2 border-dashed border-border flex items-center justify-center bg-muted/30 overflow-hidden shrink-0 group">
                   {formData.avatar ? (
-                    <img src={formData.avatar} alt="Profile" className="w-full h-full object-cover" />
+                    <PrivateUploadImg src={formData.avatar} alt="Profile" className="w-full h-full object-cover" />
                   ) : (
                     <ImageIcon className="w-8 h-8 text-muted-foreground opacity-50" />
                   )}
@@ -1224,7 +1242,7 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
                   <div className="flex-1 flex gap-4 items-start">
                     {user.avatar ? (
                       <div className="w-12 h-12 rounded-full overflow-hidden border border-border shrink-0 mt-1">
-                        <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
+                        <PrivateUploadImg src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
                       </div>
                     ) : (
                       <div className={cn(
@@ -1829,6 +1847,9 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
           fetchUsers();
         }}
       />
+      <div className="px-6 pb-4">
+        <PaginationBar pagination={pagination} onPageChange={(p) => fetchUsers(p)} />
+      </div>
     </Card>
   );
 }

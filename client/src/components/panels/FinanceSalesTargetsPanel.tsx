@@ -74,7 +74,7 @@ export function FinanceSalesTargetsPanel() {
   const [editTarget, setEditTarget] = useState<SalesTarget | null>(null);
 
   // Persistent Filters
-  const [filters, setFilters, clearFilters, isFiltered, setField] = usePersistentFilters('sales_targets_panel', {
+  const [filters, _setFilters, clearFilters, isFiltered, setField] = usePersistentFilters('sales_targets_panel', {
     status: 'all' as 'all' | 'active' | 'completed' | 'failed',
     sessions: [] as string[],
     years: [] as string[],

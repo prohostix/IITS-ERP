@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2, Mail, Phone, UserCircle, Search, Filter, FileText } from 'lucide-react';
+import { Plus, Edit, Trash2, Mail, Phone, UserCircle, Search, FileText } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -160,11 +160,6 @@ export function EmployeesPanel() {
       fetchEmployees();
     } catch (error) {
     }
-  };
-
-  const openProfile = (id: string) => {
-    setProfileUserId(id);
-    setProfileOpen(true);
   };
 
   const resetForm = () => {

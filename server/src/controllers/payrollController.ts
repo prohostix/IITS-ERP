@@ -1,6 +1,8 @@
 // @ts-nocheck
 import { Response } from 'express';
 import { AuthRequest, isPayrollAuthorizedUser } from '../middleware/auth.js';
+import { isTestAccount } from '../utils/testAccounts.js';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendEmail } from '../utils/mailer.js';
@@ -72,31 +74,38 @@ export const getPayrolls = asyncHandler(async (req: AuthRequest, res: Response) 
   if (month) where.month = month;
   if (status && status !== 'all') where.status = status;
 
-  const payrolls = await prisma.payroll.findMany({
-    where,
-    include: {
-      organization: { select: { id: true, name: true, address: true, email: true, phone: true } },
-      user: {
-        select: {
-          id: true,
-          userId: true,
-          name: true,
-          email: true,
-          designation: true,
-          departmentId: true,
-          department: { select: { id: true, name: true } },
-          status: true,
-          remarks: true,
-          employeeProfileDetail: { select: { resignationDate: true } },
+  const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
+
+  const [payrolls, total] = await Promise.all([
+    prisma.payroll.findMany({
+      where,
+      skip,
+      take,
+      include: {
+        organization: { select: { id: true, name: true, address: true, email: true, phone: true } },
+        user: {
+          select: {
+            id: true,
+            userId: true,
+            name: true,
+            email: true,
+            designation: true,
+            departmentId: true,
+            department: { select: { id: true, name: true } },
+            status: true,
+            remarks: true,
+            employeeProfileDetail: { select: { resignationDate: true } },
+          },
         },
+        confirmer: { select: { id: true, name: true, email: true } },
+        financeApprover: { select: { id: true, name: true, email: true } },
+        processor: { select: { id: true, name: true } },
+        transferer: { select: { id: true, name: true } },
       },
-      confirmer: { select: { id: true, name: true, email: true } },
-      financeApprover: { select: { id: true, name: true, email: true } },
-      processor: { select: { id: true, name: true } },
-      transferer: { select: { id: true, name: true } },
-    },
-    orderBy: [{ month: 'desc' }, { createdAt: 'desc' }],
-  });
+      orderBy: [{ month: 'desc' }, { createdAt: 'desc' }],
+    }),
+    prisma.payroll.count({ where }),
+  ]);
 
   const formatted = payrolls.map((p) => ({
     ...p,
@@ -114,7 +123,8 @@ export const getPayrolls = asyncHandler(async (req: AuthRequest, res: Response) 
     },
   }));
 
-  res.status(200).json({ success: true, count: formatted.length, data: formatted });
+  const pagination = buildPaginationMeta(total, page, limit);
+  res.status(200).json({ success: true, count: formatted.length, ...pagination, pagination, data: formatted });
 });
 
 export const getPayroll = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -512,8 +522,10 @@ async function generatePayrollCore(req: AuthRequest, month: string, isSmart: boo
   }
 
   // Resolve effective resignation date for resigned users & filter eligible users for target month
+  // Also exclude test accounts from payroll runs without deleting any data
   const userResignDateMap = new Map<string, string>();
   const users = candidateUsers.filter((u) => {
+    if (isTestAccount(u)) return false;
     if (u.status !== 'resigned') return true;
     const fromProfile = toLocalDateStr(u.employeeProfileDetail?.resignationDate);
     const fromRemarks = String(u.remarks || '').match(/Resigned on (\d{4}-\d{2}-\d{2})/i)?.[1] || '';
@@ -1299,6 +1311,18 @@ async function generatePayrollCore(req: AuthRequest, month: string, isSmart: boo
       remarks = summary;
     }
 
+    // Stop auto-creating Rs 0 loss-of-pay drafts for resigned staff
+    if (
+      user.status === 'resigned' &&
+      netSalary <= 0 &&
+      payableDays === 0 &&
+      preservedArrears === 0 &&
+      preservedBonus === 0 &&
+      preservedOvertime === 0
+    ) {
+      continue;
+    }
+
     try {
       const payroll = await prisma.payroll.upsert({
         where: {
@@ -1342,7 +1366,8 @@ async function generatePayrollCore(req: AuthRequest, month: string, isSmart: boo
       });
       generated.push(payroll);
     } catch (err: any) {
-      errors.push(`Failed to generate for ${user.name}: ${err.message}`);
+      console.error('[PayrollGenerate] Failed for employee', user.id, err);
+      errors.push(`Failed to generate payroll for ${user.name}`);
     }
   }
 

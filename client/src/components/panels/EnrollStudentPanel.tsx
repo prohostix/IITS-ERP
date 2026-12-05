@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
+import { PrivateUploadImg } from '@/lib/privateUploads';
 import { toast } from 'sonner';
 
 interface Program {
@@ -138,7 +139,10 @@ interface DocumentFile {
 interface Session {
   id: string;
   name: string;
+  status?: string;
   programId?: string | null;
+  universityId?: string | null;
+  university?: { id: string; name: string; code?: string } | null;
 }
 
 export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) => void }) {
@@ -1459,8 +1463,8 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                       {form.studentSignature ? (
                         <div className="space-y-3">
                           <div className="border-2 border-emerald-200 bg-white rounded-xl p-3 flex flex-col items-center justify-center shadow-xs">
-                            <img
-                              src={form.studentSignature.startsWith('/') ? form.studentSignature : `/uploads/${form.studentSignature}`}
+                            <PrivateUploadImg
+                              src={form.studentSignature}
                               alt="Candidate Signature"
                               className="max-h-32 max-w-full object-contain mx-auto"
                             />

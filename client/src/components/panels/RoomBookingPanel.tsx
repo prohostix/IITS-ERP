@@ -1,23 +1,6 @@
 import { useState, useEffect } from 'react';
-import { 
-  Calendar as CalendarIcon, 
-  Clock, 
-  Building2, 
-  Users, 
-  Plus, 
-  CheckCircle2, 
-  AlertCircle, 
-  RefreshCw, 
-  XCircle, 
-  Filter, 
-  ChevronRight,
-  MoreVertical,
-  Layers,
-  Sparkles,
-  MapPin,
-  Check
-} from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Calendar as CalendarIcon, Clock, Building2, Users, Plus, AlertCircle, RefreshCw, XCircle, Filter, MapPin, Check } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';

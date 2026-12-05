@@ -8,11 +8,9 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import api from '@/lib/api';
-import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 
 export function OrgAdminSessionsPanel() {
-  const { user } = useAuth();
   const [sessions, setSessions] = useState<any[]>([]);
   const [universities, setUniversities] = useState<any[]>([]);
   const [programs, setPrograms] = useState<any[]>([]);

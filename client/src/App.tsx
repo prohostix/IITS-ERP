@@ -16,6 +16,7 @@ import api from '@/lib/api';
 import { toast } from 'sonner';
 import { useLocation, Router } from 'wouter';
 import { TaskExplanationModal } from '@/components/TaskExplanationModal';
+import { toCanonicalSlug } from '@/lib/routes';
 
 type ViewMode = 'dashboard' | 'table';
 
@@ -68,7 +69,10 @@ const TABLE_TO_TAB: Record<string, string> = {
   my_attendance: 'my_attendance',
   'my-attendance': 'my_attendance',
   my_payslips: 'my_payslips',
+  'pay-slips': 'my_payslips',
+  pay_slips: 'my_payslips',
   my_documents: 'my_documents',
+  'my-documents': 'my_documents',
   manager_hiring: 'manager_hiring',
   my_subdept: 'my_subdept',
   attendance: 'attendance',
@@ -101,6 +105,28 @@ const TABLE_TO_TAB: Record<string, string> = {
   'pending-payment': 'pending_payment',
   program_fees: 'program_fees',
   wallet_topups: 'wallet_topups',
+  'wallet-topups': 'wallet_topups',
+  'sub-departments': 'subdepartments',
+  'center-admissions': 'center_admissions',
+  'leave-requests': 'leaves',
+  'study-centers': 'centers',
+  'admission-sessions': 'admission_sessions',
+  'internal-marks': 'marks',
+  'activity-report': 'activity_report',
+  'program-allocations': 'program_allocations',
+  'enrollment-review': 'enrollment_review',
+  'invite-links': 'invite_links',
+  'center-onboarding': 'center_onboarding',
+  'center-wallet': 'wallet',
+  'enroll-student': 'enroll',
+  'center-enrollments': 'enrollments',
+  'center-programs': 'programs',
+  'university-fees': 'university_fees',
+  'fee-structures': 'fees',
+  'program-fees': 'program_fees',
+  'auth-fees': 'auth_fees',
+  'enrollments-finance': 'enrollments_finance',
+  'student-payment-log': 'student_payment_log',
   enrollments_finance: 'enrollments_finance',
   student_ledger: 'student_ledger',
   'student-ledger': 'student_ledger',
@@ -200,8 +226,17 @@ function App() {
     }
   };
 
-  // Parse path (e.g., "/users" -> "users", "/" -> "")
-  const pathPart = location.split('/')[1] || '';
+  // Parse path (e.g., "/users" -> "users", "/" -> "") and canonicalize legacy slugs to kebab-case
+  const rawPathPart = location.split('/')[1] || '';
+  const canonicalSlug = rawPathPart ? toCanonicalSlug(rawPathPart) : '';
+  const pathPart = canonicalSlug;
+
+  // Redirect legacy underscore/alias URLs (e.g. /pay_slips, /wallet_topups, /my_payslips) to canonical kebab-case
+  useEffect(() => {
+    if (rawPathPart && canonicalSlug && rawPathPart !== canonicalSlug && rawPathPart !== 'register' && rawPathPart !== 'login') {
+      setLocation(`/${canonicalSlug}`, { replace: true });
+    }
+  }, [rawPathPart, canonicalSlug, setLocation]);
 
   // Determine activeTable, viewMode, and activeTab from the URL path
   let activeTable = pathPart;
@@ -223,7 +258,7 @@ function App() {
       const isEmployeeSubDeptManager = user?.role === 'employee' && Boolean((user as any)?.subDepartmentId) && Boolean(deptType);
       const isEmployeeRole = user?.role === 'employee';
       const isBranchManager = user?.role === 'branch_manager' || Boolean((user as any)?.managedBranch);
-      
+
       if (user && (roleDashboardRoles.includes(user.role) || isEmployeeSubDeptManager || isEmployeeRole || isBranchManager)) {
         viewMode = 'dashboard';
         activeTab = TABLE_TO_TAB[activeTable] || activeTable;
@@ -307,7 +342,7 @@ function App() {
   // Define available tables based on user role
   const getAvailableTables = () => {
     if (!user) return [];
-    
+
     const baseTables = [
       { id: '__sys_default', label: 'Navigation', isSection: true },
       { id: 'dashboard', label: 'Dashboard' },
@@ -388,12 +423,6 @@ function App() {
           { id: 'payroll-batches', label: 'Payroll Batches' },
           { id: 'salary-config', label: 'Salary Config' },
         ] : []),
-        { id: 'holidays', label: 'Holiday Calendar' },
-        ...(canAccessPayroll(user) ? [
-          { id: 'payroll', label: 'Payroll' },
-          { id: 'payroll-batches', label: 'Payroll Batches' },
-          { id: 'salary-config', label: 'Salary Config' },
-        ] : []),
         { id: '__academic_ops', label: 'Academic Operations', isSection: true },
         { id: 'students', label: 'Students' },
         { id: 'universities', label: 'Universities' },
@@ -426,8 +455,7 @@ function App() {
 
     if (user.role === 'ops_admin' || user.role === 'ops_sub_admin' || user.role === 'general_manager' || user.role === 'project_manager') {
       const isSubDeptManager = Boolean((user as any)?.subDepartmentId);
-      const items = getOpsNavItems(isSubDeptManager, true);
-      return [...items, { id: 'center_admissions', label: 'Centers Admissions' }];
+      return getOpsNavItems(isSubDeptManager, true);
     }
 
     if (user.role === 'finance_admin' || user.role === 'finance_sub_admin') {
@@ -439,8 +467,7 @@ function App() {
     }
 
     if (user.role === 'sales_admin' || user.role === 'sales_sub_admin') {
-      const items = getSalesNavItems(true);
-      return [...items, { id: 'center_admissions', label: 'Centers Admissions' }];
+      return getSalesNavItems(true);
     }
 
     if (user.role === 'front_office_admin') {
@@ -504,7 +531,7 @@ function App() {
     if (!isRegisterPage && user && activeTable !== 'dashboard' && viewMode === 'table') {
       fetchTableData();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRegisterPage, activeTable, user, viewMode]);
 
   // Public register page early return — must be AFTER all hooks
@@ -516,16 +543,16 @@ function App() {
   const handleTableChange = (table: string) => {
     // Section headers are non-clickable
     if (table.startsWith('__')) return;
-    
-    // Use wouter to change URL, which naturally drives the state above
-    setLocation(`/${table}`);
+
+    // Always navigate using canonical kebab-case URL slugs
+    setLocation(`/${toCanonicalSlug(table)}`);
   };
 
   const fetchTableData = async () => {
     setLoading(true);
     try {
       let response;
-      
+
       switch (activeTable) {
         case 'users':
           response = await api.get('/users');
@@ -614,11 +641,11 @@ function App() {
         default:
           response = { data: { data: [] } };
       }
-      
-      
+
+
       // Transform data for better display
       let data = response.data.data || [];
-      
+
       // For users table, combine firstName and lastName and format role
       if (activeTable === 'users') {
         data = data.map((user: any) => ({
@@ -626,16 +653,16 @@ function App() {
           name: user.name || `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'N/A',
           role: user.role
             ? (user.role === 'general_manager' || user.role === 'project_manager'
-                ? 'Project Manager'
-                : user.role.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase()))
+              ? 'Project Manager'
+              : user.role.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase()))
             : 'N/A',
-          department: typeof user.departmentId === 'object' && user.departmentId?.name 
-            ? user.departmentId.name 
+          department: typeof user.departmentId === 'object' && user.departmentId?.name
+            ? user.departmentId.name
             : (user.departmentId || 'N/A'),
           status: user.status || 'active',
         }));
       }
-      
+
       setTableData(data);
     } catch (error: any) {
       if (error.response?.status === 403) {
@@ -898,7 +925,7 @@ function App() {
 
   const handleDelete = async (_id: string) => {
     if (!confirm('Are you sure you want to delete this record?')) return;
-    
+
     try {
       // Implement delete based on table
       toast.success('Record deleted successfully');
@@ -932,40 +959,40 @@ function App() {
       <TaskExplanationModal />
       <PrismaLayout
         tables={tables}
-      activeTable={activeTable}
-      onTableChange={handleTableChange}
-      onLogout={logout}
-      userName={user?.name}
-      userRole={user?.role}
-      userDesignation={user?.designation}
-      userId={user?.id?.toString()}
-      userAvatar={(user as any)?.avatar}
-      organizationId={
-        (() => {
-          const orgId: any = (user as any)?.organizationId;
-          if (!orgId) return undefined;
-          if (typeof orgId === 'object') return orgId.id?.toString() || String(orgId);
-          return String(orgId);
-        })()
-      }
-      schema="public"
-    >
-      {viewMode === 'dashboard' ? (
-        <Dashboard 
-          onNavigateToTable={handleTableChange} 
-          useDepartmentDashboard={shouldUseDepartmentDashboard}
-          initialTab={activeTab}
-        />
-      ) : (
-        <DataGrid
-          columns={getColumns()}
-          data={tableData}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          loading={loading}
-        />
-      )}
-    </PrismaLayout>
+        activeTable={activeTable}
+        onTableChange={handleTableChange}
+        onLogout={logout}
+        userName={user?.name}
+        userRole={user?.role}
+        userDesignation={user?.designation}
+        userId={user?.id?.toString()}
+        userAvatar={(user as any)?.avatar}
+        organizationId={
+          (() => {
+            const orgId: any = (user as any)?.organizationId;
+            if (!orgId) return undefined;
+            if (typeof orgId === 'object') return orgId.id?.toString() || String(orgId);
+            return String(orgId);
+          })()
+        }
+        schema="public"
+      >
+        {viewMode === 'dashboard' ? (
+          <Dashboard
+            onNavigateToTable={handleTableChange}
+            useDepartmentDashboard={shouldUseDepartmentDashboard}
+            initialTab={activeTab}
+          />
+        ) : (
+          <DataGrid
+            columns={getColumns()}
+            data={tableData}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+            loading={loading}
+          />
+        )}
+      </PrismaLayout>
     </>
   );
 }

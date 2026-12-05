@@ -1,37 +1,9 @@
 import { useState, useEffect } from 'react';
-import { 
-  Users, 
-  Calendar, 
-  Clock, 
-  Building2, 
-  CheckCircle2, 
-  UserPlus, 
-  Plus, 
-  DoorOpen, 
-  Bell, 
-  Briefcase,
-  Layers,
-  ArrowRight,
-  Phone,
-  Mail,
-  FileText,
-  Sparkles,
-  MapPin,
-  LogOut,
-  RefreshCw,
-  AlertCircle,
-  Check,
-  Search,
-  ChevronRight,
-  Coffee,
-  XCircle,
-  HelpCircle
-} from 'lucide-react';
+import { Users, Calendar, Clock, CheckCircle2, UserPlus, Plus, DoorOpen, ArrowRight, Phone, FileText, LogOut, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
@@ -140,7 +112,7 @@ export function ModernFrontOfficeDashboard({
   onNavigate?: (tab: string) => void;
 }) {
   const [activeTab, setActiveTab] = useState(initialTab || 'overview');
-  const [loading, setLoading] = useState(true);
+  const [_loading, setLoading] = useState(true);
 
   // Core Data
   const [metrics, setMetrics] = useState({

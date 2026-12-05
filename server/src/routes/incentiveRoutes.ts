@@ -12,6 +12,8 @@ import {
 } from '../controllers/incentiveController.js';
 import { protect, authorize } from '../middleware/auth.js';
 
+import { validateBody } from '../middleware/validate.js';
+import { incentiveStructureSchema, incentiveCalculateSchema } from '../validation/moduleSchemas.js';
 const router = express.Router();
 
 // All routes require authentication
@@ -20,13 +22,13 @@ router.use(protect);
 // Incentive structure management
 router
   .route('/')
-  .post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), createIncentiveStructure)
+  .post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(incentiveStructureSchema), createIncentiveStructure)
   .get(authorize('finance_admin', 'finance', 'hr_admin', 'superadmin', 'org_admin'), getIncentiveStructures);
 
 router
   .route('/:id')
   .get(protect, getIncentiveStructure)
-  .patch(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), updateIncentiveStructure)
+  .patch(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(incentiveStructureSchema), updateIncentiveStructure)
   .delete(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), deleteIncentiveStructure);
 
 router
@@ -36,7 +38,7 @@ router
 // Incentive calculation
 router
   .route('/calculate')
-  .post(protect, calculateIncentive);
+  .post(protect, validateBody(incentiveCalculateSchema), calculateIncentive);
 
 router
   .route('/active/current')

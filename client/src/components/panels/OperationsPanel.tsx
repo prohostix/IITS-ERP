@@ -31,7 +31,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
   const [studentList, setStudentList] = useState<any[]>([]);
   const [sessionList, setSessionList] = useState<any[]>([]);
   const [tasksList, setTasksList] = useState<any[]>([]);
-  const [metrics, setMetrics] = useState<any>({});
+  const [_metrics, setMetrics] = useState<any>({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -166,7 +166,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
           title="Total Students"
           value={studentList.length}
           icon={Users}
-          badge={{ label: `${activeStudents.length} active`, variant: 'success' }}
+          badge={{ label: `${activeStudents.length} active`, variant: 'default' }}
           description={`${activeStudents.length} Active • ${pendingStudents.length} Pending • ${holdStudents.length} Hold • ${dropoutStudents.length} Dropout`}
         />
         <MetricCard
@@ -278,7 +278,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
         columns={universityColumns}
         title="All Universities"
         searchFields={['name', 'code']}
-        actions={(row) => [
+        actions={(_row) => [
         ]}
       />
     </div>
@@ -313,7 +313,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
             columns={centerColumns}
             title="All Centers"
             searchFields={['name', 'code', 'email']}
-            actions={(row) => [
+            actions={(_row) => [
             ].filter(Boolean)}
           />
         </TabsContent>
@@ -333,7 +333,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
             columns={centerColumns}
             title="Pending Approvals"
             searchFields={['name', 'code']}
-            actions={(row) => [
+            actions={(_row) => [
             ]}
           />
         </TabsContent>
@@ -370,7 +370,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
             columns={studentColumns}
             title="All Students"
             searchFields={['name', 'enrollmentNo', 'email']}
-            actions={(row) => [
+            actions={(_row) => [
             ]}
           />
         </TabsContent>
@@ -390,7 +390,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
             columns={studentColumns}
             title="Pending Admissions"
             searchFields={['name', 'enrollmentNo']}
-            actions={(row) => [
+            actions={(_row) => [
             ]}
           />
         </TabsContent>
@@ -523,7 +523,7 @@ export function OperationsPanel({ activeModule }: OperationsPanelProps) {
         columns={sessionColumns}
         title="All Sessions"
         searchFields={['name']}
-        actions={(row) => [
+        actions={(_row) => [
         ].filter(Boolean)}
       />
     </div>

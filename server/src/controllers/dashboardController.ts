@@ -1,6 +1,12 @@
 // @ts-nocheck
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
+import { excludeTestAccounts } from '../utils/testAccounts.js';
+import {
+  getCanonicalStudentCounts,
+  getCanonicalHeadcount,
+  getCanonicalAttendanceToday,
+} from '../utils/metricsCounter.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope } from '../utils/branchScope.js';
@@ -68,14 +74,11 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
     };
   }
 
+  let canonicalEmployeeIds: string[] = [];
   if (role !== 'superadmin') {
-    metrics.totalEmployees = await prisma.user.count({
-      where: { 
-        organizationId: organizationId, 
-        status: 'active',
-        NOT: { role: { in: ['student', 'center_admin', 'superadmin'] } } 
-      }
-    });
+    const headcount = await getCanonicalHeadcount(prisma, organizationId);
+    metrics.totalEmployees = headcount.totalEmployees;
+    canonicalEmployeeIds = headcount.employeeIds;
 
     const studentWhere: any = { organizationId: organizationId };
     const enrollmentWhere: any = { organizationId: organizationId };
@@ -133,36 +136,27 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
       studentWhere.AND = studentAnd;
     }
 
-    const [
-      totalStudents,
-      studentsActive,
-      studentsPending,
-      studentsHold,
-      studentsDropout,
-      studentsRejected
-    ] = await Promise.all([
-      prisma.student.count({ where: studentWhere }),
-      prisma.student.count({ where: { ...studentWhere, status: 'active' } }),
-      prisma.student.count({ where: { ...studentWhere, status: 'pending' } }),
-      prisma.student.count({ where: { ...studentWhere, status: 'hold' } }),
-      prisma.student.count({ where: { ...studentWhere, status: 'dropout' } }),
-      prisma.student.count({ where: { ...studentWhere, status: { in: ['rejected', 'rejected_by_university'] } } })
-    ]);
+    const studentCounts = await getCanonicalStudentCounts(prisma, studentWhere);
+    metrics.totalStudents = studentCounts.total;
+    metrics.studentsActive = studentCounts.active;
+    metrics.studentsPending = studentCounts.pending;
+    metrics.studentsHold = studentCounts.hold;
+    metrics.studentsDropout = studentCounts.dropout;
+    metrics.studentsRejected = studentCounts.rejected;
+    metrics.studentCounts = studentCounts;
 
-    metrics.totalStudents = totalStudents;
-    metrics.studentsActive = studentsActive;
-    metrics.studentsPending = studentsPending;
-    metrics.studentsHold = studentsHold;
-    metrics.studentsDropout = studentsDropout;
-    metrics.studentsRejected = studentsRejected;
-    metrics.studentCounts = {
-      total: totalStudents,
-      active: studentsActive,
-      pending: studentsPending,
-      hold: studentsHold,
-      dropout: studentsDropout,
-      rejected: studentsRejected
-    };
+    // Compute real 30-day period-over-period student growth (null if no prior data)
+    const nowMs = Date.now();
+    const curStart = new Date(nowMs - 30 * 24 * 60 * 60 * 1000);
+    const prevStart = new Date(nowMs - 60 * 24 * 60 * 60 * 1000);
+    const [curStudents, prevStudents] = await Promise.all([
+      getCanonicalStudentCounts(prisma, { ...studentWhere, createdAt: { gte: curStart } }),
+      getCanonicalStudentCounts(prisma, { ...studentWhere, createdAt: { gte: prevStart, lt: curStart } }),
+    ]);
+    metrics.studentGrowthPct =
+      prevStudents.total > 0
+        ? Number((((curStudents.total - prevStudents.total) / prevStudents.total) * 100).toFixed(1))
+        : null;
 
     const [totalCenters, centersActive, centersPending, centersDeactive] = await Promise.all([
       prisma.studyCenter.count({ where: centerWhere }),
@@ -285,30 +279,22 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
     metrics.urgentActions = urgentActions;
   }
 
-  if (['hr_admin', 'ceo', 'org_admin'].includes(role)) {
+  if (['hr_admin', 'hr_sub_admin', 'ceo', 'org_admin'].includes(role)) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const endOfDay = new Date(today);
     endOfDay.setHours(23, 59, 59, 999);
 
-    metrics.presentToday = await prisma.attendance.count({ 
-      where: { 
-        organizationId: organizationId, 
-        date: { gte: today, lte: endOfDay }, 
-        status: { in: ['present', 'late', 'half_day'] as any } 
-      } 
-    });
-
-    metrics.onLeave = await prisma.leaveRequest.count({
-      where: {
-        organizationId: organizationId,
-        status: 'approved' as any,
-        startDate: { lte: endOfDay },
-        endDate: { gte: today }
-      }
-    });
-    
-    metrics.absentToday = Math.max(0, (metrics.totalEmployees || 0) - metrics.presentToday - metrics.onLeave);
+    const attToday = await getCanonicalAttendanceToday(
+      prisma,
+      organizationId,
+      canonicalEmployeeIds,
+      today,
+      endOfDay
+    );
+    metrics.presentToday = attToday.presentToday;
+    metrics.onLeave = attToday.onLeave;
+    metrics.absentToday = attToday.absentToday;
 
     metrics.pendingLeaves = await prisma.leaveRequest.count({ where: { organizationId: organizationId, status: 'pending' as any } });
     metrics.pendingHRTada = await prisma.expenseClaim.count({ where: { organizationId: organizationId, status: 'pending' as any } });
@@ -318,15 +304,33 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
   if (['finance_admin', 'finance', 'ceo', 'org_admin'].includes(role)) {
     const enrollments = await prisma.enrollment.findMany({
       where: { organizationId: organizationId },
-      select: { totalFee: true, payment: { select: { amount: true } }, status: true }
+      select: { totalFee: true, payment: { select: { amount: true } }, status: true, createdAt: true }
     });
     const totalEnrollmentFee = enrollments.reduce((sum, e) => sum + (e.totalFee || 0), 0);
     const totalEnrollmentCollected = enrollments.reduce((sum, e) => sum + (e.payment?.amount || (e.status === 'enrolled' ? (e.totalFee || 0) : 0)), 0);
 
-    const invoices = await prisma.invoice.findMany({ where: { organizationId: organizationId, status: 'paid' as any }, select: { total: true } });
+    const invoices = await prisma.invoice.findMany({ where: { organizationId: organizationId, status: 'paid' as any }, select: { total: true, createdAt: true } });
     const invoiceRevenue = invoices.reduce((sum, inv) => sum + inv.total, 0);
 
     metrics.totalRevenue = totalEnrollmentCollected + invoiceRevenue;
+
+    // Compute real 30-day period-over-period revenue growth (null if no prior data)
+    const nowMs = Date.now();
+    const curStart = new Date(nowMs - 30 * 24 * 60 * 60 * 1000);
+    const prevStart = new Date(nowMs - 60 * 24 * 60 * 60 * 1000);
+    const sumPeriod = (start: Date, end: Date) => {
+      const enrSum = enrollments
+        .filter((e) => e.createdAt >= start && e.createdAt < end)
+        .reduce((s, e) => s + (e.payment?.amount || (e.status === 'enrolled' ? (e.totalFee || 0) : 0)), 0);
+      const invSum = invoices
+        .filter((i) => i.createdAt >= start && i.createdAt < end)
+        .reduce((s, i) => s + i.total, 0);
+      return enrSum + invSum;
+    };
+    const curRev = sumPeriod(curStart, new Date(nowMs + 1000));
+    const prevRev = sumPeriod(prevStart, curStart);
+    metrics.revenueGrowthPct =
+      prevRev > 0 ? Number((((curRev - prevRev) / prevRev) * 100).toFixed(1)) : null;
     metrics.totalReceivables = totalEnrollmentFee;
     metrics.pendingInvoices = await prisma.invoice.count({ where: { organizationId: organizationId, status: { in: ['draft', 'sent'] } } });
     metrics.totalPayments = enrollments.filter(e => e.payment?.amount || e.status === 'enrolled').length;

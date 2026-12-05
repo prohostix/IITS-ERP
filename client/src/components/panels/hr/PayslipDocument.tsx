@@ -1,4 +1,3 @@
-import React from 'react';
 import { format } from 'date-fns';
 
 interface Payroll {
@@ -68,7 +67,7 @@ export function PayslipDocument({ payroll }: { payroll: Payroll }) {
     Object.entries(payroll.allowances).forEach(([key, val]: any) => {
       const amt = Number(val) || 0;
       if (amt > 0) {
-        const label = key === 'hra' ? 'HRA' : key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        const label = key === 'hra' ? 'HRA' : key.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase());
         allowanceRows.push({ label, amount: amt });
       }
     });

@@ -9,7 +9,6 @@ import { useAuth } from '@/hooks/useAuth';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { UniversityEnrollmentReviewPanel } from '@/components/panels/UniversityEnrollmentReviewPanel';
-import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
 
 
 interface Enrollment {
@@ -33,7 +32,7 @@ interface Metrics {
 
 interface Program { id: string; name: string; code: string; }
 
-export function ModernUniversityDashboard({ initialTab, onNavigate }: { initialTab?: string, onNavigate?: (tab: string) => void }) {
+export function ModernUniversityDashboard({ initialTab, onNavigate: _onNavigate }: { initialTab?: string, onNavigate?: (tab: string) => void }) {
   const { user } = useAuth();
   const universityId = (user as any)?.universityId;
   const [activeTab, setActiveTab] = useState(initialTab || 'overview');

@@ -72,6 +72,7 @@ import {
 } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { formatINRLakh as formatINR, formatINRFull as formatFullINR } from '@/lib/currency';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
@@ -358,16 +359,6 @@ function OverviewContent({ stats, metrics, invoices, expenses, payrollBatches, l
     ? stats.feeBreakdown.unpaidPct
     : (totalAdmissionsCount > 0 ? Math.round((unpaidCount / totalAdmissionsCount) * 100) : 0);
 
-  const formatINR = (n: number) => {
-    if (!n || isNaN(n)) return '₹0.0K';
-    if (n >= 10000000) return `₹${(n / 10000000).toFixed(2)}Cr`;
-    if (n >= 100000) return `₹${(n / 100000).toFixed(2)}L`;
-    if (n >= 1000) return `₹${(n / 1000).toFixed(1)}K`;
-    return `₹${Math.round(n).toLocaleString('en-IN')}`;
-  };
-
-  const formatFullINR = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
-
   const chartData = hasStats && stats.chartData?.length ? stats.chartData : [
     { label: 'Receivables', value: Math.round(totalReceivables / 1000), fullValue: totalReceivables, color: 'hsl(var(--primary))' },
     { label: 'Collected', value: Math.round(totalCollected / 1000), fullValue: totalCollected, color: 'hsl(var(--success))' },
@@ -391,7 +382,7 @@ function OverviewContent({ stats, metrics, invoices, expenses, payrollBatches, l
       {/* Dashboard Hero Header */}
       <DashboardHero
         title="Financial Operations & Treasury Hub"
-        badge="Live Treasury Reconciled"
+        badge={hasStats ? 'Finance Overview' : 'Syncing Finance Data'}
         subtitle="Live monitoring of institutional fee receivables, student collections, study center ledgers, university royalty payments, and monthly payroll batches."
         stats={[
           { label: 'Total Receivables', value: formatINR(totalReceivables), icon: DollarSign },

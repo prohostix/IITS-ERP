@@ -1,5 +1,6 @@
 import React from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import type { UserRole } from '@/types/erp';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -88,7 +89,7 @@ export function Header({ onMenuToggle, title }: HeaderProps) {
   const unreadCount = notifications.filter(n => !n.read).length;
 
   const handleRoleSwitch = (role: string) => {
-    switchRole(role);
+    switchRole(role as UserRole);
   };
 
   const markAsRead = (id: number) => {

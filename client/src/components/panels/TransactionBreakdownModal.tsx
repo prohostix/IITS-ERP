@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -23,6 +23,7 @@ import {
   Users
 } from 'lucide-react';
 import api from '@/lib/api';
+import { openPrivateUpload } from '@/lib/privateUploads';
 import { toast } from 'sonner';
 
 interface StudentPaymentItem {
@@ -345,14 +346,13 @@ export function TransactionBreakdownModal({
                   <FileText className="w-4 h-4 text-blue-600" />
                   <span className="font-medium text-foreground">University Payment Proof / Bank Slip Attached</span>
                 </div>
-                <a
-                  href={proofUrl}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => openPrivateUpload(proofUrl)}
                   className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
                 >
                   <ExternalLink className="w-3.5 h-3.5" /> View / Download Slip
-                </a>
+                </button>
               </div>
             )}
 
