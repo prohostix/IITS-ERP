@@ -30,6 +30,7 @@ export const authRegisterSchema = z
     role: optStr,
     organizationId: optId,
     departmentId: optId,
+    additionalDepartmentIds: strArray,
     subDepartmentId: optId,
     phone: optNullableStr,
     designation: optNullableStr,
@@ -76,6 +77,7 @@ export const userCreateSchema = z
     designationId: optId,
     organizationId: optId,
     departmentId: optId,
+    additionalDepartmentIds: strArray,
     subDepartmentId: optId,
     branchId: optId,
     studyCenterId: optId,
@@ -233,6 +235,7 @@ export const paymentCreateSchema = z
     method: optStr,
     paymentMethod: optStr,
     referenceNo: optNullableStr,
+    referenceNumber: optNullableStr,
     transactionId: optNullableStr,
     receivedAt: dateVal,
     paymentDate: dateVal,
@@ -318,7 +321,7 @@ export const feeStructureCreateSchema = z
   })
   .strict();
 
-export const feeStructureUpdateSchema = feeStructureCreateSchema.omit({ programId: true }).partial().strict();
+export const feeStructureUpdateSchema = feeStructureCreateSchema.partial().strict();
 
 export const authFeeCreateSchema = z
   .object({
@@ -357,7 +360,13 @@ export const studyCenterCreateSchema = z
   })
   .strict();
 
-export const studyCenterUpdateSchema = studyCenterCreateSchema.partial().strict();
+export const studyCenterUpdateSchema = studyCenterCreateSchema
+  .partial()
+  .extend({
+    customEnrollmentFields: jsonVal,
+    allowInternalMarks: optBool,
+  })
+  .strict();
 
 export const programFeeCreateSchema = z
   .object({
@@ -376,6 +385,7 @@ export const programFeeCreateSchema = z
     feeBreakdown: jsonVal,
     oneTimeUniversityFee: optNonNegNum,
     oneTimeCommission: optNonNegNum,
+    effectiveFrom: dateVal,
   })
   .strict();
 
@@ -403,6 +413,7 @@ export const processRefundSchema = z
     refundAmount: nonNegNum,
     refundStatus: optStr,
     refundMethod: optStr,
+    referenceNo: optNullableStr,
     remarks: optNullableStr,
     receiptUrl: optNullableStr,
   })
@@ -458,6 +469,14 @@ export const studentCreateSchema = z
     aadhaarNumber: optNullableStr,
     abcId: optNullableStr,
     debId: optNullableStr,
+    alternativePhone: optNullableStr,
+    religion: optNullableStr,
+    caste: optNullableStr,
+    maritalStatus: optNullableStr,
+    currentlyWorking: optBool,
+    parentMobile: optNullableStr,
+    pincode: optNullableStr,
+    uniEnrollmentNumber: optNullableStr,
   })
   .strict();
 
@@ -483,10 +502,13 @@ export const internalMarkCreateSchema = z
   .object({
     studentId: idStr,
     programId: optId,
-    subject: nonEmptyStr,
+    subject: optNullableStr,
+    subjectId: optId,
+    subjectName: optNullableStr,
     semester: optNum,
-    marksObtained: nonNegNum,
-    maxMarks: posNum,
+    marksObtained: optNonNegNum,
+    marks: optNonNegNum,
+    maxMarks: optNonNegNum,
     examType: optStr,
     remarks: optNullableStr,
   })
@@ -545,6 +567,7 @@ export const walletTopUpSchema = z
     paymentMode: optStr,
     paymentMethod: optStr,
     referenceNo: optNullableStr,
+    referenceNumber: optNullableStr,
     transactionId: optNullableStr,
     utrNumber: optNullableStr,
     bankName: optNullableStr,
@@ -619,6 +642,16 @@ export const enrollmentDraftSchema = z
     documents: jsonVal,
     educationalDetails: jsonVal,
     formData: jsonVal,
+    form: jsonVal,
+    selectedUniversityId: optId,
+    selectedProgramId: optId,
+    selectedSessionId: optId,
+    educationList: jsonVal,
+    academicDetails: jsonVal,
+    documentList: jsonVal,
+    paymentMethod: optStr,
+    activeStep: optNum,
+    programName: optNullableStr,
     step: optNum,
     abcId: optNullableStr,
     debId: optNullableStr,
@@ -641,10 +674,11 @@ export const enrollmentDraftSchema = z
 
 export const centerPaymentSubmitSchema = z
   .object({
-    amount: posNum,
+    amount: optNonNegNum,
     paymentMode: optStr,
     paymentMethod: optStr,
     referenceNo: optNullableStr,
+    referenceNumber: optNullableStr,
     transactionId: optNullableStr,
     paymentDate: dateVal,
     remarks: optNullableStr,

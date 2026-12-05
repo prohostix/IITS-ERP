@@ -102,7 +102,7 @@ export const attendanceCreateSchema = z
   })
   .strict();
 
-export const attendanceUpdateSchema = attendanceCreateSchema.omit({ userId: true, employeeId: true }).partial().strict();
+export const attendanceUpdateSchema = attendanceCreateSchema.partial().strict();
 
 // ============================================================================
 // BACKUP & UPLOADS
@@ -189,10 +189,15 @@ export const editDeleteRespondSchema = z
 
 export const escalationCreateSchema = z
   .object({
-    title: nonEmptyStr,
+    title: optNullableStr,
     description: optNullableStr,
     priority: optStr,
     category: optStr,
+    type: optStr,
+    impact: optStr,
+    entityType: optNullableStr,
+    entityId: optId,
+    maxLevel: optNum,
     assignedTo: optId,
     departmentId: optId,
     relatedEntityType: optNullableStr,
@@ -202,7 +207,14 @@ export const escalationCreateSchema = z
 
 export const escalationUpdateSchema = escalationCreateSchema
   .partial()
-  .extend({ status: optStr, resolution: optNullableStr, remarks: optNullableStr })
+  .extend({
+    status: optStr,
+    resolution: optNullableStr,
+    remarks: optNullableStr,
+    action: optStr,
+    newDeadline: dateVal,
+    reassignTo: optId,
+  })
   .strict();
 
 export const ceoAssignTaskSchema = z
@@ -335,7 +347,7 @@ export const hiringRequestCreateSchema = z
     designationId: optId,
     parentDesignationId: optId,
     branchId: optId,
-    title: nonEmptyStr,
+    title: optNullableStr,
     description: optNullableStr,
     count: optNonNegNum,
   })
@@ -415,6 +427,7 @@ export const complaintCreateSchema = z
     assignedToId: optId,
     userId: optId,
     isAnonymous: optBool,
+    status: optStr,
   })
   .strict();
 
@@ -502,6 +515,10 @@ export const employeeProfileUpsertSchema = z
     emergencyContactName: optNullableStr,
     emergencyContactPhone: optNullableStr,
     emergencyContactRelation: optNullableStr,
+    emergencyContact: jsonVal,
+    employeeCode: optNullableStr,
+    joinDate: dateVal,
+    confirmationDate: dateVal,
     bankName: optNullableStr,
     accountNumber: optNullableStr,
     ifscCode: optNullableStr,
@@ -549,10 +566,12 @@ export const incentiveCalculateSchema = z
 export const licenseSchema = z
   .object({
     name: optNullableStr,
+    type: optStr,
     plan: optStr,
     maxUsers: optNonNegNum,
     maxStudents: optNonNegNum,
     maxCenters: optNonNegNum,
+    maxStorage: optNonNegNum,
     price: optNonNegNum,
     durationMonths: optNonNegNum,
     features: jsonVal,
@@ -585,6 +604,7 @@ export const universitySchema = z
     logo: optNullableStr,
     description: optNullableStr,
     allowedBranchIds: strArray,
+    optionalFields: jsonVal,
     contactEmail: optEmailStr,
     contactPhone: optNullableStr,
   })
@@ -617,14 +637,22 @@ export const bulkImportCentersSchema = z
   })
   .strict();
 
-export const branchSettingsSchema = z.object({ branchName: nonEmptyStr }).strict();
+export const branchSettingsSchema = z
+  .object({
+    branchName: optNullableStr,
+    allowInternalMarks: optBool,
+    customEnrollmentFields: jsonVal,
+  })
+  .strict();
 
 export const admissionSessionSchema = z
   .object({
     name: nonEmptyStr,
     code: optNullableStr,
     universityId: optId,
+    subDepartmentId: optId,
     programIds: strArray,
+    capacity: optNonNegNum,
     startDate: dateVal,
     endDate: dateVal,
     status: optStr,
@@ -636,7 +664,7 @@ export const admissionSessionUpdateSchema = admissionSessionSchema.partial().str
 
 export const announcementSchema = z
   .object({
-    title: nonEmptyStr,
+    title: optNullableStr,
     content: optNullableStr,
     message: optNullableStr,
     priority: optStr,
@@ -651,7 +679,7 @@ export const announcementUpdateSchema = announcementSchema.partial().strict();
 
 export const allocateProgramSchema = z
   .object({
-    centerId: idStr,
+    centerId: optId,
     programId: optId,
     programIds: strArray,
   })
@@ -659,7 +687,7 @@ export const allocateProgramSchema = z
 
 export const allocateUniversitySchema = z
   .object({
-    centerId: idStr,
+    centerId: optId,
     universityId: optId,
     universityIds: strArray,
   })
@@ -709,11 +737,15 @@ export const assignHierarchySchema = z
 
 export const designationSchema = z
   .object({
-    name: nonEmptyStr,
+    name: optNullableStr,
+    title: optNullableStr,
     code: optNullableStr,
     departmentId: optId,
+    subDepartmentId: optId,
+    branchId: optId,
     parentDesignationId: optId,
     level: optNum,
+    maxHeadcount: optNonNegNum,
     description: optNullableStr,
     permissions: strArray,
     status: optStr,
