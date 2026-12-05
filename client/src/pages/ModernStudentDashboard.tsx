@@ -5,29 +5,9 @@ import api from '@/lib/api';
 import { getSignedUploadUrl, openPrivateUpload } from '@/lib/privateUploads';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { 
-  GraduationCap, 
-  BookOpen, 
-  Download, 
-  FileText, 
-  ClipboardList, 
-  LogOut, 
-  MapPin, 
-  School,
-  FileDown,
-  ExternalLink,
-  Play,
-  LayoutDashboard,
-  Wallet,
-  Calendar,
-  Bell,
-  Search,
-  Menu,
-  X
-} from 'lucide-react';
+import { GraduationCap, BookOpen, Download, FileText, LogOut, FileDown, ExternalLink, Play, LayoutDashboard, Wallet, Calendar, Bell, Search, Menu, X } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { ProgramFeeStructurePanel } from '@/components/panels/ProgramFeeStructurePanel';
 
 export function ModernStudentDashboard() {
   const { logout } = useAuth();
@@ -121,7 +101,7 @@ export function ModernStudentDashboard() {
         }
       } else {
         // Init exam
-        const startRes = await api.post(`/students/exams/${m.id}/start`);
+        await api.post(`/students/exams/${m.id}/start`);
         setExamStatus('in_progress');
         setExamAnswers({});
         setExamScore(null);
@@ -221,13 +201,6 @@ export function ModernStudentDashboard() {
       </div>
     );
   }
-
-  // Helper to determine year suffix
-  const getYearSuffix = (dateStr: string) => {
-    if (!dateStr) return '';
-    const date = new Date(dateStr);
-    return date.getFullYear().toString();
-  };
 
   // Finance calculations (mocked from fee structure or enrollments if available)
   let totalPayable = 0;

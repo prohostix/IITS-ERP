@@ -64,6 +64,9 @@ const DEPT_MANAGER_ROLES = [
 interface LeaveTypeBalance {
   allocated: number;
   isMonthlyQuota: boolean;
+  carriedForward?: number;
+  expiredDays?: number;
+  expiringEndOfMonth?: number;
   usedThisMonth: number;
   pendingThisMonth: number;
   availableThisMonth: number;

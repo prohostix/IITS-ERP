@@ -34,7 +34,7 @@ export function FinanceTotalReportPanel() {
   const [loading, setLoading] = useState(false);
 
   // Persistent filters
-  const [filters, setFilters, clearFilters, isFiltered, setField] = usePersistentFilters('total_report_panel', {
+  const [filters, _setFilters, clearFilters, isFiltered, setField] = usePersistentFilters('total_report_panel', {
     universities: [] as string[],
     programs: [] as string[],
     sessions: [] as string[],

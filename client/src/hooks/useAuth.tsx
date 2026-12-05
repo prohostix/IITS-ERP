@@ -96,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       employee: ['tasks', 'attendance', 'leave', 'profile', 'sales', 'reports'],
       staff: ['tasks', 'attendance', 'leave', 'profile'],
       bde: ['sales', 'leads', 'deals', 'tasks', 'attendance', 'leave', 'profile', 'reports'],
+      student: ['profile', 'materials', 'exams'],
     };
 
     const userPermissions = rolePermissions[user.role] || [];

@@ -1,19 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import {
-  IndianRupee,
-  Clock,
-  CheckCircle2,
-  FileText,
-  Search,
-  Download,
-  Receipt,
-  ShieldAlert,
-  Printer,
-  X,
-  RefreshCw,
-  Building2,
-  GraduationCap
-} from 'lucide-react';
+import { Clock, CheckCircle2, FileText, Search, Download, Receipt, ShieldAlert, Printer, RefreshCw, Building2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

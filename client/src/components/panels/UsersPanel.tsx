@@ -36,6 +36,7 @@ interface User {
   organizationId?: any;
   departmentId?: any;
   canAddPrograms?: boolean;
+  permissions?: string[];
   createdAt: string;
 }
 

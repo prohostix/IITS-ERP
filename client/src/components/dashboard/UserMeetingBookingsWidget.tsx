@@ -1,14 +1,5 @@
 import { useState, useEffect } from 'react';
-import { 
-  Building2, 
-  Calendar as CalendarIcon, 
-  Clock, 
-  MapPin, 
-  Users, 
-  CheckCircle2, 
-  AlertCircle,
-  Sparkles
-} from 'lucide-react';
+import { Building2, Clock, MapPin, Users } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import api from '@/lib/api';

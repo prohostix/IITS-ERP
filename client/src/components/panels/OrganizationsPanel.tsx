@@ -86,11 +86,11 @@ export function OrganizationsPanel() {
     try {
       if (editingOrg) {
         // Update existing organization
-        const response = await api.put(`/organizations/${editingOrg.id}`, formData);
+        await api.put(`/organizations/${editingOrg.id}`, formData);
         toast.success('Organization updated successfully');
       } else {
         // Create new organization
-        const response = await api.post('/organizations', formData);
+        await api.post('/organizations', formData);
         toast.success('Organization created successfully');
       }
       

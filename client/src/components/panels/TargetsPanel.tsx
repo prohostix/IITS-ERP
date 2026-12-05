@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Plus, Edit, Trash2, Target, CheckCircle2, XCircle, Clock, Building2, Calendar, User as UserIcon, RotateCcw } from 'lucide-react';
+import { Plus, Edit, Trash2, Target, CheckCircle2, XCircle, Clock, Building2, Calendar, RotateCcw } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -8,7 +8,6 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Badge } from '@/components/ui/badge';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
@@ -35,7 +34,7 @@ const MONTHS = [
 
 export function TargetsPanel({ endpoint, title = 'Target Management' }: TargetsPanelProps) {
   const { user } = useAuth();
-  const canManage = user?.role === 'sales_admin' || user?.role === 'ceo' || user?.role === 'org_admin' || user?.role === 'superadmin' || user?.role === 'branch_manager' || user?.role === 'finance_admin' || user?.role === 'finance';
+  const canManage = ['sales_admin', 'ceo', 'org_admin', 'superadmin', 'branch_manager', 'finance_admin', 'finance'].includes(user?.role || '');
 
   const [targets, setTargets] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);

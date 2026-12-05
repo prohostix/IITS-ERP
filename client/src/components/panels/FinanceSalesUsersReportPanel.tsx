@@ -1,36 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import {
-  Users,
-  TrendingUp,
-  CheckCircle2,
-  Clock,
-  XCircle,
-  Download,
-  RefreshCw,
-  Search,
-  Filter,
-  Building2,
-  GraduationCap,
-  Trophy,
-  Medal,
-  Award,
-  ChevronDown,
-  ChevronUp,
-  Calendar,
-  Wallet,
-  Receipt,
-  Percent,
-  Landmark,
-  ArrowUpRight,
-  Eye,
-  BarChart3,
-  Sparkles,
-  Phone,
-  Mail,
-  MapPin,
-  FileSpreadsheet,
-  AlertCircle
-} from 'lucide-react';
+import { Users, TrendingUp, CheckCircle2, Download, RefreshCw, Search, Building2, GraduationCap, Trophy, Medal, Award, ChevronDown, ChevronUp, Calendar, Wallet, Receipt, Landmark, Eye, BarChart3, Phone, Mail } from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -733,8 +702,6 @@ export function FinanceSalesUsersReportPanel() {
                 const u = item.user || {};
                 const stats = item.stats || {};
                 const targets = item.targetStats || {};
-                const admissions = item.admissions || [];
-                const centers = item.centers || [];
                 const isExpanded = expandedUserIds.has(u.id);
 
                 return (

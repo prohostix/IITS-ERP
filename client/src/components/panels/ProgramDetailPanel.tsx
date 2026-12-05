@@ -31,7 +31,7 @@ interface Material {
   fileSize: number; mimeType: string; semesterNumber?: number;
   uploadedBy: { id: string; name: string; email: string };
   createdAt: string;
-  exam?: { id: string; type: string };
+  exam?: { id: string; type: string; durationMinutes?: number };
 }
 
 const CATEGORIES = [
@@ -216,6 +216,7 @@ export function ProgramDetailPanel({
       category: m.category,
       semesterNumber: m.semesterNumber ? String(m.semesterNumber) : '',
       externalUrl: isExternalUrl ? m.fileUrl : '',
+      durationMinutes: m.exam?.durationMinutes ? String(m.exam.durationMinutes) : '60',
     });
     setUploadFile(null);
     setUploadDialogOpen(true);
@@ -230,6 +231,7 @@ export function ProgramDetailPanel({
       category: 'study_material', 
       semesterNumber: selectedSemester === 'all' ? '' : selectedSemester,
       externalUrl: '',
+      durationMinutes: '60',
     });
     setUploadFile(null);
   };
@@ -461,6 +463,7 @@ export function ProgramDetailPanel({
                       variant="secondary" 
                       size="sm" 
                       onClick={() => {
+                        if (!m.exam) return;
                         setSelectedExamId(m.exam.id);
                         setSelectedExamType(m.exam.type);
                         setSubmissionsModalOpen(true);

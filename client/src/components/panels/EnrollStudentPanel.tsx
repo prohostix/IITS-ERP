@@ -139,7 +139,10 @@ interface DocumentFile {
 interface Session {
   id: string;
   name: string;
+  status?: string;
   programId?: string | null;
+  universityId?: string | null;
+  university?: { id: string; name: string; code?: string } | null;
 }
 
 export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) => void }) {

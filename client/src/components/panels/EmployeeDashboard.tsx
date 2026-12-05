@@ -123,7 +123,7 @@ export function EmployeeDashboard({ activeModule }: EmployeeDashboardProps) {
               columns={taskColumns}
               searchable={false}
               pageSize={5}
-              actions={(row) => [
+              actions={(_row) => [
               ]}
             />
           </CardContent>
@@ -192,9 +192,10 @@ export function EmployeeDashboard({ activeModule }: EmployeeDashboardProps) {
             columns={taskColumns}
             title="Pending Tasks"
             searchFields={['title', 'description']}
-            actions={(row) => [
-              { 
-                label: 'Add Evidence', 
+            actions={(_row) => [
+              {
+                label: 'Add Evidence',
+                onClick: () => {},
               },
             ]}
           />
@@ -215,7 +216,7 @@ export function EmployeeDashboard({ activeModule }: EmployeeDashboardProps) {
             columns={taskColumns}
             title="Overdue Tasks"
             searchFields={['title']}
-            actions={(row) => [
+            actions={(_row) => [
             ]}
           />
         </TabsContent>

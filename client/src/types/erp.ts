@@ -86,6 +86,7 @@ export interface User {
   subDepartmentId?: string;
   branchId?: string | null;
   studyCenterId?: string | null;
+  centerStatus?: string;
   email: string;
   name: string;
   role: UserRole;

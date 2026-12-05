@@ -6,7 +6,7 @@ export class ErrorBoundary extends React.Component<{children: React.ReactNode}, 
     this.state = { hasError: false, error: null, errorInfo: null };
   }
 
-  static getDerivedStateFromError(error: any) {
+  static getDerivedStateFromError(_error: any) {
     return { hasError: true };
   }
 

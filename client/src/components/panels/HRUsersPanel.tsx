@@ -1,8 +1,5 @@
 import { useState, useEffect } from 'react';
-import { 
-  Plus, Edit, Trash2, Key, Users, ArrowRightLeft, TrendingUp, TrendingDown, 
-  Upload, Loader2, Image as ImageIcon, Search, Filter, Ban, UserX, UserMinus, RotateCcw, CheckCircle2, ShieldAlert, FileText, UserCircle 
-} from 'lucide-react';
+import { Plus, Edit, Trash2, Key, Users, ArrowRightLeft, TrendingUp, TrendingDown, Upload, Loader2, Image as ImageIcon, Search, Ban, UserX, RotateCcw, CheckCircle2, ShieldAlert, FileText, UserCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,14 +33,17 @@ interface User {
   email: string;
   role: string;
   designation?: string;
-  departmentId?: string;
+  departmentId?: string | { id: string; name?: string } | null;
   additionalDepartmentIds?: string[];
-  subDepartmentId?: string;
-  reportingTo?: string;
+  subDepartmentId?: string | { id: string; name?: string } | null;
+  reportingTo?: string | { id: string; name?: string } | null;
   department?: { name: string; id?: string };
   additionalDepartments?: { id: string; name: string }[];
   subDepartment?: { name: string };
   reportingToUser?: { name: string };
+  permissions?: string[];
+  avatar?: string | null;
+  canAddPrograms?: boolean;
   status?: string;
   remarks?: string;
 }
@@ -471,9 +471,17 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
 
   const openTransferDialog = (user: User) => {
     setSelectedUser(user);
+    const deptIdStr =
+      typeof user.departmentId === 'object' && user.departmentId !== null
+        ? user.departmentId.id
+        : (user.departmentId || '');
+    const subDeptIdStr =
+      typeof user.subDepartmentId === 'object' && user.subDepartmentId !== null
+        ? user.subDepartmentId.id
+        : (user.subDepartmentId || '');
     setTransferData({
-      departmentId: user.departmentId || '',
-      subDepartmentId: user.subDepartmentId || '',
+      departmentId: deptIdStr,
+      subDepartmentId: subDeptIdStr,
       reason: '',
     });
     setTransferDialogOpen(true);
@@ -481,10 +489,14 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
 
   const openPromotionDialog = (user: User, type: 'promotion' | 'demotion') => {
     setSelectedUser(user);
+    const reportingToStr =
+      typeof user.reportingTo === 'object' && user.reportingTo !== null
+        ? user.reportingTo.id
+        : (user.reportingTo || '');
     setPromotionData({
       newDesignation: user.designation || '',
       newRole: user.role,
-      reportingTo: user.reportingTo || '',
+      reportingTo: reportingToStr,
       type,
     });
     setPromotionDialogOpen(true);
