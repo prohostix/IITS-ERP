@@ -1,19 +1,26 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import api from '@/lib/api';
-import { ModernCEODashboard } from './ModernCEODashboard';
-import { ModernFinanceDashboard } from './ModernFinanceDashboard';
-import { ModernOpsDashboard } from './ModernOpsDashboard';
-import { ModernHRDashboard } from './ModernHRDashboard';
-import { ModernSalesDashboard } from './ModernSalesDashboard';
-import { ModernSuperadminDashboard } from './ModernSuperadminDashboard';
-import { ModernOrgAdminDashboard } from './ModernOrgAdminDashboard';
-import { ModernStudyCenterDashboard } from './ModernStudyCenterDashboard';
-import { ModernEmployeeDashboard } from './ModernEmployeeDashboard';
-import { ModernStaffPortal } from './ModernStaffPortal';
-import { ModernBranchManagerDashboard } from './ModernBranchManagerDashboard';
-import { ModernFrontOfficeDashboard } from './ModernFrontOfficeDashboard';
-import { CenterOnboardingGate } from '@/components/CenterOnboardingGate';
+
+const ModernCEODashboard = lazy(() => import('./ModernCEODashboard').then((m) => ({ default: m.ModernCEODashboard })));
+const ModernFinanceDashboard = lazy(() => import('./ModernFinanceDashboard').then((m) => ({ default: m.ModernFinanceDashboard })));
+const ModernOpsDashboard = lazy(() => import('./ModernOpsDashboard').then((m) => ({ default: m.ModernOpsDashboard })));
+const ModernHRDashboard = lazy(() => import('./ModernHRDashboard').then((m) => ({ default: m.ModernHRDashboard })));
+const ModernSalesDashboard = lazy(() => import('./ModernSalesDashboard').then((m) => ({ default: m.ModernSalesDashboard })));
+const ModernSuperadminDashboard = lazy(() => import('./ModernSuperadminDashboard').then((m) => ({ default: m.ModernSuperadminDashboard })));
+const ModernOrgAdminDashboard = lazy(() => import('./ModernOrgAdminDashboard').then((m) => ({ default: m.ModernOrgAdminDashboard })));
+const ModernStudyCenterDashboard = lazy(() => import('./ModernStudyCenterDashboard').then((m) => ({ default: m.ModernStudyCenterDashboard })));
+const ModernEmployeeDashboard = lazy(() => import('./ModernEmployeeDashboard').then((m) => ({ default: m.ModernEmployeeDashboard })));
+const ModernStaffPortal = lazy(() => import('./ModernStaffPortal').then((m) => ({ default: m.ModernStaffPortal })));
+const ModernBranchManagerDashboard = lazy(() => import('./ModernBranchManagerDashboard').then((m) => ({ default: m.ModernBranchManagerDashboard })));
+const ModernFrontOfficeDashboard = lazy(() => import('./ModernFrontOfficeDashboard').then((m) => ({ default: m.ModernFrontOfficeDashboard })));
+const CenterOnboardingGate = lazy(() => import('@/components/CenterOnboardingGate').then((m) => ({ default: m.CenterOnboardingGate })));
+
+const DashboardFallback = () => (
+  <div className="flex items-center justify-center h-64 text-muted-foreground">
+    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+  </div>
+);
 
 interface DashboardProps {
   onNavigateToTable?: (table: string) => void;
@@ -92,100 +99,92 @@ export function Dashboard({ useDepartmentDashboard, initialTab, onNavigateToTabl
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [useDepartmentDashboard, user?.departmentId, hasSubDept]);
 
-  // Branch managers always get the branch dashboard — skip all other routing
-  if (isBranchManager) {
-    return <ModernBranchManagerDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
-
-  // While fetching department type, don't render anything yet to avoid flash
-  if (useDepartmentDashboard && deptLoading) {
-    return (
-      <div className="flex items-center justify-center h-64 text-muted-foreground">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
-  }
-
-  // Route employees to department-specific dashboards
-  if (useDepartmentDashboard) {
-    const isSubDeptManager = hasSubDept;
-
-    // If we have a department type, route accordingly
-    if (departmentType) {
-      // Regular employees (not sub-dept managers) always get the employee dashboard
-      // Exception: Sales, Operations, HR, and Finance employees get their respective dashboards
-      if (!isSubDeptManager && !['sales', 'operations', 'hr', 'finance'].includes(departmentType)) {
-        return <ModernEmployeeDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-      }
-      // Sub-dept managers get the department admin dashboard
-      switch (departmentType) {
-        case 'hr':
-          return <ModernHRDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-        case 'finance':
-          return <ModernFinanceDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-        case 'operations':
-          return <ModernOpsDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-        case 'sales':
-          return <ModernSalesDashboard initialTab={initialTab} onNavigate={onNavigateToTable} isSubDeptManager={isSubDeptManager} />;
-        default:
-          return <ModernEmployeeDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-      }
+  const renderDashboard = () => {
+    // Branch managers always get the branch dashboard — skip all other routing
+    if (isBranchManager) {
+      return <ModernBranchManagerDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
     }
 
-    // No department type found — sub-dept manager with unknown parent dept type
-    // Show employee dashboard (it has a My Sub-Dept tab for sub-dept managers)
-    return <ModernEmployeeDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+    // While fetching department type, don't render anything yet to avoid flash
+    if (useDepartmentDashboard && deptLoading) {
+      return <DashboardFallback />;
+    }
 
-  if (user?.role === 'superadmin') {
-    return <ModernSuperadminDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+    // Route employees to department-specific dashboards
+    if (useDepartmentDashboard) {
+      const isSubDeptManager = hasSubDept;
 
-  if (user?.role === 'ceo') {
-    return <ModernCEODashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+      if (departmentType) {
+        if (!isSubDeptManager && !['sales', 'operations', 'hr', 'finance'].includes(departmentType)) {
+          return <ModernEmployeeDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+        }
+        switch (departmentType) {
+          case 'hr':
+            return <ModernHRDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+          case 'finance':
+            return <ModernFinanceDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+          case 'operations':
+            return <ModernOpsDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+          case 'sales':
+            return <ModernSalesDashboard initialTab={initialTab} onNavigate={onNavigateToTable} isSubDeptManager={isSubDeptManager} />;
+          default:
+            return <ModernEmployeeDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+        }
+      }
 
-  if (user?.role === 'org_admin') {
-    return <ModernOrgAdminDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+      return <ModernEmployeeDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
 
-  if (user?.role === 'finance_admin' || user?.role === 'finance_sub_admin') {
-    return <ModernFinanceDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+    if (user?.role === 'superadmin') {
+      return <ModernSuperadminDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
 
-  if (['ops_admin', 'ops_sub_admin', 'general_manager', 'project_manager'].includes(user?.role || '')) {
-    return <ModernOpsDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+    if (user?.role === 'ceo') {
+      return <ModernCEODashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
 
-  if (user?.role === 'hr_admin' || user?.role === 'hr_sub_admin') {
-    return <ModernHRDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+    if (user?.role === 'org_admin') {
+      return <ModernOrgAdminDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
 
-  if (user?.role === 'sales_admin' || user?.role === 'sales_sub_admin') {
-    return <ModernSalesDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+    if (user?.role === 'finance_admin' || user?.role === 'finance_sub_admin') {
+      return <ModernFinanceDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
 
-  if (user?.role === 'front_office_admin') {
-    return <ModernFrontOfficeDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+    if (['ops_admin', 'ops_sub_admin', 'general_manager', 'project_manager'].includes(user?.role || '')) {
+      return <ModernOpsDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
 
-  if (user?.role === 'center_admin') {
-    return (
-      <CenterOnboardingGate>
-        <ModernStudyCenterDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />
-      </CenterOnboardingGate>
-    );
-  }
+    if (user?.role === 'hr_admin' || user?.role === 'hr_sub_admin') {
+      return <ModernHRDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
 
+    if (user?.role === 'sales_admin' || user?.role === 'sales_sub_admin') {
+      return <ModernSalesDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
 
-  if (user?.role === 'branch_manager' || isBranchManager) {
-    return <ModernBranchManagerDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+    if (user?.role === 'front_office_admin') {
+      return <ModernFrontOfficeDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
 
-  if (user?.role === 'employee') {
-    return <ModernEmployeeDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
-  }
+    if (user?.role === 'center_admin') {
+      return (
+        <CenterOnboardingGate>
+          <ModernStudyCenterDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />
+        </CenterOnboardingGate>
+      );
+    }
 
-  // Fallback for other staff/admin roles
-  return <ModernStaffPortal />;
+    if (user?.role === 'branch_manager' || isBranchManager) {
+      return <ModernBranchManagerDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
+
+    if (user?.role === 'employee') {
+      return <ModernEmployeeDashboard initialTab={initialTab} onNavigate={onNavigateToTable} />;
+    }
+
+    return <ModernStaffPortal />;
+  };
+
+  return <Suspense fallback={<DashboardFallback />}>{renderDashboard()}</Suspense>;
 }

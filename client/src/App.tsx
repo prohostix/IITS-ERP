@@ -1,21 +1,34 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { useAuth } from '@/hooks/useAuth';
-import { Login } from '@/pages/Login';
-import { Dashboard } from '@/pages/Dashboard';
 import { PrismaLayout } from '@/components/layout/PrismaLayout';
-import { ModernStudentDashboard } from '@/pages/ModernStudentDashboard';
-import { DataGrid } from '@/components/ui/data-grid';
-import PublicRegisterPage from '@/pages/PublicRegisterPage';
-import { getOpsNavItems } from '@/pages/ModernOpsDashboard';
-import { getHRNavItems } from '@/pages/ModernHRDashboard';
-import { getFinanceNavItems } from '@/pages/ModernFinanceDashboard';
-import { getSalesNavItems } from '@/pages/ModernSalesDashboard';
-import { getBranchManagerNavItems } from '@/pages/ModernBranchManagerDashboard';
+import {
+  getOpsNavItems,
+  getHRNavItems,
+  getFinanceNavItems,
+  getSalesNavItems,
+  getBranchManagerNavItems,
+} from '@/lib/dashboardNavItems';
 import { canAccessPayroll } from '@/lib/payrollAccess';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { useLocation, Router } from 'wouter';
-import { TaskExplanationModal } from '@/components/TaskExplanationModal';
+
+const Login = lazy(() => import('@/pages/Login').then((m) => ({ default: m.Login })));
+const Dashboard = lazy(() => import('@/pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const ModernStudentDashboard = lazy(() =>
+  import('@/pages/ModernStudentDashboard').then((m) => ({ default: m.ModernStudentDashboard }))
+);
+const DataGrid = lazy(() => import('@/components/ui/data-grid').then((m) => ({ default: m.DataGrid })));
+const PublicRegisterPage = lazy(() => import('@/pages/PublicRegisterPage'));
+const TaskExplanationModal = lazy(() =>
+  import('@/components/TaskExplanationModal').then((m) => ({ default: m.TaskExplanationModal }))
+);
+
+const RouteFallback = () => (
+  <div className="flex items-center justify-center min-h-[240px] w-full text-muted-foreground">
+    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+  </div>
+);
 
 type ViewMode = 'dashboard' | 'table';
 
@@ -509,7 +522,11 @@ function App() {
 
   // Public register page early return — must be AFTER all hooks
   if (isRegisterPage) {
-    return <PublicRegisterPage />;
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <PublicRegisterPage />
+      </Suspense>
+    );
   }
 
 
@@ -910,12 +927,20 @@ function App() {
 
   // Redirect to login if not authenticated
   if (!user) {
-    return <Login />;
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <Login />
+      </Suspense>
+    );
   }
 
   // Standalone layout for Student Portal
   if (user.role === 'student') {
-    return <ModernStudentDashboard />;
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <ModernStudentDashboard />
+      </Suspense>
+    );
   }
 
   // For employees with department or sub-department assignments, route to department dashboard
@@ -929,7 +954,9 @@ function App() {
 
   return (
     <>
-      <TaskExplanationModal />
+      <Suspense fallback={null}>
+        <TaskExplanationModal />
+      </Suspense>
       <PrismaLayout
         tables={tables}
       activeTable={activeTable}
@@ -950,21 +977,23 @@ function App() {
       }
       schema="public"
     >
-      {viewMode === 'dashboard' ? (
-        <Dashboard 
-          onNavigateToTable={handleTableChange} 
-          useDepartmentDashboard={shouldUseDepartmentDashboard}
-          initialTab={activeTab}
-        />
-      ) : (
-        <DataGrid
-          columns={getColumns()}
-          data={tableData}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          loading={loading}
-        />
-      )}
+      <Suspense fallback={<RouteFallback />}>
+        {viewMode === 'dashboard' ? (
+          <Dashboard 
+            onNavigateToTable={handleTableChange} 
+            useDepartmentDashboard={shouldUseDepartmentDashboard}
+            initialTab={activeTab}
+          />
+        ) : (
+          <DataGrid
+            columns={getColumns()}
+            data={tableData}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+            loading={loading}
+          />
+        )}
+      </Suspense>
     </PrismaLayout>
     </>
   );
