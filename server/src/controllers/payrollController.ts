@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { Response } from 'express';
 import { AuthRequest, isPayrollAuthorizedUser } from '../middleware/auth.js';
+import { isTestAccount } from '../utils/testAccounts.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendEmail } from '../utils/mailer.js';
@@ -512,8 +513,10 @@ async function generatePayrollCore(req: AuthRequest, month: string, isSmart: boo
   }
 
   // Resolve effective resignation date for resigned users & filter eligible users for target month
+  // Also exclude test accounts from payroll runs without deleting any data
   const userResignDateMap = new Map<string, string>();
   const users = candidateUsers.filter((u) => {
+    if (isTestAccount(u)) return false;
     if (u.status !== 'resigned') return true;
     const fromProfile = toLocalDateStr(u.employeeProfileDetail?.resignationDate);
     const fromRemarks = String(u.remarks || '').match(/Resigned on (\d{4}-\d{2}-\d{2})/i)?.[1] || '';
@@ -1299,6 +1302,18 @@ async function generatePayrollCore(req: AuthRequest, month: string, isSmart: boo
       remarks = summary;
     }
 
+    // Stop auto-creating Rs 0 loss-of-pay drafts for resigned staff
+    if (
+      user.status === 'resigned' &&
+      netSalary <= 0 &&
+      payableDays === 0 &&
+      preservedArrears === 0 &&
+      preservedBonus === 0 &&
+      preservedOvertime === 0
+    ) {
+      continue;
+    }
+
     try {
       const payroll = await prisma.payroll.upsert({
         where: {
@@ -1342,7 +1357,8 @@ async function generatePayrollCore(req: AuthRequest, month: string, isSmart: boo
       });
       generated.push(payroll);
     } catch (err: any) {
-      errors.push(`Failed to generate for ${user.name}: ${err.message}`);
+      console.error('[PayrollGenerate] Failed for employee', user.id, err);
+      errors.push(`Failed to generate payroll for ${user.name}`);
     }
   }
 

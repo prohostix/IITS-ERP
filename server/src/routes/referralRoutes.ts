@@ -13,6 +13,8 @@ import {
 } from '../controllers/referralController.js';
 import { protect, authorize } from '../middleware/auth.js';
 
+import { validateBody } from '../middleware/validate.js';
+import { referralCreateSchema, referralStatusSchema } from '../validation/moduleSchemas.js';
 const router = express.Router();
 
 // Public route for validating referral links
@@ -26,7 +28,7 @@ const ALL_ROLES = ['superadmin', 'org_admin', 'ceo', 'hr_admin', 'finance_admin'
 // Generate and manage own referral links
 router
   .route('/generate')
-  .post(authorize(...ALL_ROLES), generateReferralLink);
+  .post(authorize(...ALL_ROLES), validateBody(referralCreateSchema), generateReferralLink);
 
 router
   .route('/my-links')
@@ -39,7 +41,7 @@ router
 
 router
   .route('/links/:id')
-  .patch(authorize('sales_admin', 'org_admin', 'superadmin'), updateReferralLinkStatus);
+  .patch(authorize('sales_admin', 'org_admin', 'superadmin'), validateBody(referralStatusSchema), updateReferralLinkStatus);
 
 // Referral tracking
 router

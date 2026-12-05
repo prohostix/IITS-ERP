@@ -48,7 +48,6 @@ import backupRoutes from './routes/backupRoutes.js';
 import incentiveRoutes from './routes/incentiveRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import publicRoutes from './routes/publicRoutes.js';
-import debugRoutes from './routes/debugRoutes.js';
 import enrollmentRoutes from './routes/enrollmentRoutes.js';
 import commissionRoutes from './routes/commissionRoutes.js';
 import frontOfficeRoutes from './routes/frontOfficeRoutes.js';
@@ -135,6 +134,12 @@ app.use(`/api/${API_VERSION}/commissions`, commissionRoutes);
 app.use(`/api/${API_VERSION}/front-office`, frontOfficeRoutes);
 app.use(`/api/${API_VERSION}/uploads`, uploadRoutes);
 
+// Never mount debug routes in production
+if (process.env.NODE_ENV !== 'production') {
+  const { default: debugRoutes } = await import('./routes/debugRoutes.js');
+  app.use(`/api/${API_VERSION}/debug`, debugRoutes);
+}
+
 // Health check
 app.get('/health', async (req, res) => {
   try {
@@ -146,11 +151,11 @@ app.get('/health', async (req, res) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    console.error('[HealthCheck] Database check failed:', error);
     res.status(500).json({
       success: false,
       message: 'ERP System API is running, but database is disconnected',
       database: 'disconnected',
-      error: (error as any).message,
       timestamp: new Date().toISOString(),
     });
   }

@@ -51,7 +51,8 @@ export const createShift = async (req: AuthRequest, res: Response) => {
     });
     res.json({ success: true, data: shift });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[ShiftController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 
@@ -83,7 +84,8 @@ export const getShifts = async (req: AuthRequest, res: Response) => {
     });
     res.json({ success: true, data: shifts });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[ShiftController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 
@@ -134,7 +136,8 @@ export const updateShift = async (req: AuthRequest, res: Response) => {
     });
     res.json({ success: true, data: shift });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[ShiftController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 
@@ -157,7 +160,8 @@ export const deleteShift = async (req: AuthRequest, res: Response) => {
     await prisma.shift.delete({ where: { id } });
     res.json({ success: true, message: 'Shift deleted successfully' });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[ShiftController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 
@@ -235,7 +239,8 @@ export const assignShiftToEmployee = async (req: AuthRequest, res: Response) => 
       data: updated.filter(Boolean),
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[ShiftController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 
@@ -276,6 +281,7 @@ export const toggleEmployeeLateDeduction = async (req: AuthRequest, res: Respons
       data: { userId: user.id, lateDeductionEnabled, profile },
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[ShiftController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };

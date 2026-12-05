@@ -9,6 +9,13 @@ import {
   logout,
 } from '../controllers/authController.js';
 import { protect, authorize } from '../middleware/auth.js';
+import { validateBody } from '../middleware/validate.js';
+import {
+  authRegisterSchema,
+  authLoginSchema,
+  authUpdateDetailsSchema,
+  authUpdatePasswordSchema,
+} from '../validation/coreSchemas.js';
 
 const router = express.Router();
 
@@ -28,12 +35,13 @@ router.post(
   registerLimiter,
   protect,
   authorize('superadmin', 'org_admin'),
+  validateBody(authRegisterSchema),
   register
 );
-router.post('/login', login);
+router.post('/login', validateBody(authLoginSchema), login);
 router.post('/logout', protect, logout);
 router.get('/me', protect, getMe);
-router.put('/updatedetails', protect, updateDetails);
-router.put('/updatepassword', protect, updatePassword);
+router.put('/updatedetails', protect, validateBody(authUpdateDetailsSchema), updateDetails);
+router.put('/updatepassword', protect, validateBody(authUpdatePasswordSchema), updatePassword);
 
 export default router;

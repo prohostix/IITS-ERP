@@ -13,6 +13,8 @@ import {
 } from '../controllers/gstController.js';
 import { protect, authorize } from '../middleware/auth.js';
 
+import { validateBody } from '../middleware/validate.js';
+import { gstSettingSchema, gstCalculateSchema } from '../validation/moduleSchemas.js';
 const router = express.Router();
 
 // All routes require authentication
@@ -21,7 +23,7 @@ router.use(protect);
 // GST settings management
 router
   .route('/settings')
-  .post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), createGSTSetting)
+  .post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(gstSettingSchema), createGSTSetting)
   .get(authorize('finance_admin', 'finance', 'ops_admin', 'superadmin', 'org_admin'), getGSTSettings);
 
 router
@@ -31,7 +33,7 @@ router
 router
   .route('/settings/:id')
   .get(authorize('finance_admin', 'finance', 'ops_admin', 'superadmin', 'org_admin'), getGSTSetting)
-  .patch(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), updateGSTSetting)
+  .patch(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(gstSettingSchema), updateGSTSetting)
   .delete(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), deleteGSTSetting);
 
 // GST calculation and lookup
@@ -41,7 +43,7 @@ router
 
 router
   .route('/calculate')
-  .post(protect, calculateGST);
+  .post(protect, validateBody(gstCalculateSchema), calculateGST);
 
 router
   .route('/summary')

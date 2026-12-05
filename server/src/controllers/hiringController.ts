@@ -60,7 +60,8 @@ export const createHiringRequest = async (req: AuthRequest, res: Response) => {
 
     res.json({ success: true, data: request });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[HiringController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 
@@ -79,7 +80,8 @@ export const getHiringRequests = async (req: AuthRequest, res: Response) => {
     });
     res.json({ success: true, data: requests });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[HiringController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 
@@ -166,7 +168,8 @@ export const updateHiringRequestStatus = async (req: AuthRequest, res: Response)
     });
     res.json({ success: true, data: request });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[HiringController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 
@@ -207,7 +210,8 @@ export const addCandidate = async (req: AuthRequest, res: Response) => {
 
     res.json({ success: true, data: candidate });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[HiringController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 
@@ -339,7 +343,8 @@ export const updateCandidateStatus = async (req: AuthRequest, res: Response) => 
     res.json({ success: true, data: candidate });
   } catch (error: any) {
     console.error(error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[HiringController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 
@@ -357,7 +362,8 @@ export const getManagerHiringRequests = async (req: AuthRequest, res: Response) 
     });
     res.json({ success: true, data: requests });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[HiringController]', error);
+    res.status(500).json({ success: false, message: 'An unexpected error occurred' });
   }
 };
 

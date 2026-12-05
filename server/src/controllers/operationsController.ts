@@ -1217,7 +1217,7 @@ export const bulkImportStudyCenters = asyncHandler(async (req: AuthRequest, res:
       results.errors.push({
         row: rowNum,
         code,
-        message: err.message || 'Database error occurred during creation'
+        message: 'Database error occurred during creation'
       });
     }
   }

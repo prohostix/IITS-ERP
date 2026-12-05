@@ -99,82 +99,112 @@ import {
   getRefundReport,
 } from '../controllers/financeLedgerReportsController.js';
 import { protect, authorize, requirePayrollAccess, requirePayrollFinanceApprover } from '../middleware/auth.js';
+import { validateBody } from '../middleware/validate.js';
+import {
+  invoiceCreateSchema,
+  invoiceUpdateSchema,
+  paymentCreateSchema,
+  paymentUpdateSchema,
+  expenseCreateSchema,
+  expenseUpdateSchema,
+  actionRemarksSchema,
+  remarksOnlySchema,
+  reimburseExpenseSchema,
+  targetCreateSchema,
+  targetUpdateSchema,
+  feeStructureCreateSchema,
+  feeStructureUpdateSchema,
+  authFeeCreateSchema,
+  authFeeUpdateSchema,
+  studyCenterCreateSchema,
+  programFeeCreateSchema,
+  programFeeUpdateSchema,
+  recordReceiptSchema,
+  addExtraFeeSchema,
+  processRefundSchema,
+  batchPayUniversityFeesSchema,
+  payUniversityFeeSchema,
+  payrollBatchApproveSchema,
+  payrollBatchRejectSchema,
+  payrollBatchCompletePaymentSchema,
+  universityWalletTransactionSchema,
+} from '../validation/coreSchemas.js';
 
 const router = express.Router();
 
 router.use(protect);
 
 // Invoices
-router.route('/invoices').get(getInvoices).post(createInvoice);
+router.route('/invoices').get(getInvoices).post(validateBody(invoiceCreateSchema), createInvoice);
 router.route('/invoices/:id')
   .get(getInvoice)
-  .put(updateInvoice)
+  .put(validateBody(invoiceUpdateSchema), updateInvoice)
   .delete(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), deleteInvoice);
 router.put('/invoices/:id/approve', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), approveInvoice);
 
 // Payments
-router.route('/payments').get(getPayments).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), createPayment);
+router.route('/payments').get(getPayments).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(paymentCreateSchema), createPayment);
 router.route('/payments/:id')
   .get(getPayment)
-  .put(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), updatePayment)
+  .put(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(paymentUpdateSchema), updatePayment)
   .delete(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), deletePayment);
 
 // Expenses & TA/DA Claims
-router.route('/expenses').get(getExpenses).post(createExpense);
+router.route('/expenses').get(getExpenses).post(validateBody(expenseCreateSchema), createExpense);
 router.route('/expenses/:id')
   .get(getExpense)
-  .put(updateExpense)
+  .put(validateBody(expenseUpdateSchema), updateExpense)
   .delete(deleteExpense);
-router.put('/expenses/:id/approve', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin'), approveExpense);
-router.put('/expenses/:id/reimburse', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin'), reimburseExpense);
+router.put('/expenses/:id/approve', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin'), validateBody(actionRemarksSchema), approveExpense);
+router.put('/expenses/:id/reimburse', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin'), validateBody(reimburseExpenseSchema), reimburseExpense);
 
 // Targets
-router.route('/targets').get(getTargets).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), createTarget);
+router.route('/targets').get(getTargets).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(targetCreateSchema), createTarget);
 router.route('/targets/:id')
   .get(getTarget)
-  .put(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), updateTarget)
+  .put(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(targetUpdateSchema), updateTarget)
   .delete(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), deleteTarget);
 
 // Fee Structures
-router.route('/fees').get(getFeeStructures).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), createFeeStructure);
+router.route('/fees').get(getFeeStructures).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(feeStructureCreateSchema), createFeeStructure);
 router.route('/fees/:id')
   .get(getFeeStructure)
-  .put(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), updateFeeStructure)
+  .put(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(feeStructureUpdateSchema), updateFeeStructure)
   .delete(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), deleteFeeStructure);
 
 // University Auth Fees
-router.route('/auth-fees').get(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), getAuthFees).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), createAuthFee);
-router.put('/auth-fees/:id', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), updateAuthFee);
+router.route('/auth-fees').get(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), getAuthFees).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(authFeeCreateSchema), createAuthFee);
+router.put('/auth-fees/:id', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(authFeeUpdateSchema), updateAuthFee);
 
 // Study Center Payment Verification & Creation
 router.get('/centers/pending-payment', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), getPendingPaymentCenters);
-router.post('/centers', authorize('finance_admin', 'finance', 'org_admin', 'superadmin'), createStudyCenter);
-router.put('/centers/:id/finance-verify', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), financeVerifyCenter);
+router.post('/centers', authorize('finance_admin', 'finance', 'org_admin', 'superadmin'), validateBody(studyCenterCreateSchema), createStudyCenter);
+router.put('/centers/:id/finance-verify', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(actionRemarksSchema), financeVerifyCenter);
 
 // Program Fee Structures
-router.route('/program-fees').get(getProgramFees).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), createProgramFee);
+router.route('/program-fees').get(getProgramFees).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(programFeeCreateSchema), createProgramFee);
 router.route('/program-fees/:id')
   .get(getProgramFee)
-  .put(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), updateProgramFee)
+  .put(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(programFeeUpdateSchema), updateProgramFee)
   .delete(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), deleteProgramFee);
 
 // Wallet Top-Ups
 router.get('/wallet-topups', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), getWalletTopUps);
 router.put('/wallet-topups/:id/approve', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), approveWalletTopUp);
-router.put('/wallet-topups/:id/reject', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), rejectWalletTopUp);
+router.put('/wallet-topups/:id/reject', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(remarksOnlySchema), rejectWalletTopUp);
 router.get('/wallet-ledger', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), getWalletLedger);
 
 // Student Payments (Finance)
 router.get('/student-payments', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), getStudentPaymentLogs);
-router.post('/student-payments/:id/receipt', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), recordReceipt);
-router.post('/student-payments/:id/extra-fee', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), addExtraFee);
+router.post('/student-payments/:id/receipt', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(recordReceiptSchema), recordReceipt);
+router.post('/student-payments/:id/extra-fee', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(addExtraFeeSchema), addExtraFee);
 
 // Finance Enrollment Review
 router.get('/enrollments/all', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), getAllEnrollments);
 router.get('/enrollments', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), getFinanceEnrollments);
 router.put('/enrollments/:id/approve', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), approveFinanceEnrollment);
-router.put('/enrollments/:id/reject', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), rejectFinanceEnrollment);
-router.post('/enrollments/:id/refund', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin'), upload.single('receipt'), processRefund);
+router.put('/enrollments/:id/reject', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(remarksOnlySchema), rejectFinanceEnrollment);
+router.post('/enrollments/:id/refund', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin'), upload.single('receipt'), validateBody(processRefundSchema), processRefund);
 
 // Reports
 router.get('/overview-stats', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'), getFinanceOverviewStats);
@@ -185,22 +215,22 @@ router.get('/sales-users', authorize('finance_admin', 'finance_sub_admin', 'fina
 
 // University Fee Payments
 router.get('/university-fees', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), getUniversityFeePayments);
-router.post('/university-fees/batch-pay', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), upload.single('screenshot'), batchPayUniversityFees);
+router.post('/university-fees/batch-pay', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), upload.single('screenshot'), validateBody(batchPayUniversityFeesSchema), batchPayUniversityFees);
 router.get('/university-fees/batches', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo', 'ops_admin', 'ops_sub_admin'), getUniversityFeeBatches);
 router.get('/university-fees/transaction/:identifier', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo', 'ops_admin', 'ops_sub_admin'), getUniversityFeeTransactionDetails);
-router.post('/university-fees/:id/pay', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), upload.single('screenshot'), payUniversityFee);
+router.post('/university-fees/:id/pay', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), upload.single('screenshot'), validateBody(payUniversityFeeSchema), payUniversityFee);
 
 // Salary Config Approval — Restricted exclusively to Shaju Sir & Pramod Sir
 router.get('/salary-configs', requirePayrollFinanceApprover, getFinanceSalaryConfigs);
-router.put('/salary-configs/:id/approve', requirePayrollFinanceApprover, approveSalaryConfig);
+router.put('/salary-configs/:id/approve', requirePayrollFinanceApprover, validateBody(actionRemarksSchema), approveSalaryConfig);
 
 // Payroll Batches — Viewable by HR & Finance Payroll Approvers; Approval/Disbursement strictly Shaju Sir & Pramod Sir
 router.get('/payroll-batches', requirePayrollAccess, getPayrollBatches);
 router.get('/payroll-batches/:id', requirePayrollAccess, getPayrollBatch);
-router.post('/payroll-batches/:id/approve', requirePayrollFinanceApprover, financeApprovePayrollBatch);
-router.post('/payroll-batches/:id/reject', requirePayrollFinanceApprover, financeRejectPayrollBatch);
+router.post('/payroll-batches/:id/approve', requirePayrollFinanceApprover, validateBody(payrollBatchApproveSchema), financeApprovePayrollBatch);
+router.post('/payroll-batches/:id/reject', requirePayrollFinanceApprover, validateBody(payrollBatchRejectSchema), financeRejectPayrollBatch);
 router.put('/payroll-batches/:id/payment-in-progress', requirePayrollFinanceApprover, markBatchPaymentInProgress);
-router.put('/payroll-batches/:id/complete-payment', requirePayrollFinanceApprover, completeBatchPayment);
+router.put('/payroll-batches/:id/complete-payment', requirePayrollFinanceApprover, validateBody(payrollBatchCompletePaymentSchema), completeBatchPayment);
 
 // Total Data Report
 router.get('/total-report', getTotalReport);
@@ -211,7 +241,7 @@ router.get('/rereg-completed-report', authorize('finance_admin', 'finance_sub_ad
 
 // University Wallet Ledger
 router.get('/university-wallet/:universityId', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ops_admin', 'ops_sub_admin'), getUniversityWalletLedger);
-router.post('/university-wallet/:universityId', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin'), addUniversityWalletTransaction);
+router.post('/university-wallet/:universityId', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin'), validateBody(universityWalletTransactionSchema), addUniversityWalletTransaction);
 
 // ─── Commission Report Against University ─────────────────────────────────────
 router.get('/reports/commission-against-university', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo', 'ops_admin', 'ops_sub_admin'), getCommissionAgainstUniversityReport);

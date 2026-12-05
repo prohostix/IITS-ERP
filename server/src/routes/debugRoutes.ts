@@ -3,10 +3,19 @@ import { prisma } from '../config/database.js';
 
 const router = express.Router();
 
+// Defense-in-depth: block all debug routes in production even if accidentally mounted
+router.use((_req, res, next) => {
+  if (process.env.NODE_ENV === 'production') {
+    res.status(404).json({ success: false, message: 'Not Found' });
+    return;
+  }
+  next();
+});
+
 const NO_WALLET_CATEGORIES = ['direct_iits', 'team_lease'];
 
 // Inspect fee structures for no-wallet programs
-router.get('/fee-structures-check', async (req, res) => {
+router.get('/fee-structures-check', async (_req, res, next) => {
   try {
     const enrollments = await prisma.enrollment.findMany({
       where: { status: 'enrolled' },
@@ -37,7 +46,7 @@ router.get('/fee-structures-check', async (req, res) => {
     }
     res.json({ results });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 

@@ -2,10 +2,12 @@ import express, { NextFunction, Response } from 'express';
 import { protect, AuthRequest } from '../middleware/auth.js';
 import { getPrivateUpload, signUploadUrl, verifyUploadSignature } from '../controllers/uploadController.js';
 
+import { validateBody } from '../middleware/validate.js';
+import { signUploadSchema } from '../validation/moduleSchemas.js';
 const router = express.Router();
 
 // Issue a short-lived signed URL after full JWT + org + role authorization
-router.post('/sign', protect, signUploadUrl);
+router.post('/sign', protect, validateBody(signUploadSchema), signUploadUrl);
 
 // Allow either valid short-lived HMAC signature (?sig=&exp=) OR standard Bearer JWT via protect
 const authenticateUploadRequest = (req: AuthRequest, res: Response, next: NextFunction) => {

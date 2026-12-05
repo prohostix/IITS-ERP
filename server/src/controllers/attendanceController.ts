@@ -4,6 +4,7 @@ import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { syncApprovedLeaveToAttendance } from './hrController.js';
+import { excludeTestAccounts } from '../utils/testAccounts.js';
 
 const DEFAULT_HR_SETTINGS = {
   officeHours: {
@@ -1116,7 +1117,7 @@ export const getActivityReport = asyncHandler(async (req: AuthRequest, res: Resp
       userWhere.departmentId = departmentId as string;
     }
 
-    const [hrSettings, users] = await Promise.all([
+    const [hrSettings, rawUsers] = await Promise.all([
       req.user.organizationId
         ? prisma.hRSettings.findFirst({ where: { organizationId: req.user.organizationId } })
         : Promise.resolve(null),
@@ -1124,6 +1125,7 @@ export const getActivityReport = asyncHandler(async (req: AuthRequest, res: Resp
         where: userWhere,
         select: {
           id: true,
+          userId: true,
           name: true,
           email: true,
           role: true,
@@ -1139,6 +1141,7 @@ export const getActivityReport = asyncHandler(async (req: AuthRequest, res: Resp
         orderBy: { name: 'asc' },
       }),
     ]);
+    const users = excludeTestAccounts(rawUsers);
 
     const oh = parseJsonObj(hrSettings?.officeHours, DEFAULT_HR_SETTINGS.officeHours);
     const inMins = parseTimeMinutes(oh?.checkInTime || '09:00', 9, 0);
@@ -1375,7 +1378,8 @@ export const getActivityReport = asyncHandler(async (req: AuthRequest, res: Resp
       data: report,
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Failed to generate activity report' });
+    console.error('[AttendanceController] getActivityReport failed:', error);
+    res.status(500).json({ success: false, message: 'Failed to generate activity report' });
   }
 });
 

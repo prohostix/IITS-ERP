@@ -499,7 +499,7 @@ export const bulkImportUsers = asyncHandler(async (req: AuthRequest, res: Respon
       results.errors.push({
         row: rowNum,
         email,
-        message: err.message || 'Database error occurred while creating user'
+        message: 'Database error occurred while creating user'
       });
     }
   }

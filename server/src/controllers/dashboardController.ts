@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
+import { excludeTestAccounts } from '../utils/testAccounts.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope } from '../utils/branchScope.js';
@@ -69,13 +70,15 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
   }
 
   if (role !== 'superadmin') {
-    metrics.totalEmployees = await prisma.user.count({
-      where: { 
-        organizationId: organizationId, 
+    const activeEmployees = await prisma.user.findMany({
+      where: {
+        organizationId: organizationId,
         status: 'active',
-        NOT: { role: { in: ['student', 'center_admin', 'superadmin'] } } 
-      }
+        NOT: { role: { in: ['student', 'center_admin', 'superadmin'] } }
+      },
+      select: { id: true, name: true, email: true, userId: true },
     });
+    metrics.totalEmployees = excludeTestAccounts(activeEmployees).length;
 
     const studentWhere: any = { organizationId: organizationId };
     const enrollmentWhere: any = { organizationId: organizationId };
