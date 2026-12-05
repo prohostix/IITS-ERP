@@ -13,9 +13,18 @@ import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { startEscalationCron } from './services/escalationService.js';
 import { initializeSocket } from './config/socket.js';
 import { startAllCronJobs } from './services/cronService.js';
+import { validateAuthSecrets } from './utils/jwt.js';
 
 // Load env vars
 dotenv.config();
+
+// Fail fast if JWT secrets are missing, too short, or weak
+try {
+  validateAuthSecrets();
+} catch (err: any) {
+  console.error(`❌ Fatal auth configuration error: ${err?.message || err}`);
+  process.exit(1);
+}
 
 // Import routes
 import authRoutes from './routes/authRoutes.js';
@@ -62,10 +71,22 @@ connectDatabase();
 // Security middleware
 app.use(helmet());
 
-// CORS
+// CORS — exact-origin allowlist read from CORS_ORIGIN (comma-separated, ignoring empty strings and wildcards)
+const allowedCorsOrigins = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter((o) => o !== '' && o !== '*');
+
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      // Allow non-browser / same-origin requests without an Origin header
+      if (!origin) return callback(null, true);
+      if (allowedCorsOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origin ${origin} not allowed by CORS`));
+    },
     credentials: true,
   })
 );

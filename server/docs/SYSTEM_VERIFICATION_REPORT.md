@@ -6,7 +6,7 @@
 - **Backend Port:** 4009 (Custom)
 - **Frontend Port:** 5194 (Custom)
 - **Database:** MongoDB Atlas (Cloud)
-- **Connection:** mongodb+srv://hostixpro_db_user:erp123@cluster0.gj6ztpn.mongodb.net/erp_system
+- **Connection:** <REDACTED_DATABASE_URL>
 
 ## ✅ Core Features Verified
 

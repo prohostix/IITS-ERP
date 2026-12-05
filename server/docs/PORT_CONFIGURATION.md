@@ -30,7 +30,7 @@
 ```env
 PORT=4009
 CORS_ORIGIN=http://localhost:5194
-MONGODB_URI=mongodb+srv://hostixpro_db_user:erp123@cluster0.gj6ztpn.mongodb.net/erp_system?retryWrites=true&w=majority&appName=Cluster0
+MONGODB_URI=<REDACTED_DATABASE_URL>
 ```
 
 ### 2. Frontend Environment (`client/.env`)

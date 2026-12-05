@@ -5,9 +5,20 @@ import { Server, Socket } from 'socket.io';
 let io: Server | null = null;
 
 export const initializeSocket = (httpServer: HTTPServer): Server => {
+  const allowedOrigins = (process.env.CORS_ORIGIN || process.env.CLIENT_URL || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter((o) => o !== '' && o !== '*');
+
   io = new Server(httpServer, {
     cors: {
-      origin: process.env.CLIENT_URL || 'http://localhost:5194',
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Origin ${origin} not allowed by Socket CORS`));
+      },
       credentials: true,
       methods: ['GET', 'POST'],
     },

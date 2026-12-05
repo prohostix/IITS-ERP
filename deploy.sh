@@ -4,11 +4,17 @@
 set -e
 
 # Configuration
-EC2_USER="ubuntu"
-EC2_IP="35.154.243.111"
-SSH_KEY_PATH="$HOME/Downloads/perp.pem"
+EC2_USER="${EC2_USER:-ubuntu}"
+EC2_IP="${DEPLOY_SERVER_IP:-${EC2_IP:-}}"
+SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/Downloads/perp.pem}"
 DEPLOY_ARCHIVE="deploy.tar.gz"
-REMOTE_APP_DIR="/var/www/pype-erp"
+REMOTE_APP_DIR="${REMOTE_APP_DIR:-/var/www/pype-erp}"
+
+if [ -z "$EC2_IP" ]; then
+    echo "❌ Error: DEPLOY_SERVER_IP (or EC2_IP) environment variable must be set."
+    echo "   Example: DEPLOY_SERVER_IP=<server-ip> ./deploy.sh"
+    exit 1
+fi
 
 echo "==========================================="
 echo "🚀 Starting Deployment to AWS EC2: $EC2_IP"

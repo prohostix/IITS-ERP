@@ -1,8 +1,8 @@
 // @ts-nocheck
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
 import prisma from '../lib/prisma.js';
 import { applyBranchManagerRole, resolveUserBranchFromDepartment } from '../utils/branchScope.js';
+import { verifyToken } from '../utils/jwt.js';
 
 export interface AuthRequest extends Request {
   user?: any;
@@ -29,7 +29,7 @@ export const protect = async (
     }
 
     try {
-      const decoded: any = jwt.verify(token, process.env.JWT_SECRET || 'secret');
+      const decoded: any = verifyToken(token);
       
       const user = await prisma.user.findUnique({
         where: { id: decoded.id },

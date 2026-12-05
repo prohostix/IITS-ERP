@@ -245,7 +245,7 @@ db.createUser({
 
 Update `server/.env`:
 ```
-MONGODB_URI=mongodb://erp_user:erp_password@localhost:27017/erp_system
+MONGODB_URI=mongodb://<username>:<password>@localhost:27017/erp_system
 ```
 
 ### 2. Enable SSL/TLS

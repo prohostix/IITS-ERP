@@ -203,7 +203,7 @@ npm run dev
 **Backend** (`server/.env`):
 ```env
 PORT=5001
-MONGODB_URI=mongodb+srv://hostixpro_db_user:erp123@cluster0.gj6ztpn.mongodb.net/erp_system
+MONGODB_URI=<REDACTED_DATABASE_URL>
 JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
 CORS_ORIGIN=http://localhost:5173
 ```
