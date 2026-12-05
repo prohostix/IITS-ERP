@@ -23,6 +23,15 @@ export const getUsers = asyncHandler(async (req: AuthRequest, res: Response) => 
   
   if (req.query.departmentId) where.departmentId = req.query.departmentId as string;
   if (req.query.status) where.status = req.query.status as string;
+  if (req.query.search && String(req.query.search).trim()) {
+    const q = String(req.query.search).trim();
+    where.OR = [
+      { name: { contains: q, mode: 'insensitive' } },
+      { email: { contains: q, mode: 'insensitive' } },
+      { userId: { contains: q, mode: 'insensitive' } },
+      { designation: { contains: q, mode: 'insensitive' } },
+    ];
+  }
 
   const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
 
