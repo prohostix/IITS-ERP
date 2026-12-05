@@ -28,7 +28,7 @@ All components are running and all workflows have been tested successfully.
 ### Database
 - **Status**: ✅ CONNECTED
 - **Type**: MongoDB Atlas (Cloud)
-- **Cluster**: cluster0.gj6ztpn.mongodb.net
+- **Cluster**: <REDACTED_DB_CLUSTER>
 - **Database**: erp_system
 - **Seeded**: ✅ Yes (8 users, 3 licenses, 1 org, 4 departments)
 

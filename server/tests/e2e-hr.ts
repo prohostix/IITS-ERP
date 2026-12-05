@@ -1,14 +1,19 @@
 import axios from 'axios';
 
-const BASE_URL = 'http://localhost:3677/api/v1';
+const BASE_URL = process.env.API_BASE_URL || 'http://localhost:5001/api/v1';
 
 async function runTest() {
   console.log('Starting E2E HR test...');
+  const opsPassword = process.env.E2E_OPS_PASSWORD;
+  const hrPassword = process.env.E2E_HR_PASSWORD;
+  if (!opsPassword || !hrPassword) {
+    throw new Error('E2E_OPS_PASSWORD and E2E_HR_PASSWORD environment variables are required.');
+  }
   
   // 1. Login as Ops Admin
   const opsRes = await axios.post(`${BASE_URL}/auth/login`, {
-    email: 'ops.admin@edutechglobal.com',
-    password: 'opsadmin123'
+    email: process.env.E2E_OPS_EMAIL || 'ops.admin@edutechglobal.com',
+    password: opsPassword
   });
   const opsToken = opsRes.data.data.token;
   
@@ -24,8 +29,8 @@ async function runTest() {
   
   // 3. Login as HR Admin
   const hrRes = await axios.post(`${BASE_URL}/auth/login`, {
-    email: 'hr.admin@edutechglobal.com',
-    password: 'hradmin123'
+    email: process.env.E2E_HR_EMAIL || 'hr.admin@edutechglobal.com',
+    password: hrPassword
   });
   const hrToken = hrRes.data.data.token;
   

@@ -1,8 +1,11 @@
 import pg from 'pg';
 
 async function test() {
+  if (!process.env.DATABASE_URL) {
+    throw new Error('DATABASE_URL environment variable is required.');
+  }
   const client = new pg.Client({
-    connectionString: "postgresql://retro@localhost:5436/postgres?sslmode=disable"
+    connectionString: process.env.DATABASE_URL
   });
   
   try {

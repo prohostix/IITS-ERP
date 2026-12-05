@@ -20,7 +20,7 @@
 ### Database
 - **Type**: MongoDB Atlas (Cloud)
 - **Connection**: Established
-- **Cluster**: cluster0.gj6ztpn.mongodb.net
+- **Cluster**: <REDACTED_DB_CLUSTER>
 
 ---
 

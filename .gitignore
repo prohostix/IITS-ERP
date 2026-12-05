@@ -1,5 +1,7 @@
 # Dependencies
 node_modules/
+client/node_modules/
+server/node_modules/
 .npm
 .eslintcache
 
@@ -8,13 +10,21 @@ dist/
 build/
 .next/
 out/
+deploy.tar.gz
 
 # Environments
 .env
-.env.local
-.env.production
-.env.development
-.env.*.local
+.env.*
+!.env.example
+!server/.env.example
+!client/.env.example
+
+# SQLite / local DB files
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+server/prisma/dev.db
 
 # IDEs
 .vscode/
@@ -26,7 +36,7 @@ out/
 .DS_Store
 Thumbs.db
 
-# Prisma
+# Prisma & Python
 /server/src/generated/client/
 /server/dist/
 venv/

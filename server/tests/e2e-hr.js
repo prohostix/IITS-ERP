@@ -1,13 +1,19 @@
 async function runTest() {
-  console.log('Starting E2E HR test on LIVE Server...');
-  const BASE_URL = 'http://35.154.243.111/api/v1';
+  console.log('Starting E2E HR test...');
+  const BASE_URL = process.env.API_BASE_URL || 'http://localhost:5001/api/v1';
+  const adminEmail = process.env.E2E_ADMIN_EMAIL || 'superadmin@erp.com';
+  const adminPassword = process.env.E2E_ADMIN_PASSWORD;
+  const candidatePassword = process.env.E2E_TEST_PASSWORD;
+  if (!adminPassword || !candidatePassword) {
+    throw new Error('E2E_ADMIN_PASSWORD and E2E_TEST_PASSWORD environment variables are required.');
+  }
 
   try {
     // 1. Login as Superadmin
     let opsRes = await fetch(`${BASE_URL}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'superadmin@erp.com', password: 'superadmin123' })
+      body: JSON.stringify({ email: adminEmail, password: adminPassword })
     });
     let opsData = await opsRes.json();
     if (!opsData.success) throw new Error('Ops Login failed: ' + JSON.stringify(opsData));
@@ -69,7 +75,7 @@ async function runTest() {
     let empRes = await fetch(`${BASE_URL}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: candidateEmail, password: 'password123' })
+      body: JSON.stringify({ email: candidateEmail, password: candidatePassword })
     });
     let empData = await empRes.json();
     if (empData.success) {

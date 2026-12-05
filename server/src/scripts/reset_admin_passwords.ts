@@ -6,8 +6,11 @@ import bcrypt from 'bcryptjs';
 // No new PrismaClient() needed
 
 async function resetPasswords() {
-  const emails = ['ops@gcn.com', 'fin@gcn.com'];
-  const newPassword = 'admin123';
+  const emails = (process.env.RESET_ADMIN_EMAILS || 'ops@gcn.com,fin@gcn.com').split(',').map(e => e.trim()).filter(Boolean);
+  const newPassword = process.env.RESET_ADMIN_PASSWORD;
+  if (!newPassword || newPassword.length < 12) {
+    throw new Error('RESET_ADMIN_PASSWORD environment variable (min 12 chars) is required.');
+  }
 
   try {
     const salt = await bcrypt.genSalt(10);

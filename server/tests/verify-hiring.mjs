@@ -67,7 +67,7 @@ async function runTest() {
           organizationId: candidate.organizationId,
           email: candidate.email,
           name: candidate.name,
-          password: 'password123', // Hardcoded default for test
+          password: process.env.TEST_PASSWORD || '',
           role: 'employee',
           status: 'active'
         }

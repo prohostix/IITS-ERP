@@ -230,7 +230,7 @@ mongosh
 use admin
 db.createUser({
   user: "admin",
-  pwd: "secure_password",
+  pwd: "<strong_admin_password>",
   roles: ["root"]
 })
 
@@ -238,7 +238,7 @@ db.createUser({
 use erp_system
 db.createUser({
   user: "erp_user",
-  pwd: "erp_password",
+  pwd: "<strong_user_password>",
   roles: ["readWrite"]
 })
 ```

@@ -1,5 +1,8 @@
 const { Client } = require('pg')
-const client = new Client({ connectionString: 'postgresql://retro@localhost:5436/postgres?sslmode=disable' })
+if (!process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL environment variable is required.')
+}
+const client = new Client({ connectionString: process.env.DATABASE_URL })
 async function main() {
   await client.connect()
   const res = await client.query("SELECT id, status, \"studentName\", \"studentId\", \"enrollmentNumber\" FROM \"Enrollment\" WHERE \"studentName\" ILIKE '%TESTGLA%'")
