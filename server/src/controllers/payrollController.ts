@@ -2,6 +2,7 @@
 import { Response } from 'express';
 import { AuthRequest, isPayrollAuthorizedUser } from '../middleware/auth.js';
 import { isTestAccount } from '../utils/testAccounts.js';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendEmail } from '../utils/mailer.js';
@@ -73,31 +74,38 @@ export const getPayrolls = asyncHandler(async (req: AuthRequest, res: Response) 
   if (month) where.month = month;
   if (status && status !== 'all') where.status = status;
 
-  const payrolls = await prisma.payroll.findMany({
-    where,
-    include: {
-      organization: { select: { id: true, name: true, address: true, email: true, phone: true } },
-      user: {
-        select: {
-          id: true,
-          userId: true,
-          name: true,
-          email: true,
-          designation: true,
-          departmentId: true,
-          department: { select: { id: true, name: true } },
-          status: true,
-          remarks: true,
-          employeeProfileDetail: { select: { resignationDate: true } },
+  const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
+
+  const [payrolls, total] = await Promise.all([
+    prisma.payroll.findMany({
+      where,
+      skip,
+      take,
+      include: {
+        organization: { select: { id: true, name: true, address: true, email: true, phone: true } },
+        user: {
+          select: {
+            id: true,
+            userId: true,
+            name: true,
+            email: true,
+            designation: true,
+            departmentId: true,
+            department: { select: { id: true, name: true } },
+            status: true,
+            remarks: true,
+            employeeProfileDetail: { select: { resignationDate: true } },
+          },
         },
+        confirmer: { select: { id: true, name: true, email: true } },
+        financeApprover: { select: { id: true, name: true, email: true } },
+        processor: { select: { id: true, name: true } },
+        transferer: { select: { id: true, name: true } },
       },
-      confirmer: { select: { id: true, name: true, email: true } },
-      financeApprover: { select: { id: true, name: true, email: true } },
-      processor: { select: { id: true, name: true } },
-      transferer: { select: { id: true, name: true } },
-    },
-    orderBy: [{ month: 'desc' }, { createdAt: 'desc' }],
-  });
+      orderBy: [{ month: 'desc' }, { createdAt: 'desc' }],
+    }),
+    prisma.payroll.count({ where }),
+  ]);
 
   const formatted = payrolls.map((p) => ({
     ...p,
@@ -115,7 +123,8 @@ export const getPayrolls = asyncHandler(async (req: AuthRequest, res: Response) 
     },
   }));
 
-  res.status(200).json({ success: true, count: formatted.length, data: formatted });
+  const pagination = buildPaginationMeta(total, page, limit);
+  res.status(200).json({ success: true, count: formatted.length, ...pagination, pagination, data: formatted });
 });
 
 export const getPayroll = asyncHandler(async (req: AuthRequest, res: Response) => {

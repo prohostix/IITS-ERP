@@ -262,6 +262,7 @@ model User {
 
   @@index([organizationId, role])
   @@index([departmentId])
+  @@index([organizationId, status])
 }
 
 model Employee {
@@ -347,6 +348,8 @@ model Attendance {
   @@unique([userId, date])
   @@index([organizationId, date])
   @@index([isLate])
+  @@index([userId, date])
+  @@index([organizationId, status])
 }
 
 model University {
@@ -467,6 +470,7 @@ model StudyCenter {
 
   @@unique([organizationId, code])
   @@index([organizationId])
+  @@index([organizationId, status])
 }
 
 model Student {
@@ -520,6 +524,8 @@ model Student {
   @@index([organizationId, status])
   @@index([centerId])
   @@index([referredBy])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([programId])
 }
 
 model Invoice {
@@ -689,6 +695,7 @@ model LeaveRequest {
 
   @@index([userId, status])
   @@index([organizationId, status])
+  @@index([organizationId, startDate])
 }
 
 model SalaryConfig {
@@ -717,6 +724,7 @@ model SalaryConfig {
   user                   User           @relation("UserSalaryConfig", fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
+  @@index([userId])
 }
 
 model Payroll {
@@ -760,6 +768,8 @@ model Payroll {
   @@unique([employeeId, month])
   @@index([organizationId, month])
   @@index([status])
+  @@index([employeeId, month])
+  @@index([organizationId, status])
 }
 
 model Branch {
@@ -960,6 +970,9 @@ model Enrollment {
   @@unique([studentId, programId, sessionId])
   @@index([organizationId, status])
   @@index([studyCenterId])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([programId])
+  @@index([studentId])
 }
 
 model ExpenseClaim {
@@ -1012,6 +1025,7 @@ model StudyCenterWallet {
   enrollmentPayments EnrollmentPayment[]
   organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   studyCenter        StudyCenter         @relation(fields: [studyCenterId], references: [id])
+  @@index([organizationId])
 }
 
 model WalletTopUp {
@@ -1165,6 +1179,8 @@ model CredentialRequest {
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   responder       User?        @relation("CredentialResponder", fields: [respondedBy], references: [id])
   user            User         @relation("CredentialRequester", fields: [userId], references: [id], onDelete: Cascade)
+  @@index([organizationId, status])
+  @@index([userId])
 }
 
 model EditDeleteRequest {
@@ -1184,6 +1200,8 @@ model EditDeleteRequest {
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   responder       User?        @relation("EditDeleteResponder", fields: [respondedBy], references: [id])
   user            User         @relation("EditDeleteRequester", fields: [userId], references: [id], onDelete: Cascade)
+  @@index([organizationId, status])
+  @@index([userId])
 }
 
 model Escalation {
@@ -1249,6 +1267,7 @@ model InternalMark {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   student        Student      @relation(fields: [studentId], references: [id])
   studyCenter    StudyCenter? @relation(fields: [studyCenterId], references: [id])
+  @@index([organizationId, studentId])
 }
 
 model LeaveAllocation {
@@ -1295,6 +1314,7 @@ model PayrollBatch {
   transferer      User?              @relation("BatchTransferredBy", fields: [transferredBy], references: [id])
 
   @@index([organizationId, month])
+  @@index([organizationId, status])
 }
 
 model Poll {
@@ -1327,6 +1347,7 @@ model ProgramAllocation {
   program        Program      @relation(fields: [programId], references: [id])
 
   @@unique([organizationId, centerId, programId])
+  @@index([organizationId, centerId])
 }
 
 model UniversityAllocation {
@@ -1345,6 +1366,7 @@ model UniversityAllocation {
   university     University   @relation(fields: [universityId], references: [id])
 
   @@unique([organizationId, centerId, universityId])
+  @@index([organizationId, centerId])
 }
 
 model ReferralLink {
@@ -1386,6 +1408,8 @@ model SessionRequest {
   center         StudyCenter? @relation(fields: [centerId], references: [id])
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([organizationId, status])
+  @@index([userId])
 }
 
 model StudyCenterInvite {
@@ -1468,6 +1492,7 @@ model FeeStructure {
   program         Program      @relation(fields: [programId], references: [id])
 
   @@index([organizationId])
+  @@index([programId])
 }
 
 model EnrollmentPayment {
@@ -1558,6 +1583,7 @@ model ProgramFeeStructure {
   admissionSession     AdmissionSession? @relation(fields: [admissionSessionId], references: [id])
 
   @@index([organizationId])
+  @@index([organizationId, universityId, programId])
 }
 
 model UniversityFeePayment {
@@ -1803,6 +1829,8 @@ model StudentStatusRequest {
 
   student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@index([organizationId, status])
+  @@index([studentId])
 }
 
 model CommissionIn {
@@ -1824,6 +1852,7 @@ model CommissionIn {
   enrollment     Enrollment      @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   commissionOuts CommissionOut[]
+  @@index([organizationId, status])
 }
 
 model CommissionOut {
@@ -1843,6 +1872,7 @@ model CommissionOut {
   commissionIn CommissionIn @relation(fields: [commissionInId], references: [id], onDelete: Cascade)
   studyCenter  StudyCenter  @relation(fields: [studyCenterId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@index([organizationId, status])
 }
 
 enum EmploymentRole {
@@ -1887,6 +1917,8 @@ model HiringRequest {
   requester    User         @relation("HiringRequestedBy", fields: [requestedBy], references: [id])
   hrApprover   User?        @relation("HiringApprovedBy", fields: [hrApprovedBy], references: [id])
   candidates   Candidate[]
+  @@index([organizationId, status])
+  @@index([departmentId])
 }
 
 model Candidate {
@@ -1911,6 +1943,7 @@ model Candidate {
   hiringRequest HiringRequest @relation(fields: [hiringRequestId], references: [id])
   organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   inductor      User?         @relation("InductionCompletedBy", fields: [inductionCompletedBy], references: [id])
+  @@index([organizationId, status])
 }
 
 model Shift {
@@ -2012,6 +2045,7 @@ model UniversityWalletLedger {
   university      University   @relation(fields: [universityId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, universityId])
+  @@index([organizationId, date])
 }
 
 model MeetingRoom {

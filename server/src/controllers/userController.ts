@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import { hashPassword, generateUserId } from '../utils/authUtils.js';
 import { assignHireToHierarchyPosition } from './orgAdminController.js';
 
@@ -23,32 +24,41 @@ export const getUsers = asyncHandler(async (req: AuthRequest, res: Response) => 
   if (req.query.departmentId) where.departmentId = req.query.departmentId as string;
   if (req.query.status) where.status = req.query.status as string;
 
-  const users = await prisma.user.findMany({
-    where,
-    include: {
-      organization: { select: { name: true } },
-      department: { select: { id: true, name: true } },
-      employeeProfileDetail: {
-        select: {
-          id: true,
-          shiftId: true,
-          shift: true,
-          lateDeductionEnabled: true,
-          joinDate: true,
-          resignationDate: true,
-          documents: true,
-        },
-      },
-      salaryConfig: {
-        select: {
-          lateDeductionEnabled: true,
-          lateDeductionPerMinute: true,
-        },
-      },
-    }
-  });
+  const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
 
-  res.status(200).json({ success: true, count: users.length, data: users });
+  const [users, total] = await Promise.all([
+    prisma.user.findMany({
+      where,
+      skip,
+      take,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        organization: { select: { name: true } },
+        department: { select: { id: true, name: true } },
+        employeeProfileDetail: {
+          select: {
+            id: true,
+            shiftId: true,
+            shift: true,
+            lateDeductionEnabled: true,
+            joinDate: true,
+            resignationDate: true,
+            documents: true,
+          },
+        },
+        salaryConfig: {
+          select: {
+            lateDeductionEnabled: true,
+            lateDeductionPerMinute: true,
+          },
+        },
+      }
+    }),
+    prisma.user.count({ where }),
+  ]);
+
+  const pagination = buildPaginationMeta(total, page, limit);
+  res.status(200).json({ success: true, count: users.length, ...pagination, pagination, data: users });
 });
 
 export const getUser = asyncHandler(async (req: AuthRequest, res: Response) => {

@@ -5,6 +5,7 @@ import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { syncApprovedLeaveToAttendance } from './hrController.js';
 import { excludeTestAccounts } from '../utils/testAccounts.js';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 
 const DEFAULT_HR_SETTINGS = {
   officeHours: {
@@ -502,16 +503,39 @@ export const getAttendances = asyncHandler(async (req: AuthRequest, res: Respons
       leaveWhere.startDate = { lte: where.date.lte };
     }
     const approvedLeaves = await prisma.leaveRequest.findMany({ where: leaveWhere });
-    for (const lr of approvedLeaves) {
-      await syncApprovedLeaveToAttendance(lr);
+    if (approvedLeaves.length > 0) {
+      // Batch-check existing attendance rows in one query to avoid N+1 sync calls
+      const leaveUserIds = [...new Set(approvedLeaves.map((lr) => lr.userId))];
+      const existingLeaveAtts = await prisma.attendance.findMany({
+        where: {
+          userId: { in: leaveUserIds },
+          status: 'leave',
+          ...(where.date ? { date: where.date } : {}),
+        },
+        select: { userId: true, date: true },
+      });
+      const existingKeys = new Set(
+        existingLeaveAtts.map((a) => `${a.userId}:${new Date(a.date).toISOString().slice(0, 10)}`)
+      );
+      const needsSync = approvedLeaves.filter((lr) => {
+        const startStr = new Date(lr.startDate).toISOString().slice(0, 10);
+        return !existingKeys.has(`${lr.userId}:${startStr}`);
+      });
+      if (needsSync.length > 0) {
+        await Promise.all(needsSync.map((lr) => syncApprovedLeaveToAttendance(lr)));
+      }
     }
   } catch (e) {
     console.error('Failed to auto-sync approved leaves in getAttendances:', e);
   }
 
-  const [attendances, hrSettings] = await Promise.all([
+  const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
+
+  const [attendances, total, hrSettings] = await Promise.all([
     prisma.attendance.findMany({
       where,
+      skip,
+      take,
       include: {
         user: {
           select: {
@@ -529,6 +553,7 @@ export const getAttendances = asyncHandler(async (req: AuthRequest, res: Respons
       },
       orderBy: { date: 'desc' },
     }),
+    prisma.attendance.count({ where }),
     req.user.organizationId
       ? prisma.hRSettings.findFirst({ where: { organizationId: req.user.organizationId } })
       : Promise.resolve(null),
@@ -602,7 +627,8 @@ export const getAttendances = asyncHandler(async (req: AuthRequest, res: Respons
         : null,
     };
   });
-  res.json({ success: true, count: mapped.length, data: mapped });
+  const pagination = buildPaginationMeta(total, page, limit);
+  res.json({ success: true, count: mapped.length, ...pagination, pagination, data: mapped });
 });
 export const getAttendance = getAttendances;
 

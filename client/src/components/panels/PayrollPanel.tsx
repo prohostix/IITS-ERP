@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
+import { PaginationBar, type PaginationState } from '@/components/ui/PaginationBar';
 import api from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { canAccessPayroll } from '@/lib/payrollAccess';
@@ -114,7 +115,7 @@ export function PayrollPanel({ isEmployeeView: isEmployeeViewProp = false }: Pay
 
   const fetchEmployees = async () => {
     try {
-      const res = await api.get('/users');
+      const res = await api.get('/users?limit=200');
       const raw = res.data?.data || [];
       setEmployees(
         raw.filter((u: any) => !['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'].includes(u.role))
@@ -124,12 +125,18 @@ export function PayrollPanel({ isEmployeeView: isEmployeeViewProp = false }: Pay
     }
   };
 
-  const fetchPayrolls = async () => {
+  const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 50, total: 0, totalPages: 1 });
+
+  const fetchPayrolls = async (targetPage: number = pagination.page) => {
     setLoading(true);
     try {
-      const url = isEmployeeView && user?.id ? `/payroll?employeeId=${user.id}` : '/payroll';
-      const res = await api.get(url);
+      const params = new URLSearchParams({ page: String(targetPage), limit: '50' });
+      if (isEmployeeView && user?.id) params.set('employeeId', user.id);
+      const res = await api.get(`/payroll?${params.toString()}`);
       const rawPayrolls = res.data?.data || [];
+      if (res.data?.pagination) {
+        setPagination(res.data.pagination);
+      }
       if (isEmployeeView && user?.id) {
         setPayrolls(
           rawPayrolls.filter((p: any) => {
@@ -421,7 +428,7 @@ export function PayrollPanel({ isEmployeeView: isEmployeeViewProp = false }: Pay
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <Button variant="outline" size="sm" onClick={fetchPayrolls}>
+          <Button variant="outline" size="sm" onClick={() => fetchPayrolls()}>
             <RefreshCw className="w-4 h-4 mr-1" /> Refresh
           </Button>
           {!isEmployeeView && (
@@ -1128,6 +1135,7 @@ export function PayrollPanel({ isEmployeeView: isEmployeeViewProp = false }: Pay
           </DialogContent>
         </Dialog>
       )}
+      <PaginationBar pagination={pagination} onPageChange={(p) => fetchPayrolls(p)} />
     </div>
   );
 }

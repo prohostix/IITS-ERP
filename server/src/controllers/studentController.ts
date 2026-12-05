@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import bcrypt from 'bcryptjs';
@@ -32,9 +33,11 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
     });
   } else if (req.query.branchId && req.query.branchId !== 'all') {
     const branchIds = String(req.query.branchId).split(',').map(b => b.trim()).filter(Boolean);
+    const scopes = await Promise.all(
+      branchIds.map(bId => getBranchScopeByBranchId(req.user.organizationId, bId))
+    );
     const branchCenterIds = new Set<string>();
-    for (const bId of branchIds) {
-      const scope = await getBranchScopeByBranchId(req.user.organizationId, bId);
+    for (const scope of scopes) {
       scope.centerIds.forEach(cid => branchCenterIds.add(cid));
     }
     const cids = Array.from(branchCenterIds);
@@ -125,22 +128,23 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
     where.AND = andConditions;
   }
 
-  // Calculate status counts for the current filtered scope (ignoring status filter so tabs maintain accurate counts)
+  // Batched status counts via groupBy (replaces 6 separate count queries) + paginated list
   const countWhere = { ...where };
   delete countWhere.status;
 
-  const [totalCount, activeCount, pendingCount, holdCount, dropoutCount, rejectedCount] = await Promise.all([
-    prisma.student.count({ where: countWhere }),
-    prisma.student.count({ where: { ...countWhere, status: 'active' } }),
-    prisma.student.count({ where: { ...countWhere, status: 'pending' } }),
-    prisma.student.count({ where: { ...countWhere, status: 'hold' } }),
-    prisma.student.count({ where: { ...countWhere, status: 'dropout' } }),
-    prisma.student.count({ where: { ...countWhere, status: { in: ['rejected', 'rejected_by_university'] } } })
-  ]);
+  const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
 
-  const [students, allBranchesScope] = await Promise.all([
+  const [statusGroups, filteredTotal, students, allBranchesScope] = await Promise.all([
+    prisma.student.groupBy({
+      by: ['status'],
+      where: countWhere,
+      _count: { _all: true },
+    }),
+    prisma.student.count({ where }),
     prisma.student.findMany({
       where,
+      skip,
+      take,
       include: { 
         enrollments: {
           include: {
@@ -176,6 +180,22 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
     getAllBranchesScope(req.user.organizationId)
   ]);
 
+  let totalCount = 0;
+  let activeCount = 0;
+  let pendingCount = 0;
+  let holdCount = 0;
+  let dropoutCount = 0;
+  let rejectedCount = 0;
+  for (const g of statusGroups) {
+    const c = g._count._all;
+    totalCount += c;
+    if (g.status === 'active') activeCount += c;
+    else if (g.status === 'pending') pendingCount += c;
+    else if (g.status === 'hold') holdCount += c;
+    else if (g.status === 'dropout') dropoutCount += c;
+    else if (g.status === 'rejected' || g.status === 'rejected_by_university') rejectedCount += c;
+  }
+
   // Map center/program to centerId/programId for frontend object checks compatibility + attach branch info & university rejection/transfer metadata
   const mappedStudents = students.map((s) => {
     const cid = s.center?.id || s.centerId || s.enrollments?.[0]?.studyCenterId || '';
@@ -199,9 +219,12 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
     };
   });
 
+  const pagination = buildPaginationMeta(filteredTotal, page, limit);
   res.status(200).json({ 
     success: true, 
-    count: mappedStudents.length, 
+    count: mappedStudents.length,
+    ...pagination,
+    pagination,
     counts: {
       total: totalCount,
       active: activeCount,

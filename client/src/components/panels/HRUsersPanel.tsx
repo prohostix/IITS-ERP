@@ -24,6 +24,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
 import { PrivateUploadImg } from '@/lib/privateUploads';
+import { PaginationBar, type PaginationState } from '@/components/ui/PaginationBar';
 import { EmployeeProfilePanel } from '@/components/panels/EmployeeProfilePanel';
 
 interface User {
@@ -72,6 +73,7 @@ interface DesignationOption {
 
 export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string }) {
   const [users, setUsers] = useState<User[]>([]);
+  const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 50, total: 0, totalPages: 1 });
   const [departments, setDepartments] = useState<Department[]>([]);
   const [subDepartments, setSubDepartments] = useState<SubDepartment[]>([]);
   const [designations, setDesignations] = useState<DesignationOption[]>([]);
@@ -195,16 +197,19 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
     }
   }, [defaultStatus]);
 
-  const fetchUsers = async () => {
+  const fetchUsers = async (targetPage: number = pagination.page) => {
     setLoading(true);
     try {
-      const response = await api.get('/users');
+      const response = await api.get(`/users?page=${targetPage}&limit=50`);
       const allUsers = response.data.data || response.data || [];
       // Exclude top-level admin roles, centers and students — everyone else is headcount
       const staffUsers = allUsers.filter((user: User) =>
         !['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'].includes(user.role)
       );
       setUsers(staffUsers);
+      if (response.data.pagination) {
+        setPagination(response.data.pagination);
+      }
     } catch (_error) {
     } finally {
       setLoading(false);
@@ -1842,6 +1847,9 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
           fetchUsers();
         }}
       />
+      <div className="px-6 pb-4">
+        <PaginationBar pagination={pagination} onPageChange={(p) => fetchUsers(p)} />
+      </div>
     </Card>
   );
 }

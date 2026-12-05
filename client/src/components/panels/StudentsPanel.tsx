@@ -13,6 +13,7 @@ import { PrivateUploadImg, openPrivateUpload } from '@/lib/privateUploads';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
+import { PaginationBar, type PaginationState } from '@/components/ui/PaginationBar';
 import { MultiSelectFilter } from '@/components/ui/MultiSelectFilter';
 import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/ActiveFilterBar';
 import { usePersistentFilters } from '@/hooks/usePersistentFilters';
@@ -607,10 +608,14 @@ export function StudentsPanel() {
     return items;
   }, [filters, branches, sessions, universities, programs, centers]);
 
-  const fetchStudents = useCallback(async () => {
+  const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 50, total: 0, totalPages: 1 });
+
+  const fetchStudents = useCallback(async (targetPage: number = 1) => {
     setLoading(true);
     try {
       const query = new URLSearchParams();
+      query.append('page', String(targetPage));
+      query.append('limit', '50');
       if (filters.status && filters.status !== 'all') query.append('status', filters.status);
       if (filters.branches && filters.branches.length > 0) query.append('branchId', filters.branches.join(','));
       if (filters.universities && filters.universities.length > 0) query.append('universityId', filters.universities.join(','));
@@ -622,6 +627,7 @@ export function StudentsPanel() {
       const response = await api.get(`/students?${query.toString()}`);
       const list = response.data.data || [];
       setStudents(list);
+      if (response.data.pagination) setPagination(response.data.pagination);
       if (response.data.counts) {
         setStatusCounts(response.data.counts);
       } else {
@@ -650,7 +656,7 @@ export function StudentsPanel() {
 
   const fetchCenters = useCallback(async () => {
     try {
-      const response = await api.get('/operations/centers');
+      const response = await api.get('/operations/centers?limit=200');
       setCenters(response.data.data || []);
     } catch (error) {
     }
@@ -2920,6 +2926,7 @@ export function StudentsPanel() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <PaginationBar pagination={pagination} onPageChange={(p) => fetchStudents(p)} />
     </div>
   );
 }

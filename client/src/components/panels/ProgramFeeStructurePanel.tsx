@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 
 import api from '@/lib/api';
 import { toast } from 'sonner';
+import { PaginationBar, type PaginationState } from '@/components/ui/PaginationBar';
 
 interface ProgramFee {
   id: string;
@@ -266,16 +267,19 @@ export function ProgramFeeStructurePanel() {
     });
   };
 
-  const fetchAllData = useCallback(async () => {
+  const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 50, total: 0, totalPages: 1 });
+
+  const fetchAllData = useCallback(async (targetPage: number = 1) => {
     setLoading(true);
     try {
       const [feesRes, progsRes, unisRes, sessionsRes] = await Promise.all([
-        api.get('/finance/program-fees'),
+        api.get(`/finance/program-fees?page=${targetPage}&limit=50`),
         api.get('/operations/programs'),
         api.get('/operations/universities'),
         api.get('/operations/sessions').catch(() => ({ data: { data: [] } })),
       ]);
       setFees(feesRes.data.data || []);
+      if (feesRes.data.pagination) setPagination(feesRes.data.pagination);
       setPrograms(progsRes.data.data || []);
       setUniversities(unisRes.data.data || []);
       setSessions(sessionsRes.data.data || []);
@@ -977,7 +981,7 @@ export function ProgramFeeStructurePanel() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={fetchAllData} disabled={loading} className="h-9">
+              <Button variant="outline" size="sm" onClick={() => fetchAllData()} disabled={loading} className="h-9">
                 <RefreshCw className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
                 Refresh
               </Button>
@@ -1785,6 +1789,7 @@ export function ProgramFeeStructurePanel() {
           </div>
         </div>
       )}
+      <PaginationBar pagination={pagination} onPageChange={(p) => fetchAllData(p)} />
     </div>
   );
 }

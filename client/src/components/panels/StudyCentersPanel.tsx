@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
+import { PaginationBar, type PaginationState } from '@/components/ui/PaginationBar';
 import api from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import * as XLSX from 'xlsx';
@@ -114,12 +115,16 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
     }
   };
 
-  const fetchCenters = useCallback(async () => {
+  const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 50, total: 0, totalPages: 1 });
+
+  const fetchCenters = useCallback(async (targetPage: number = 1) => {
     setLoading(true);
     try {
-      const q = universityFilter && universityFilter !== 'all' ? `?universityId=${universityFilter}` : '';
-      const res = await api.get(`/operations/centers${q}`);
+      const params = new URLSearchParams({ page: String(targetPage), limit: '50' });
+      if (universityFilter && universityFilter !== 'all') params.set('universityId', universityFilter);
+      const res = await api.get(`/operations/centers?${params.toString()}`);
       setCenters(res.data.data || []);
+      if (res.data.pagination) setPagination(res.data.pagination);
     } catch (_err) {
     } finally {
       setLoading(false);
@@ -1165,6 +1170,7 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <PaginationBar pagination={pagination} onPageChange={(p) => fetchCenters(p)} />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 
 const cleanId = (val: any): string | null => {
   if (!val || typeof val !== 'string') return null;
@@ -14,14 +15,22 @@ const cleanId = (val: any): string | null => {
 };
 
 export const getProgramFees = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const fees = await prisma.programFeeStructure.findMany({
-    where: { organizationId: req.user.organizationId },
-    include: { 
-      program: true,
-      university: true,
-      admissionSession: true
-    }
-  });
+  const where = { organizationId: req.user.organizationId };
+  const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
+  const [fees, total] = await Promise.all([
+    prisma.programFeeStructure.findMany({
+      where,
+      skip,
+      take,
+      orderBy: { createdAt: 'desc' },
+      include: { 
+        program: true,
+        university: true,
+        admissionSession: true
+      }
+    }),
+    prisma.programFeeStructure.count({ where }),
+  ]);
   const mapped = fees.map(fee => ({
     ...fee,
     programId: fee.program || fee.programId,
@@ -29,7 +38,8 @@ export const getProgramFees = asyncHandler(async (req: AuthRequest, res: Respons
     admissionSessionId: fee.admissionSession || fee.admissionSessionId,
     effectiveFrom: fee.createdAt
   }));
-  res.json({ success: true, count: mapped.length, data: mapped });
+  const pagination = buildPaginationMeta(total, page, limit);
+  res.json({ success: true, count: mapped.length, ...pagination, pagination, data: mapped });
 });
 
 export const getProgramFee = asyncHandler(async (req: AuthRequest, res: Response) => {
