@@ -6,6 +6,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { syncApprovedLeaveToAttendance } from './hrController.js';
 import { excludeTestAccounts } from '../utils/testAccounts.js';
 import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
+import { getBranchScope, isBranchScopedUser, isIdInBranch } from '../utils/branchScope.js';
 
 const DEFAULT_HR_SETTINGS = {
   officeHours: {
@@ -385,7 +386,28 @@ export const getTodayAttendance = asyncHandler(async (req: AuthRequest, res: Res
 });
 
 export const getMonthlyLateSummary = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const targetUserId = (req.query.userId as string) || (req.query.employeeId as string) || req.user.id;
+  const requestedUserId = (req.query.userId as string) || (req.query.employeeId as string) || undefined;
+  let targetUserId = req.user.id;
+
+  if (requestedUserId && requestedUserId !== req.user.id) {
+    if (isBranchScopedUser(req.user)) {
+      const scope = await getBranchScope(req.user);
+      if (!isIdInBranch(requestedUserId, scope.staffIds)) {
+        res.status(403).json({ success: false, message: 'Access denied: user is outside your branch' });
+        return;
+      }
+      targetUserId = requestedUserId;
+    } else {
+      const isPrivilegedHR =
+        ['superadmin', 'org_admin', 'ceo', 'general_manager', 'project_manager', 'hr_admin', 'hr_sub_admin'].includes(req.user.role) ||
+        req.user.department?.type === 'hr';
+      if (!isPrivilegedHR) {
+        res.status(403).json({ success: false, message: 'Access denied: cannot view another user late summary' });
+        return;
+      }
+      targetUserId = requestedUserId;
+    }
+  }
   const monthStr = (req.query.month as string) || new Date().toISOString().slice(0, 7);
   const [y, m] = monthStr.split('-').map(Number);
   const year = y || new Date().getFullYear();

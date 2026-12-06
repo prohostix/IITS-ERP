@@ -4,7 +4,7 @@ import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
-import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
+import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser, intersectAllowedIds, isIdInBranch } from '../utils/branchScope.js';
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 1. COMMISSION REPORT AGAINST UNIVERSITY
@@ -528,11 +528,12 @@ export const getReregPaymentReport = asyncHandler(async (req: AuthRequest, res: 
 
   if (userCenterId) {
     invoiceWhere.centerId = userCenterId;
+  } else if (branchCenterIds !== null) {
+    const allowedCenters = intersectAllowedIds(centerId as string | undefined, branchCenterIds);
+    invoiceWhere.centerId = { in: allowedCenters };
   } else if (centerId && centerId !== 'all') {
     const cids = String(centerId).split(',').map(c => c.trim()).filter(Boolean);
     invoiceWhere.centerId = cids.length === 1 ? cids[0] : { in: cids };
-  } else if (branchCenterIds) {
-    invoiceWhere.centerId = { in: branchCenterIds };
   }
 
   if (dateFrom || dateTo) {
@@ -665,10 +666,10 @@ export const getReregPaymentReport = asyncHandler(async (req: AuthRequest, res: 
       } : {}),
       ...(userCenterId ? {
         studyCenterId: userCenterId
+      } : branchCenterIds !== null ? {
+        studyCenterId: { in: intersectAllowedIds(centerId as string | undefined, branchCenterIds) }
       } : centerId && centerId !== 'all' ? {
         studyCenterId: String(centerId).includes(',') ? { in: String(centerId).split(',').filter(Boolean) } : (centerId as string)
-      } : branchCenterIds ? {
-        studyCenterId: { in: branchCenterIds }
       } : {}),
       ...(programId && programId !== 'all' ? {
         programId: String(programId).includes(',') ? { in: String(programId).split(',').filter(Boolean) } : (programId as string)
@@ -1186,6 +1187,17 @@ export const getStudentLedgerDetails = asyncHandler(async (req: AuthRequest, res
     return;
   }
 
+  if (isBranchScopedUser(req.user)) {
+    const scope = await getBranchScope(req.user);
+    const inBranch =
+      isIdInBranch(enrollment.studyCenterId, scope.centerIds) ||
+      isIdInBranch(enrollment.student?.centerId, scope.centerIds);
+    if (!inBranch) {
+      res.status(403).json({ success: false, message: 'Access denied: student is outside your branch' });
+      return;
+    }
+  }
+
   const pfs = (enrollment.program?.programFeeStructure || (enrollment.program as any)?.programFeeStructures || []) as any[];
   const feeStruct = pfs.find(f => f.admissionSessionId === enrollment.sessionId && f.specialisation === enrollment.specialisation) ||
                     pfs.find(f => !f.admissionSessionId && f.specialisation === enrollment.specialisation) ||
@@ -1560,6 +1572,14 @@ export const getCenterLedgerDetails = asyncHandler(async (req: AuthRequest, res:
   if (req.user.role === 'center_admin' && req.user.studyCenterId && req.user.studyCenterId !== centerId) {
     res.status(403).json({ success: false, message: 'You can only view your own study center ledger' });
     return;
+  }
+
+  if (isBranchScopedUser(req.user)) {
+    const scope = await getBranchScope(req.user);
+    if (!isIdInBranch(centerId, scope.centerIds)) {
+      res.status(403).json({ success: false, message: 'Access denied: study center is outside your branch' });
+      return;
+    }
   }
 
   const center = await prisma.studyCenter.findFirst({

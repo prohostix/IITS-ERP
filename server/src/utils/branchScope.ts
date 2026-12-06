@@ -37,6 +37,31 @@ export function applyBranchManagerRole<T extends Record<string, any>>(user: T | 
 export const isBranchManager = (user: any): boolean => user?.role === 'branch_manager';
 
 /**
+ * Intersects an optional query-parameter ID list (comma-separated string or array)
+ * with a caller's allowed branch IDs so query params can ONLY narrow, never widen.
+ */
+export function intersectAllowedIds(
+  requested: string | string[] | undefined | null,
+  allowedIds: string[]
+): string[] {
+  if (!requested) return allowedIds;
+  const rawList = Array.isArray(requested)
+    ? requested
+    : String(requested).split(',');
+  const cleaned = rawList.map((v) => String(v).trim()).filter((v) => v && v !== 'all');
+  if (cleaned.length === 0) return allowedIds;
+  const allowedSet = new Set(allowedIds);
+  return cleaned.filter((id) => allowedSet.has(id));
+}
+
+export function isIdInBranch(
+  targetId: string | null | undefined,
+  allowedIds: string[]
+): boolean {
+  return Boolean(targetId && allowedIds.includes(targetId));
+}
+
+/**
  * Returns true if the user belongs to a specific branch and must be isolated
  * to that branch's data. Only Main Office (GLOBAL_ROLES or users with no
  * assigned branch) can see all branches.

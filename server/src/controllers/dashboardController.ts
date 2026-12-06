@@ -9,7 +9,7 @@ import {
 } from '../utils/metricsCounter.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope } from '../utils/branchScope.js';
+import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser, BranchScope } from '../utils/branchScope.js';
 
 export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Response) => {
   const organizationId = req.user.organizationId;
@@ -75,10 +75,24 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
   }
 
   let canonicalEmployeeIds: string[] = [];
+  let activeBranchScope: BranchScope | null = null;
   if (role !== 'superadmin') {
+    const isCallerBranchScoped = isBranchScopedUser(req.user);
+    if (isCallerBranchScoped) {
+      activeBranchScope = await getBranchScope(req.user);
+    } else if (branchId && branchId !== 'all') {
+      activeBranchScope = await getBranchScopeByBranchId(organizationId, branchId);
+    }
+
     const headcount = await getCanonicalHeadcount(prisma, organizationId);
-    metrics.totalEmployees = headcount.totalEmployees;
-    canonicalEmployeeIds = headcount.employeeIds;
+    if (activeBranchScope) {
+      const branchStaffSet = new Set(activeBranchScope.staffIds);
+      canonicalEmployeeIds = headcount.employeeIds.filter((id) => branchStaffSet.has(id));
+      metrics.totalEmployees = canonicalEmployeeIds.length;
+    } else {
+      metrics.totalEmployees = headcount.totalEmployees;
+      canonicalEmployeeIds = headcount.employeeIds;
+    }
 
     const studentWhere: any = { organizationId: organizationId };
     const enrollmentWhere: any = { organizationId: organizationId };
@@ -95,41 +109,15 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
       enrollmentWhere.sessionId = sessionId;
     }
 
-    const GLOBAL_ROLES = ['superadmin', 'org_admin', 'ceo', 'general_manager', 'project_manager'];
-    const userAssignedBranchId = !GLOBAL_ROLES.includes(role)
-      ? (req.user.branchId || req.user.designationRef?.branchId || null)
-      : null;
-
-    if (role === 'branch_manager' || Boolean(req.user.managedBranch)) {
-      const scope = await getBranchScope(req.user);
+    if (activeBranchScope) {
       studentAnd.push({
         OR: [
-          { centerId: { in: scope.centerIds } },
-          { enrollments: { some: { studyCenterId: { in: scope.centerIds } } } }
+          { centerId: { in: activeBranchScope.centerIds } },
+          { enrollments: { some: { studyCenterId: { in: activeBranchScope.centerIds } } } }
         ]
       });
-      enrollmentWhere.studyCenterId = { in: scope.centerIds };
-      centerWhere.id = { in: scope.centerIds };
-    } else if (userAssignedBranchId) {
-      const scope = await getBranchScopeByBranchId(organizationId, userAssignedBranchId);
-      studentAnd.push({
-        OR: [
-          { centerId: { in: scope.centerIds } },
-          { enrollments: { some: { studyCenterId: { in: scope.centerIds } } } }
-        ]
-      });
-      enrollmentWhere.studyCenterId = { in: scope.centerIds };
-      centerWhere.id = { in: scope.centerIds };
-    } else if (branchId && branchId !== 'all') {
-      const scope = await getBranchScopeByBranchId(organizationId, branchId);
-      studentAnd.push({
-        OR: [
-          { centerId: { in: scope.centerIds } },
-          { enrollments: { some: { studyCenterId: { in: scope.centerIds } } } }
-        ]
-      });
-      enrollmentWhere.studyCenterId = { in: scope.centerIds };
-      centerWhere.id = { in: scope.centerIds };
+      enrollmentWhere.studyCenterId = { in: activeBranchScope.centerIds };
+      centerWhere.id = { in: activeBranchScope.centerIds };
     }
 
     if (studentAnd.length > 0) {
@@ -183,7 +171,8 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
     metrics.totalOrganizations = await prisma.university.count({ where: { organizationId: organizationId } });
     
     // Pipeline stats with accurate enrollment statuses in the system
-    metrics.totalLeads = await prisma.lead.count({ where: { organizationId: organizationId } });
+    const leadScopeFilter = activeBranchScope ? { referredBy: { in: activeBranchScope.staffIds } } : {};
+    metrics.totalLeads = await prisma.lead.count({ where: { organizationId: organizationId, ...leadScopeFilter } });
     metrics.pendingApplications = await prisma.enrollment.count({ 
       where: { ...enrollmentWhere, status: { in: ['pending_doc_review', 'document_review', 'submitted'] } as any } 
     });
@@ -198,7 +187,7 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
     });
 
     // Compute per-branch breakdown for global Project Manager / Operations Admin / CEO (not branch-scoped staff)
-    if (!userAssignedBranchId && ['general_manager', 'project_manager', 'ops_admin', 'ops_sub_admin', 'ceo', 'org_admin'].includes(role)) {
+    if (!isCallerBranchScoped && ['general_manager', 'project_manager', 'ops_admin', 'ops_sub_admin', 'ceo', 'org_admin'].includes(role)) {
       const allBranches = await getAllBranchesScope(organizationId);
       const branchBreakdown = await Promise.all(allBranches.branches.map(async (b: any) => {
         const bScope = allBranches.branchScopes[b.id];
@@ -296,20 +285,43 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
     metrics.onLeave = attToday.onLeave;
     metrics.absentToday = attToday.absentToday;
 
-    metrics.pendingLeaves = await prisma.leaveRequest.count({ where: { organizationId: organizationId, status: 'pending' as any } });
-    metrics.pendingHRTada = await prisma.expenseClaim.count({ where: { organizationId: organizationId, status: 'pending' as any } });
-    metrics.totalVacancies = await prisma.vacancy.count({ where: { organizationId: organizationId, status: 'open' as any } });
+    metrics.pendingLeaves = await prisma.leaveRequest.count({
+      where: {
+        organizationId: organizationId,
+        status: 'pending' as any,
+        ...(activeBranchScope ? { userId: { in: activeBranchScope.staffIds } } : {})
+      }
+    });
+    metrics.pendingHRTada = await prisma.expenseClaim.count({
+      where: {
+        organizationId: organizationId,
+        status: 'pending' as any,
+        ...(activeBranchScope ? { employeeId: { in: activeBranchScope.staffIds } } : {})
+      }
+    });
+    metrics.totalVacancies = await prisma.vacancy.count({
+      where: {
+        organizationId: organizationId,
+        status: 'open' as any,
+        ...(activeBranchScope ? { departmentId: { in: activeBranchScope.deptIds } } : {})
+      }
+    });
   }
 
   if (['finance_admin', 'finance', 'ceo', 'org_admin'].includes(role)) {
+    const finEnrollmentFilter = activeBranchScope ? { studyCenterId: { in: activeBranchScope.centerIds } } : {};
+    const finInvoiceFilter = activeBranchScope ? { centerId: { in: activeBranchScope.centerIds } } : {};
+    const finExpenseFilter = activeBranchScope ? { employeeId: { in: activeBranchScope.staffIds } } : {};
+    const finCenterFilter = activeBranchScope ? { id: { in: activeBranchScope.centerIds } } : {};
+
     const enrollments = await prisma.enrollment.findMany({
-      where: { organizationId: organizationId },
+      where: { organizationId: organizationId, ...finEnrollmentFilter },
       select: { totalFee: true, payment: { select: { amount: true } }, status: true, createdAt: true }
     });
     const totalEnrollmentFee = enrollments.reduce((sum, e) => sum + (e.totalFee || 0), 0);
     const totalEnrollmentCollected = enrollments.reduce((sum, e) => sum + (e.payment?.amount || (e.status === 'enrolled' ? (e.totalFee || 0) : 0)), 0);
 
-    const invoices = await prisma.invoice.findMany({ where: { organizationId: organizationId, status: 'paid' as any }, select: { total: true, createdAt: true } });
+    const invoices = await prisma.invoice.findMany({ where: { organizationId: organizationId, status: 'paid' as any, ...finInvoiceFilter }, select: { total: true, createdAt: true } });
     const invoiceRevenue = invoices.reduce((sum, inv) => sum + inv.total, 0);
 
     metrics.totalRevenue = totalEnrollmentCollected + invoiceRevenue;
@@ -332,22 +344,30 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
     metrics.revenueGrowthPct =
       prevRev > 0 ? Number((((curRev - prevRev) / prevRev) * 100).toFixed(1)) : null;
     metrics.totalReceivables = totalEnrollmentFee;
-    metrics.pendingInvoices = await prisma.invoice.count({ where: { organizationId: organizationId, status: { in: ['draft', 'sent'] } } });
+    metrics.pendingInvoices = await prisma.invoice.count({ where: { organizationId: organizationId, status: { in: ['draft', 'sent'] }, ...finInvoiceFilter } });
     metrics.totalPayments = enrollments.filter(e => e.payment?.amount || e.status === 'enrolled').length;
-    metrics.pendingExpenses = await prisma.expenseClaim.count({ where: { organizationId: organizationId, status: 'hr_approved' as any } });
-    metrics.pendingWalletTopUps = await prisma.walletTopUp.count({ where: { organizationId: organizationId, status: 'pending' as any } });
-    metrics.pendingEnrollments = await prisma.enrollment.count({ where: { organizationId: organizationId, status: { in: ['pending_doc_review', 'document_review', 'pending_finance_review', 'payment_pending'] } } });
-    metrics.pendingCenters = await prisma.studyCenter.count({ where: { organizationId: organizationId, status: 'pending_payment' as any } });
+    metrics.pendingExpenses = await prisma.expenseClaim.count({ where: { organizationId: organizationId, status: 'hr_approved' as any, ...finExpenseFilter } });
+    metrics.pendingWalletTopUps = await prisma.walletTopUp.count({ where: { organizationId: organizationId, status: 'pending' as any, ...finEnrollmentFilter } });
+    metrics.pendingEnrollments = await prisma.enrollment.count({ where: { organizationId: organizationId, status: { in: ['pending_doc_review', 'document_review', 'pending_finance_review', 'payment_pending'] }, ...finEnrollmentFilter } });
+    metrics.pendingCenters = await prisma.studyCenter.count({ where: { organizationId: organizationId, status: 'pending_payment' as any, ...finCenterFilter } });
   }
 
   if (['sales_admin', 'sales_sub_admin', 'ceo'].includes(role)) {
-    metrics.totalLeads = await prisma.lead.count({ where: { organizationId: organizationId } });
-    metrics.convertedLeads = await prisma.lead.count({ where: { organizationId: organizationId, status: 'converted' as any } });
+    const salesLeadFilter = activeBranchScope ? { referredBy: { in: activeBranchScope.staffIds } } : {};
+    metrics.totalLeads = await prisma.lead.count({ where: { organizationId: organizationId, ...salesLeadFilter } });
+    metrics.convertedLeads = await prisma.lead.count({ where: { organizationId: organizationId, status: 'converted' as any, ...salesLeadFilter } });
   }
 
   if (role !== 'superadmin') {
     const taskWhere: any = { organizationId: organizationId };
-    if (role === 'employee') taskWhere.assignedTo = req.user.id;
+    if (role === 'employee') {
+      taskWhere.assignedTo = req.user.id;
+    } else if (activeBranchScope) {
+      taskWhere.OR = [
+        { assignedTo: { in: activeBranchScope.staffIds } },
+        { createdBy: { in: activeBranchScope.staffIds } }
+      ];
+    }
 
     metrics.pendingTasks = await prisma.task.count({ where: { ...taskWhere, status: 'pending' as any } });
     metrics.completedTasks = await prisma.task.count({ where: { ...taskWhere, status: 'completed' as any } });

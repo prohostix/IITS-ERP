@@ -744,6 +744,30 @@ export const getStudentInstallments = asyncHandler(async (req: AuthRequest, res:
     return;
   }
 
+  if (req.user.role !== 'superadmin' && student.organizationId !== req.user.organizationId) {
+    res.status(403).json({ success: false, message: 'Access denied: student belongs to another organization' });
+    return;
+  }
+
+  if (req.user.role === 'center_admin' && req.user.studyCenterId) {
+    const inCenter =
+      student.centerId === req.user.studyCenterId ||
+      (student.enrollments || []).some((e: any) => e.studyCenterId === req.user.studyCenterId);
+    if (!inCenter) {
+      res.status(403).json({ success: false, message: 'Access denied: student is outside your study center' });
+      return;
+    }
+  } else if (isBranchScopedUser(req.user)) {
+    const scope = await getBranchScope(req.user);
+    const inBranch =
+      scope.centerIds.includes(student.centerId) ||
+      (student.enrollments || []).some((e: any) => scope.centerIds.includes(e.studyCenterId));
+    if (!inBranch) {
+      res.status(403).json({ success: false, message: 'Access denied: student is outside your branch' });
+      return;
+    }
+  }
+
   // Fallback to enrollment sessionId if student sessionId is null
   const sessionId = student.sessionId || student.enrollments?.[0]?.sessionId || null;
 
