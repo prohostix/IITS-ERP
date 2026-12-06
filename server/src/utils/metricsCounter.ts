@@ -23,6 +23,18 @@ export interface CanonicalAttendanceToday {
 export const EXCLUDED_STAFF_ROLES = ['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'];
 
 /**
+ * Computes period-over-period percentage growth rounded to 1 decimal place.
+ * Returns null when there is no valid prior-period baseline (previous <= 0)
+ * so UI badges are hidden instead of showing invented numbers.
+ */
+export function computeGrowthPct(current: number, previous: number): number | null {
+  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous <= 0) {
+    return null;
+  }
+  return Number((((current - previous) / previous) * 100).toFixed(1));
+}
+
+/**
  * Single shared student counter used across CEO, Finance, Ops, HR, and Student panels.
  * Excludes test accounts so every dashboard agrees on exact student & dropout counts.
  */

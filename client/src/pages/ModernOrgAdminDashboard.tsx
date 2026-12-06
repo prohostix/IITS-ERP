@@ -59,8 +59,26 @@ import { cn } from '@/lib/utils';export function ModernOrgAdminDashboard({ initi
         badge="Enterprise Administration"
         description="Comprehensive management over organizational hierarchy, branches, academic programs, employees, and institutional pipelines."
         metrics={[
-          { label: 'Total Employees', value: metrics.totalEmployees || 0, change: '+12%', isPositive: true },
-          { label: 'Active Students', value: (metrics.totalStudents || 0).toLocaleString(), change: '+18.4%', isPositive: true },
+          {
+            label: 'Total Employees',
+            value: metrics.totalEmployees || 0,
+            ...(metrics.employeeGrowthPct !== null && metrics.employeeGrowthPct !== undefined
+              ? {
+                  change: `${metrics.employeeGrowthPct >= 0 ? '+' : ''}${metrics.employeeGrowthPct}%`,
+                  isPositive: metrics.employeeGrowthPct >= 0,
+                }
+              : {}),
+          },
+          {
+            label: 'Active Students',
+            value: (metrics.totalStudents || 0).toLocaleString(),
+            ...(metrics.studentGrowthPct !== null && metrics.studentGrowthPct !== undefined
+              ? {
+                  change: `${metrics.studentGrowthPct >= 0 ? '+' : ''}${metrics.studentGrowthPct}%`,
+                  isPositive: metrics.studentGrowthPct >= 0,
+                }
+              : {}),
+          },
           { label: 'Study Centers', value: metrics.totalCenters || 0, change: 'Branch Network', isPositive: true },
           { label: 'Partner Universities', value: metrics.totalOrganizations || 0, change: 'Accredited', isPositive: true },
         ]}
