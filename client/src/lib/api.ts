@@ -115,11 +115,6 @@ class ApiService {
     return response.data;
   }
 
-  async register(userData: any) {
-    const response = await this.api.post('/auth/register', userData);
-    return response.data;
-  }
-
   async getMe() {
     const response = await this.api.get('/auth/me');
     return response.data;

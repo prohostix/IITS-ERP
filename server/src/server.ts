@@ -131,7 +131,7 @@ const API_VERSION = process.env.API_VERSION || 'v1';
 app.use(`/api/${API_VERSION}/health`, healthRoutes);
 app.use('/health', healthRoutes);
 
-// Rate limiting (general API; stricter limits remain on /auth/login and /auth/register)
+// Rate limiting (general API; stricter limits remain on /auth/login)
 const limiter = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW || '15') * 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '600'),
