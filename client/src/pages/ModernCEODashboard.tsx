@@ -177,8 +177,12 @@ export function ModernCEODashboard({ initialTab, onNavigate }: { initialTab?: st
             <MetricCard
               title="Total Revenue"
               value={formatINRLakh(metrics.totalRevenue)}
-              trend={metrics.totalRevenue ? 'Live stream' : 'No data yet'}
-              trendType="up"
+              trend={
+                metrics.revenueGrowthPct !== null && metrics.revenueGrowthPct !== undefined
+                  ? `${metrics.revenueGrowthPct >= 0 ? '+' : ''}${metrics.revenueGrowthPct}%`
+                  : undefined
+              }
+              trendType={metrics.revenueGrowthPct !== null && metrics.revenueGrowthPct !== undefined && metrics.revenueGrowthPct < 0 ? 'down' : 'up'}
               icon={<DollarSign className="w-5 h-5" />}
               color="primary"
               onClick={() => handleTabChange('invoices')}
@@ -186,8 +190,12 @@ export function ModernCEODashboard({ initialTab, onNavigate }: { initialTab?: st
             <MetricCard
               title="Active Students"
               value={metrics.totalStudents?.toLocaleString() || '0'}
-              trend={metrics.totalStudents ? 'Verified' : 'No data yet'}
-              trendType="up"
+              trend={
+                metrics.studentGrowthPct !== null && metrics.studentGrowthPct !== undefined
+                  ? `${metrics.studentGrowthPct >= 0 ? '+' : ''}${metrics.studentGrowthPct}%`
+                  : undefined
+              }
+              trendType={metrics.studentGrowthPct !== null && metrics.studentGrowthPct !== undefined && metrics.studentGrowthPct < 0 ? 'down' : 'up'}
               icon={<GraduationCap className="w-5 h-5" />}
               color="success"
               onClick={() => handleTabChange('students')}
