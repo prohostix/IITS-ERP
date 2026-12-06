@@ -12,6 +12,7 @@ import {
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser, BranchScope } from '../utils/branchScope.js';
+import { resolveEffectiveBranchScope } from '../utils/teamPermissions.js';
 
 export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Response) => {
   const organizationId = req.user.organizationId;
@@ -79,9 +80,10 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
   let canonicalEmployeeIds: string[] = [];
   let activeBranchScope: BranchScope | null = null;
   if (role !== 'superadmin') {
-    const isCallerBranchScoped = isBranchScopedUser(req.user);
-    if (isCallerBranchScoped) {
-      activeBranchScope = await getBranchScope(req.user);
+    const effectiveScope = await resolveEffectiveBranchScope(req.user);
+    const isCallerBranchScoped = isBranchScopedUser(req.user) || Boolean(effectiveScope);
+    if (effectiveScope) {
+      activeBranchScope = effectiveScope;
     } else if (branchId && branchId !== 'all') {
       activeBranchScope = await getBranchScopeByBranchId(organizationId, branchId);
     }

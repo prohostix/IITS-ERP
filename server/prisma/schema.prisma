@@ -90,6 +90,7 @@ model Organization {
   candidates            Candidate[]
   shifts                Shift[]
   enrollmentDrafts      EnrollmentDraft[]
+  teamPermissions       TeamPermission[]
 
   @@index([status])
 }
@@ -260,7 +261,9 @@ model User {
   createdVisitors               Visitor[]              @relation("CreatedVisitorLogs")
   permissions                   Json?                  @default("[]")
 
-  refreshTokens             RefreshToken[]
+  refreshTokens                 RefreshToken[]
+  teamPermissionsManaged        TeamPermission[]       @relation("TeamPermissionAdmin")
+  teamPermissionsAssigned       TeamPermission[]       @relation("TeamPermissionSubAdmin")
   @@index([organizationId, role])
   @@index([departmentId])
   @@index([organizationId, status])
@@ -2144,4 +2147,24 @@ model RefreshToken {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+model TeamPermission {
+  id               String       @id @default(uuid())
+  orgId            String       @map("org_id")
+  adminUserId      String       @map("admin_user_id")
+  subAdminUserId   String       @map("sub_admin_user_id")
+  allowedBranchIds Json?        @map("allowed_branch_ids")
+  allowedSections  Json?        @map("allowed_sections")
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  organization     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  adminUser        User         @relation("TeamPermissionAdmin", fields: [adminUserId], references: [id], onDelete: Cascade)
+  subAdminUser     User         @relation("TeamPermissionSubAdmin", fields: [subAdminUserId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, subAdminUserId])
+  @@index([orgId])
+  @@index([adminUserId])
+  @@map("team_permissions")
 }

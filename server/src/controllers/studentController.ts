@@ -7,6 +7,7 @@ import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import { getCanonicalStudentCounts } from '../utils/metricsCounter.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
+import { checkSubAdminSection, resolveEffectiveBranchScope } from '../utils/teamPermissions.js';
 import bcrypt from 'bcryptjs';
 import { createNotification, broadcastNotification, getSalesChainForCenterOrEnrollment } from './notificationController.js';
 
@@ -24,15 +25,21 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
         { enrollments: { some: { studyCenterId: cid } } }
       ]
     });
-  } else if (isBranchScopedUser(req.user)) {
-    const scope = await getBranchScope(req.user);
-    andConditions.push({
-      OR: [
-        { centerId: { in: scope.centerIds } },
-        { enrollments: { some: { studyCenterId: { in: scope.centerIds } } } }
-      ]
-    });
-  } else if (req.query.branchId && req.query.branchId !== 'all') {
+  } else {
+    if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'students'))) {
+      res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+      return;
+    }
+    const effScope = await resolveEffectiveBranchScope(req.user);
+    if (effScope) {
+      const scope = effScope;
+      andConditions.push({
+        OR: [
+          { centerId: { in: scope.centerIds } },
+          { enrollments: { some: { studyCenterId: { in: scope.centerIds } } } }
+        ]
+      });
+    } else if (req.query.branchId && req.query.branchId !== 'all') {
     const branchIds = String(req.query.branchId).split(',').map(b => b.trim()).filter(Boolean);
     const scopes = await Promise.all(
       branchIds.map(bId => getBranchScopeByBranchId(req.user.organizationId, bId))
@@ -42,12 +49,13 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
       scope.centerIds.forEach(cid => branchCenterIds.add(cid));
     }
     const cids = Array.from(branchCenterIds);
-    andConditions.push({
-      OR: [
-        { centerId: { in: cids } },
-        { enrollments: { some: { studyCenterId: { in: cids } } } }
-      ]
-    });
+      andConditions.push({
+        OR: [
+          { centerId: { in: cids } },
+          { enrollments: { some: { studyCenterId: { in: cids } } } }
+        ]
+      });
+    }
   }
   
   if (req.query.status && req.query.status !== 'all') {
@@ -256,8 +264,13 @@ export const getStudent = asyncHandler(async (req: AuthRequest, res: Response) =
     return;
   }
 
-  if (isBranchScopedUser(req.user)) {
-    const scope = await getBranchScope(req.user);
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'students'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+  const stuDetailScope = await resolveEffectiveBranchScope(req.user);
+  if (stuDetailScope) {
+    const scope = stuDetailScope;
     const inBranch = scope.centerIds.includes(student.centerId) ||
       student.enrollments?.some((e: any) => scope.centerIds.includes(e.studyCenterId));
     if (!inBranch) {
@@ -757,14 +770,21 @@ export const getStudentInstallments = asyncHandler(async (req: AuthRequest, res:
       res.status(403).json({ success: false, message: 'Access denied: student is outside your study center' });
       return;
     }
-  } else if (isBranchScopedUser(req.user)) {
-    const scope = await getBranchScope(req.user);
-    const inBranch =
-      scope.centerIds.includes(student.centerId) ||
-      (student.enrollments || []).some((e: any) => scope.centerIds.includes(e.studyCenterId));
-    if (!inBranch) {
-      res.status(403).json({ success: false, message: 'Access denied: student is outside your branch' });
+  } else {
+    if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'students'))) {
+      res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
       return;
+    }
+    const instScope = await resolveEffectiveBranchScope(req.user);
+    if (instScope) {
+      const scope = instScope;
+      const inBranch =
+        scope.centerIds.includes(student.centerId) ||
+        (student.enrollments || []).some((e: any) => scope.centerIds.includes(e.studyCenterId));
+      if (!inBranch) {
+        res.status(403).json({ success: false, message: 'Access denied: student is outside your branch' });
+        return;
+      }
     }
   }
 
@@ -1360,11 +1380,15 @@ export const getStatusChangeRequests = asyncHandler(async (req: AuthRequest, res
   const { requestedStatus, status, branchId } = req.query;
   const where: any = { organizationId: req.user.organizationId };
 
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'students'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+  const srScope = req.user.role !== 'center_admin' ? await resolveEffectiveBranchScope(req.user) : null;
   if (req.user.role === 'center_admin') {
     where.student = { centerId: req.user.studyCenterId || '' };
-  } else if (isBranchScopedUser(req.user)) {
-    const scope = await getBranchScope(req.user);
-    where.student = { centerId: { in: scope.centerIds } };
+  } else if (srScope) {
+    where.student = { centerId: { in: srScope.centerIds } };
   } else if (branchId && branchId !== 'all') {
     const scope = await getBranchScopeByBranchId(req.user.organizationId, String(branchId));
     where.student = { centerId: { in: scope.centerIds } };

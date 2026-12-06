@@ -3,7 +3,8 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { getBranchScope, isBranchScopedUser, isIdInBranch } from '../utils/branchScope.js';
+import { getBranchScope, isBranchScopedUser, isIdInBranch, intersectAllowedIds } from '../utils/branchScope.js';
+import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPermissions.js';
 import { ensureOpenPositionInHierarchy } from './orgAdminController.js';
 import { emitToUser } from '../config/socket.js';
 import {
@@ -573,9 +574,14 @@ async function getHierarchySubordinateIds(organizationId: string, user: any): Pr
 }
 
 export const getLeaveRequests = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'hr_sub_admin' && !(await checkSubAdminSection(req.user, 'leaves'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const isGodMode = ['hr_admin', 'hr_sub_admin', 'org_admin', 'superadmin', 'ceo', 'general_manager', 'project_manager'].includes(req.user.role) ||
     (req.user.role === 'employee' && req.user.department?.type === 'hr');
   const whereClause: any = { organizationId: req.user.organizationId };
+  const subAdminPerm = await getSubAdminTeamPermission(req.user);
 
   // Non-HR managers strictly see leave requests of their Org Chart subordinates
   if (!isGodMode) {
@@ -593,8 +599,10 @@ export const getLeaveRequests = asyncHandler(async (req: AuthRequest, res: Respo
     whereClause.status = req.query.status;
   }
 
-  // Support ?userId= filter for admin drill-downs
-  if (req.query.userId && isGodMode) {
+  // Support ?userId= filter for admin drill-downs (narrow-only for team-permissioned sub-admins)
+  if (subAdminPerm?.scope) {
+    whereClause.userId = { in: intersectAllowedIds(req.query.userId as string | undefined, subAdminPerm.scope.staffIds) };
+  } else if (req.query.userId && isGodMode) {
     whereClause.userId = req.query.userId;
   }
 
@@ -613,7 +621,16 @@ export const getLeaveRequests = asyncHandler(async (req: AuthRequest, res: Respo
 });
 
 export const getLeaveRequest = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'hr_sub_admin' && !(await checkSubAdminSection(req.user, 'leaves'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const leave = await prisma.leaveRequest.findUnique({ where: { id: req.params.id } });
+  const subAdminPerm = await getSubAdminTeamPermission(req.user);
+  if (leave && subAdminPerm?.scope && !isIdInBranch(leave.userId, subAdminPerm.scope.staffIds)) {
+    res.status(403).json({ success: false, message: 'Access denied: leave request is outside your permitted branches' });
+    return;
+  }
   res.json({ success: true, data: leave });
 });
 
@@ -945,8 +962,16 @@ export const approveLeave = asyncHandler(async (req: AuthRequest, res: Response)
 export const deptApproveLeave = approveLeave;
 export const hrApproveLeave = approveLeave;
 export const getLeaveStats = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'hr_sub_admin' && !(await checkSubAdminSection(req.user, 'leaves'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+  const subAdminPerm = await getSubAdminTeamPermission(req.user);
   const leaves = await prisma.leaveRequest.findMany({
-    where: { organizationId: req.user.organizationId },
+    where: {
+      organizationId: req.user.organizationId,
+      ...(subAdminPerm?.scope ? { userId: { in: subAdminPerm.scope.staffIds } } : {}),
+    },
     select: { status: true, type: true }
   });
   const stats = {
@@ -982,7 +1007,18 @@ export const getMyLeaveBalance = asyncHandler(async (req: AuthRequest, res: Resp
   let targetUserId = req.user.id;
 
   if (requestedUserId && requestedUserId !== req.user.id) {
-    if (isBranchScopedUser(req.user)) {
+    const subAdminPerm = await getSubAdminTeamPermission(req.user);
+    if (subAdminPerm && ! (await checkSubAdminSection(req.user, 'leaves'))) {
+      res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+      return;
+    }
+    if (subAdminPerm?.scope) {
+      if (!isIdInBranch(requestedUserId, subAdminPerm.scope.staffIds)) {
+        res.status(403).json({ success: false, message: 'Access denied: user is outside your branch' });
+        return;
+      }
+      targetUserId = requestedUserId;
+    } else if (isBranchScopedUser(req.user)) {
       const scope = await getBranchScope(req.user);
       if (!isIdInBranch(requestedUserId, scope.staffIds)) {
         res.status(403).json({ success: false, message: 'Access denied: user is outside your branch' });

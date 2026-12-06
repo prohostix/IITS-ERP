@@ -43,6 +43,7 @@ import { NoticeBoardPanel } from '@/components/panels/NoticeBoardPanel';
 import { EmployeeActivityReportPanel } from '@/components/panels/EmployeeActivityReportPanel';
 import { SubDepartmentsPanel } from '@/components/panels/SubDepartmentsPanel';
 import { HiringPanel } from '@/components/panels/hr/HiringPanel';
+import { TeamPermissionsPanel } from '@/components/panels/TeamPermissionsPanel';
 import { ShiftPanel } from '@/components/panels/hr/ShiftPanel';
 import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
 import { LeaveApprovalsPanel } from '@/components/panels/hr/LeaveApprovalsPanel';
@@ -131,6 +132,8 @@ export function ModernHRDashboard({ initialTab, onNavigate: _onNavigate }: { ini
       case 'my-tada': return <TADAClaimsPanel key="my_tada" mode="employee" />;
       case 'subdepartments': return <SubDepartmentsPanel key="subdepartments" />;
       case 'notice-board': return <NoticeBoardPanel key="notice-board" />;
+      case 'team-permissions':
+        return user?.role === 'hr_admin' ? <TeamPermissionsPanel key="team-permissions" /> : <NotFoundPanel />;
       default: return <NotFoundPanel onGoHome={() => handleTabChange('overview')} />;
     }
   };
@@ -161,6 +164,7 @@ export function getHRNavItems(user?: any) {
     { id: 'leave-alloc', label: 'Leave Allocation' },
     { id: 'att-settings', label: 'Att. Settings' },
     { id: 'shift-settings', label: 'Shift Settings' },
+    ...(user?.role === 'hr_admin' ? [{ id: 'team-permissions', label: 'Team Permissions' }] : []),
     { id: '__recruitment_section', label: 'Recruitment', isSection: true },
     { id: 'hiring', label: 'Hiring & Recruitment' },
     { id: 'vacancies', label: 'Vacancies' },

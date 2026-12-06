@@ -6,10 +6,19 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import bcrypt from 'bcryptjs';
 import { resolveProgramFeeStructure } from '../utils/feeStructureHelper.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
+import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPermissions.js';
 
 export const getAllEnrollments = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'enrollments'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const { status, search } = req.query;
   const where: any = { organizationId: req.user.organizationId };
+  const subAdminPerm = await getSubAdminTeamPermission(req.user);
+  if (subAdminPerm?.scope) {
+    where.studyCenterId = { in: subAdminPerm.scope.centerIds };
+  }
 
   if (status) {
     where.status = status as string;

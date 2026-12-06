@@ -58,6 +58,7 @@ import commissionRoutes from './routes/commissionRoutes.js';
 import frontOfficeRoutes from './routes/frontOfficeRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import healthRoutes from './routes/healthRoutes.js';
+import teamPermissionRoutes from './routes/teamPermissionRoutes.js';
 
 const app: Application = express();
 app.set('trust proxy', 1);
@@ -180,6 +181,7 @@ app.use(`/api/${API_VERSION}/backups`, backupRoutes);
 app.use(`/api/${API_VERSION}/commissions`, commissionRoutes);
 app.use(`/api/${API_VERSION}/front-office`, frontOfficeRoutes);
 app.use(`/api/${API_VERSION}/uploads`, uploadRoutes);
+app.use(`/api/${API_VERSION}/team-permissions`, teamPermissionRoutes);
 
 // Never mount debug routes in production
 if (process.env.NODE_ENV !== 'production') {

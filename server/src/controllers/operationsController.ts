@@ -7,6 +7,7 @@ import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import { hashPassword, generateUserId } from '../utils/authUtils.js';
 import { mapFrontendToPrismaCourseType, mapPrismaToFrontendCourseType } from '../utils/courseTypeHelper.js';
 import { getBranchScope, resetBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
+import { checkSubAdminSection, resolveEffectiveBranchScope } from '../utils/teamPermissions.js';
 
 const getBranchUniversityFilter = (user: any) => {
   if (!isBranchScopedUser(user)) return null;
@@ -282,10 +283,14 @@ export const activateProgram = asyncHandler(async (req: AuthRequest, res: Respon
 
 // Study Centers
 export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'centers'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const where: any = { organizationId: req.user.organizationId };
-  if (isBranchScopedUser(req.user)) {
-    const scope = await getBranchScope(req.user);
-    where.id = { in: scope.centerIds };
+  const effScope = await resolveEffectiveBranchScope(req.user);
+  if (effScope) {
+    where.id = { in: effScope.centerIds };
   } else if (req.query.branchId && req.query.branchId !== 'all') {
     const scope = await getBranchScopeByBranchId(req.user.organizationId, req.query.branchId as string);
     where.id = { in: scope.centerIds };
@@ -335,9 +340,13 @@ export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Respon
   res.json({ success: true, count: mapped.length, ...pagination, pagination, data: mapped });
 });
 export const getStudyCenter = asyncHandler(async (req: AuthRequest, res: Response) => {
-  if (isBranchScopedUser(req.user)) {
-    const scope = await getBranchScope(req.user);
-    if (!scope.centerIds.includes(req.params.id)) {
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'centers'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+  const effScope = await resolveEffectiveBranchScope(req.user);
+  if (effScope) {
+    if (!effScope.centerIds.includes(req.params.id)) {
       res.status(403).json({ success: false, message: 'This study center is not in your branch' });
       return;
     }

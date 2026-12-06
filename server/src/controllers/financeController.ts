@@ -8,6 +8,8 @@ import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
 import { hashPassword, generateUserId } from '../utils/authUtils.js';
 import { calculateAndSyncTargets, filterTargets } from '../utils/targetHelper.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
+import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPermissions.js';
+import { isIdInBranch } from '../utils/branchScope.js';
 import { emitToUser } from '../config/socket.js';
 
 async function sendExpenseNotification(
@@ -42,17 +44,34 @@ async function sendExpenseNotification(
 
 // Invoices
 export const getInvoices = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'invoices'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+  const subAdminPerm = await getSubAdminTeamPermission(req.user);
   const invoices = await prisma.invoice.findMany({
-    where: { organizationId: req.user.organizationId },
+    where: {
+      organizationId: req.user.organizationId,
+      ...(subAdminPerm?.scope ? { centerId: { in: subAdminPerm.scope.centerIds } } : {}),
+    },
     include: { center: { select: { name: true } }, student: { select: { name: true } } },
     orderBy: { createdAt: 'desc' }
   });
   res.json({ success: true, count: invoices.length, data: invoices });
 });
 export const getInvoice = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'invoices'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const invoice = await prisma.invoice.findUnique({ where: { id: req.params.id } });
   if (!invoice) {
     res.status(404).json({ success: false, message: 'Invoice not found' });
+    return;
+  }
+  const subAdminPerm = await getSubAdminTeamPermission(req.user);
+  if (subAdminPerm?.scope && !isIdInBranch(invoice.centerId, subAdminPerm.scope.centerIds)) {
+    res.status(403).json({ success: false, message: 'Access denied: invoice is outside your permitted branches' });
     return;
   }
   res.json({ success: true, data: invoice });
@@ -236,6 +255,18 @@ export const getExpenses = asyncHandler(async (req: AuthRequest, res: Response) 
   const where: any = { organizationId: req.user.organizationId };
   if (mine === 'true' || !isPrivileged) {
     where.employeeId = req.user.id;
+  } else {
+    const subAdminPerm = await getSubAdminTeamPermission(req.user);
+    if (subAdminPerm) {
+      const sec = req.user.role === 'hr_sub_admin' ? 'tada' : 'expenses';
+      if (!(await checkSubAdminSection(req.user, sec))) {
+        res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+        return;
+      }
+      if (subAdminPerm.scope) {
+        where.employeeId = { in: subAdminPerm.scope.staffIds };
+      }
+    }
   }
   if (status && status !== 'all') {
     where.status = status;
@@ -254,8 +285,16 @@ export const getExpenses = asyncHandler(async (req: AuthRequest, res: Response) 
 });
 
 export const getHRTadaClaims = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'hr_sub_admin' && !(await checkSubAdminSection(req.user, 'tada'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const { status, claimType } = req.query as Record<string, string>;
   const where: any = { organizationId: req.user.organizationId };
+  const subAdminPerm = await getSubAdminTeamPermission(req.user);
+  if (subAdminPerm?.scope) {
+    where.employeeId = { in: subAdminPerm.scope.staffIds };
+  }
   if (status && status !== 'all') {
     where.status = status;
   }
