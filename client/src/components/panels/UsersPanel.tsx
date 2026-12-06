@@ -36,6 +36,7 @@ interface User {
   organizationId?: any;
   departmentId?: any;
   canAddPrograms?: boolean;
+  isMainOffice?: boolean;
   permissions?: string[];
   createdAt: string;
 }
@@ -77,6 +78,7 @@ export function UsersPanel() {
     organizationId: string;
     departmentId: string;
     canAddPrograms: boolean;
+    isMainOffice: boolean;
     permissions: string[];
   }>({
     name: '',
@@ -86,6 +88,7 @@ export function UsersPanel() {
     organizationId: '',
     departmentId: '',
     canAddPrograms: false,
+    isMainOffice: false,
     permissions: [],
   });
 
@@ -227,6 +230,7 @@ export function UsersPanel() {
       organizationId: currentUser?.role === 'superadmin' ? '' : (currentUser?.organizationId || ''),
       departmentId: '',
       canAddPrograms: false,
+      isMainOffice: false,
       permissions: [],
     });
     setIsDialogOpen(true);
@@ -242,6 +246,7 @@ export function UsersPanel() {
       organizationId: user.organizationId?.id || user.organizationId || currentUser?.organizationId || '',
       departmentId: user.departmentId?.id || user.departmentId || '',
       canAddPrograms: user.canAddPrograms || false,
+      isMainOffice: Boolean(user.isMainOffice),
       permissions: user.permissions || [],
     });
     setIsDialogOpen(true);
@@ -266,6 +271,15 @@ export function UsersPanel() {
       // Remove password if editing and password is empty
       if (editingUser && !payload.password) {
         delete (payload as any).password;
+      }
+
+      // Only superadmin / org_admin editing another user may send isMainOffice
+      const canEditMainOffice =
+        (currentUser?.role === 'superadmin' || currentUser?.role === 'org_admin') &&
+        Boolean(editingUser) &&
+        editingUser?.id !== currentUser?.id;
+      if (!canEditMainOffice) {
+        delete (payload as any).isMainOffice;
       }
 
 
@@ -669,6 +683,30 @@ export function UsersPanel() {
                   Can Add Programs against Universities
                 </Label>
               </div>
+
+              {(currentUser?.role === 'superadmin' || currentUser?.role === 'org_admin') &&
+                editingUser &&
+                editingUser.id !== currentUser?.id && (
+                <div className="flex items-start gap-2 pt-2">
+                  <input
+                    type="checkbox"
+                    id="isMainOffice"
+                    checked={formData.isMainOffice}
+                    onChange={(e) =>
+                      setFormData({ ...formData, isMainOffice: e.target.checked })
+                    }
+                    className="h-4 w-4 mt-0.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <div>
+                    <Label htmlFor="isMainOffice" className="text-sm font-medium cursor-pointer">
+                      Main Office (All Branches Access)
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Explicitly marks this staff member as Main Office so they can see all current and future branches when fail-closed mode is enabled.
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
             <DialogFooter className="p-6 pt-4 border-t bg-muted/20">
               <Button

@@ -61,21 +61,36 @@ export function isIdInBranch(
   return Boolean(targetId && allowedIds.includes(targetId));
 }
 
+export const isMainOfficeFailClosedEnabled = (): boolean =>
+  process.env.MAIN_OFFICE_FAIL_CLOSED === 'true';
+
+export const hasResolvedBranch = (user: any): boolean =>
+  Boolean(
+    user &&
+    (user.role === 'branch_manager' ||
+      user.managedBranch?.id ||
+      user.branchId ||
+      user.designationRef?.branchId)
+  );
+
 /**
- * Returns true if the user belongs to a specific branch and must be isolated
- * to that branch's data. Only Main Office (GLOBAL_ROLES or users with no
- * assigned branch) can see all branches.
+ * Returns true if the user must be isolated to a branch scope:
+ * - GLOBAL_ROLES always see all branches (isMainOffice marker or not).
+ * - student / center_admin use their own student/center scoping.
+ * - Non-global staff with a resolved branch are always scoped to that branch.
+ * - Non-global staff with NO resolved branch:
+ *   - see all branches when isMainOffice === true;
+ *   - when MAIN_OFFICE_FAIL_CLOSED=true and isMainOffice !== true, fail closed
+ *     (returns true here -> getBranchScope returns an empty scope with no centers/depts).
+ *   - when MAIN_OFFICE_FAIL_CLOSED is unset/false, legacy behavior is preserved.
  */
 export const isBranchScopedUser = (user: any): boolean => {
   if (!user) return false;
   if (GLOBAL_ROLES.includes(user.role)) return false;
   if (user.role === 'student' || user.role === 'center_admin') return false;
-  return Boolean(
-    user.role === 'branch_manager' ||
-    user.managedBranch?.id ||
-    user.branchId ||
-    user.designationRef?.branchId
-  );
+  if (hasResolvedBranch(user)) return true;
+  if (user.isMainOffice === true) return false;
+  return isMainOfficeFailClosedEnabled();
 };
 
 /**
