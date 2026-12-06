@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { getBranchScope, isBranchScopedUser, intersectAllowedIds } from '../utils/branchScope.js';
 
 // ─── Commission In (Expected / Received Commissions) ──────────────────────────
 
@@ -129,14 +130,16 @@ export const getCommissionOutList = asyncHandler(async (req: AuthRequest, res: R
   const { status } = req.query;
   const where: any = { organizationId: req.user.organizationId };
   
-  if (req.user.role === 'center_admin') {
-    where.studyCenterId = req.user.studyCenterId;
-  }
-
   if (status) {
     where.status = status;
   }
-  if (req.query.centerId) {
+
+  if (req.user.role === 'center_admin') {
+    where.studyCenterId = req.user.studyCenterId;
+  } else if (isBranchScopedUser(req.user)) {
+    const scope = await getBranchScope(req.user);
+    where.studyCenterId = { in: intersectAllowedIds(req.query.centerId as string | undefined, scope.centerIds) };
+  } else if (req.query.centerId) {
     where.studyCenterId = req.query.centerId as string;
   }
   if (req.query.universityId) {

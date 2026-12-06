@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { getBranchScope, isBranchScopedUser, isIdInBranch } from '../utils/branchScope.js';
 import { ensureOpenPositionInHierarchy } from './orgAdminController.js';
 import { emitToUser } from '../config/socket.js';
 import {
@@ -977,7 +978,29 @@ export const getMyLeaves = asyncHandler(async (req: AuthRequest, res: Response) 
 });
 
 export const getMyLeaveBalance = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const targetUserId = (req.query.userId as string) || req.user.id;
+  const requestedUserId = req.query.userId as string | undefined;
+  let targetUserId = req.user.id;
+
+  if (requestedUserId && requestedUserId !== req.user.id) {
+    if (isBranchScopedUser(req.user)) {
+      const scope = await getBranchScope(req.user);
+      if (!isIdInBranch(requestedUserId, scope.staffIds)) {
+        res.status(403).json({ success: false, message: 'Access denied: user is outside your branch' });
+        return;
+      }
+      targetUserId = requestedUserId;
+    } else {
+      const isPrivilegedHR =
+        ['superadmin', 'org_admin', 'ceo', 'general_manager', 'project_manager', 'hr_admin', 'hr_sub_admin'].includes(req.user.role) ||
+        req.user.department?.type === 'hr';
+      if (!isPrivilegedHR) {
+        res.status(403).json({ success: false, message: 'Access denied: cannot view another user leave balance' });
+        return;
+      }
+      targetUserId = requestedUserId;
+    }
+  }
+
   const balance = await computeUserLeaveBalance(targetUserId, req.user.organizationId);
   res.json({ success: true, data: balance });
 });
