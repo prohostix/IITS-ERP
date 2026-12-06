@@ -97,6 +97,7 @@ export const userCreateSchema = z
     assignedPrograms: strArray,
     assignedCenters: strArray,
     canAddPrograms: optBool,
+    isMainOffice: optBool,
     lateDeductionEnabled: optBool,
     isTest: optBool,
     joinDate: dateVal,

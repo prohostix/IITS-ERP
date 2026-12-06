@@ -260,6 +260,7 @@ model User {
   hostVisitors                  Visitor[]              @relation("HostVisitorLogs")
   createdVisitors               Visitor[]              @relation("CreatedVisitorLogs")
   permissions                   Json?                  @default("[]")
+  isMainOffice                  Boolean                @default(false)
 
   refreshTokens                 RefreshToken[]
   teamPermissionsManaged        TeamPermission[]       @relation("TeamPermissionAdmin")

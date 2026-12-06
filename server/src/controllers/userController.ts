@@ -264,6 +264,19 @@ export const updateUser = asyncHandler(async (req: AuthRequest, res: Response) =
     return;
   }
 
+  // Enforce admin-only control over isMainOffice (superadmin & org_admin only, never self)
+  const isMainOfficeRequested = req.body.isMainOffice !== undefined;
+  if (isMainOfficeRequested) {
+    if (req.user.role !== 'superadmin' && req.user.role !== 'org_admin') {
+      res.status(403).json({ success: false, message: 'Only Superadmin or Org Admin can set or clear Main Office access.' });
+      return;
+    }
+    if (userExists.id === req.user.id) {
+      res.status(403).json({ success: false, message: 'You cannot set or clear the Main Office marker on your own account.' });
+      return;
+    }
+  }
+
   // Sanitize allowed fields for User update to prevent Prisma unknown argument errors
   const allowedFields = [
     'userId', 'organizationId', 'departmentId', 'additionalDepartmentIds',
@@ -278,6 +291,9 @@ export const updateUser = asyncHandler(async (req: AuthRequest, res: Response) =
     if (req.body[key] !== undefined) {
       updateData[key] = req.body[key];
     }
+  }
+  if (isMainOfficeRequested) {
+    updateData.isMainOffice = Boolean(req.body.isMainOffice);
   }
 
   // If email is being updated, normalize and check uniqueness
@@ -365,6 +381,32 @@ export const updateUser = asyncHandler(async (req: AuthRequest, res: Response) =
       });
     } catch {
       // non-fatal
+    }
+  }
+
+  // Log audit if isMainOffice marker was changed
+  if (isMainOfficeRequested && Boolean(req.body.isMainOffice) !== Boolean(userExists.isMainOffice)) {
+    const auditOrgId = user.organizationId || req.user?.organizationId;
+    if (auditOrgId) {
+      try {
+        await prisma.auditLog.create({
+          data: {
+            organizationId: auditOrgId,
+            userId: req.user.id,
+            action: Boolean(req.body.isMainOffice) ? 'USER_MAIN_OFFICE_GRANTED' : 'USER_MAIN_OFFICE_REVOKED',
+            entityType: 'User',
+            entityId: user.id,
+            oldValue: { isMainOffice: Boolean(userExists.isMainOffice) },
+            newValue: {
+              isMainOffice: Boolean(req.body.isMainOffice),
+              changedBy: req.user.id,
+              changedAt: new Date().toISOString(),
+            },
+          },
+        });
+      } catch {
+        // non-fatal
+      }
     }
   }
 
