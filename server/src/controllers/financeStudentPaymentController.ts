@@ -4,8 +4,13 @@ import { AuthRequest } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
 import { getBranchScope, isBranchScopedUser, intersectAllowedIds } from '../utils/branchScope.js';
+import { checkSubAdminSection, resolveEffectiveBranchScope } from '../utils/teamPermissions.js';
 
 export const getStudentPaymentLogs = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (!(await checkSubAdminSection(req.user, 'student_payments'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const { search, universityId, programId, branchId, isNoWallet } = req.query;
 
   let where: any = { organizationId: req.user.organizationId };
@@ -22,8 +27,8 @@ export const getStudentPaymentLogs = asyncHandler(async (req: AuthRequest, res: 
   }
 
   if (programId && programId !== 'all') where.programId = programId as string;
-  if (isBranchScopedUser(req.user)) {
-    const scope = await getBranchScope(req.user);
+  const scope = await resolveEffectiveBranchScope(req.user);
+  if (scope) {
     const requestedCenter = (branchId && branchId !== 'all') ? String(branchId) : undefined;
     where.studyCenterId = { in: intersectAllowedIds(requestedCenter, scope.centerIds) };
   } else if (branchId && branchId !== 'all') {

@@ -3,6 +3,8 @@ import { Response } from 'express';
 import { AuthRequest, isPayrollAuthorizedUser } from '../middleware/auth.js';
 import { isTestAccount } from '../utils/testAccounts.js';
 import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
+import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPermissions.js';
+import { intersectAllowedIds, isIdInBranch } from '../utils/branchScope.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendEmail } from '../utils/mailer.js';
@@ -66,8 +68,17 @@ export const getPayrolls = asyncHandler(async (req: AuthRequest, res: Response) 
 
   if (!hasModuleAccess) {
     where.employeeId = req.user.id;
-  } else if (employeeId) {
-    where.employeeId = employeeId;
+  } else {
+    const subAdminPerm = await getSubAdminTeamPermission(req.user);
+    if (subAdminPerm && !(await checkSubAdminSection(req.user, 'payroll'))) {
+      res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+      return;
+    }
+    if (subAdminPerm?.scope) {
+      where.employeeId = { in: intersectAllowedIds(employeeId, subAdminPerm.scope.staffIds) };
+    } else if (employeeId) {
+      where.employeeId = employeeId;
+    }
   }
   // Note: Do NOT exclude status='resigned' here so resignation-month & historical payrolls are visible!
 
@@ -153,6 +164,18 @@ export const getPayroll = asyncHandler(async (req: AuthRequest, res: Response) =
   if (!isPayrollAuthorizedUser(req.user) && payroll.employeeId !== req.user.id) {
     res.status(403).json({ success: false, message: 'Not authorized to view this payroll record' });
     return;
+  }
+
+  if (payroll.employeeId !== req.user.id) {
+    const subAdminPerm = await getSubAdminTeamPermission(req.user);
+    if (subAdminPerm && !(await checkSubAdminSection(req.user, 'payroll'))) {
+      res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+      return;
+    }
+    if (subAdminPerm?.scope && !isIdInBranch(payroll.employeeId, subAdminPerm.scope.staffIds)) {
+      res.status(403).json({ success: false, message: 'Access denied: payroll record is outside your permitted branches' });
+      return;
+    }
   }
 
   const formatted = {

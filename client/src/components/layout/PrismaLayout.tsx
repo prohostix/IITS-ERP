@@ -180,7 +180,8 @@ export function PrismaLayout({
       case 'polls':
       case 'my_team': return <Users className={iconClass} />;
       case 'salary-config':
-      case 'att-settings': return <Settings className={iconClass} />;
+      case 'att-settings':
+      case 'team-permissions': return <Settings className={iconClass} />;
       case 'org-chart': return <GitBranch className={iconClass} />;
       case 'invite_links': return <TrendingUp className={iconClass} />;
       case 'escalations': return <FileText className={iconClass} />;

@@ -4,14 +4,24 @@ import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { getBranchScope, isBranchScopedUser, intersectAllowedIds } from '../utils/branchScope.js';
+import { checkSubAdminSection, resolveEffectiveBranchScope } from '../utils/teamPermissions.js';
 
 // ─── Commission In (Expected / Received Commissions) ──────────────────────────
 
 export const getCommissionInList = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (!(await checkSubAdminSection(req.user, 'commissions'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const { status } = req.query;
   const where: any = { organizationId: req.user.organizationId };
   if (status) {
     where.status = status;
+  }
+  const subAdminScope = req.user.role === 'finance_sub_admin' ? await resolveEffectiveBranchScope(req.user) : null;
+  if (subAdminScope) {
+    const allowedCenters = intersectAllowedIds(req.query.centerId as string | undefined, subAdminScope.centerIds);
+    where.enrollment = { ...(where.enrollment || {}), studyCenterId: { in: allowedCenters } };
   }
   if (req.query.universityId || req.query.centerId) {
     where.enrollment = {};
@@ -127,6 +137,10 @@ export const markCommissionInReceived = asyncHandler(async (req: AuthRequest, re
 // ─── Commission Out (Payouts to Centers) ──────────────────────────────────────
 
 export const getCommissionOutList = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (!(await checkSubAdminSection(req.user, 'commissions'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const { status } = req.query;
   const where: any = { organizationId: req.user.organizationId };
   
@@ -134,11 +148,11 @@ export const getCommissionOutList = asyncHandler(async (req: AuthRequest, res: R
     where.status = status;
   }
 
+  const effectiveScope = req.user.role !== 'center_admin' ? await resolveEffectiveBranchScope(req.user) : null;
   if (req.user.role === 'center_admin') {
     where.studyCenterId = req.user.studyCenterId;
-  } else if (isBranchScopedUser(req.user)) {
-    const scope = await getBranchScope(req.user);
-    where.studyCenterId = { in: intersectAllowedIds(req.query.centerId as string | undefined, scope.centerIds) };
+  } else if (effectiveScope) {
+    where.studyCenterId = { in: intersectAllowedIds(req.query.centerId as string | undefined, effectiveScope.centerIds) };
   } else if (req.query.centerId) {
     where.studyCenterId = req.query.centerId as string;
   }

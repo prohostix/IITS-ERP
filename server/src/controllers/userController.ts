@@ -6,12 +6,23 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import { hashPassword, generateUserId } from '../utils/authUtils.js';
 import { assignHireToHierarchyPosition } from './orgAdminController.js';
+import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPermissions.js';
+import { isIdInBranch } from '../utils/branchScope.js';
 
 export const getUsers = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'hr_sub_admin' && !(await checkSubAdminSection(req.user, 'employees'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const where: any = {};
   
   if (req.user.role !== 'superadmin') {
     where.organizationId = req.user.organizationId;
+  }
+
+  const subAdminPerm = await getSubAdminTeamPermission(req.user);
+  if (subAdminPerm?.scope) {
+    where.id = { in: subAdminPerm.scope.staffIds };
   }
 
   if (req.query.role) {
@@ -71,6 +82,10 @@ export const getUsers = asyncHandler(async (req: AuthRequest, res: Response) => 
 });
 
 export const getUser = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'hr_sub_admin' && !(await checkSubAdminSection(req.user, 'employees'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const user = await prisma.user.findUnique({
     where: { id: req.params.id },
     include: {
@@ -81,6 +96,12 @@ export const getUser = asyncHandler(async (req: AuthRequest, res: Response) => {
 
   if (!user) {
     res.status(404).json({ success: false, message: 'User not found' });
+    return;
+  }
+
+  const subAdminPerm = await getSubAdminTeamPermission(req.user);
+  if (subAdminPerm?.scope && !isIdInBranch(user.id, subAdminPerm.scope.staffIds)) {
+    res.status(403).json({ success: false, message: 'Access denied: user is outside your permitted branches' });
     return;
   }
 

@@ -3,9 +3,18 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPermissions.js';
 
 export const getWalletTopUps = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'wallet'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
   const where: any = { organizationId: req.user.organizationId };
+  const subAdminPerm = await getSubAdminTeamPermission(req.user);
+  if (subAdminPerm?.scope) {
+    where.studyCenterId = { in: subAdminPerm.scope.centerIds };
+  }
   if (req.query.status) where.status = req.query.status as string;
 
   const topUps = await prisma.walletTopUp.findMany({

@@ -6,7 +6,8 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { syncApprovedLeaveToAttendance } from './hrController.js';
 import { excludeTestAccounts } from '../utils/testAccounts.js';
 import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
-import { getBranchScope, isBranchScopedUser, isIdInBranch } from '../utils/branchScope.js';
+import { getBranchScope, isBranchScopedUser, isIdInBranch, intersectAllowedIds } from '../utils/branchScope.js';
+import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPermissions.js';
 
 const DEFAULT_HR_SETTINGS = {
   officeHours: {
@@ -390,7 +391,18 @@ export const getMonthlyLateSummary = asyncHandler(async (req: AuthRequest, res: 
   let targetUserId = req.user.id;
 
   if (requestedUserId && requestedUserId !== req.user.id) {
-    if (isBranchScopedUser(req.user)) {
+    const subAdminPerm = await getSubAdminTeamPermission(req.user);
+    if (subAdminPerm && !(await checkSubAdminSection(req.user, 'attendance'))) {
+      res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+      return;
+    }
+    if (subAdminPerm?.scope) {
+      if (!isIdInBranch(requestedUserId, subAdminPerm.scope.staffIds)) {
+        res.status(403).json({ success: false, message: 'Access denied: user is outside your branch' });
+        return;
+      }
+      targetUserId = requestedUserId;
+    } else if (isBranchScopedUser(req.user)) {
       const scope = await getBranchScope(req.user);
       if (!isIdInBranch(requestedUserId, scope.staffIds)) {
         res.status(403).json({ success: false, message: 'Access denied: user is outside your branch' });
@@ -475,13 +487,25 @@ export const getMonthlyLateSummary = asyncHandler(async (req: AuthRequest, res: 
 
 export const getAttendances = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { employeeId, userId, startDate, endDate, date, includeResigned } = req.query;
+  const targetUser = userId || employeeId;
+  const isSelfOnly = Boolean(targetUser && targetUser === req.user.id);
+  const subAdminPerm = !isSelfOnly ? await getSubAdminTeamPermission(req.user) : null;
+  if (subAdminPerm && req.user.role === 'hr_sub_admin' && !(await checkSubAdminSection(req.user, 'attendance'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+
   const where: any = {};
   if (req.user.organizationId) {
     where.organizationId = req.user.organizationId;
   }
 
-  const targetUser = userId || employeeId;
-  if (targetUser && targetUser !== 'all') {
+  if (subAdminPerm?.scope) {
+    where.userId = { in: intersectAllowedIds(targetUser as string | undefined, subAdminPerm.scope.staffIds) };
+    if (includeResigned !== 'true' && (!targetUser || targetUser === 'all')) {
+      where.user = { status: { not: 'resigned' } };
+    }
+  } else if (targetUser && targetUser !== 'all') {
     where.userId = targetUser as string;
   } else if (includeResigned !== 'true') {
     where.user = { status: { not: 'resigned' } };
@@ -665,6 +689,17 @@ export const getAttendanceById = asyncHandler(async (req: AuthRequest, res: Resp
   if (!attendance) {
     res.status(404).json({ success: false, message: 'Attendance record not found' });
     return;
+  }
+  if (attendance.userId !== req.user.id) {
+    const subAdminPerm = await getSubAdminTeamPermission(req.user);
+    if (subAdminPerm && req.user.role === 'hr_sub_admin' && !(await checkSubAdminSection(req.user, 'attendance'))) {
+      res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+      return;
+    }
+    if (subAdminPerm?.scope && !isIdInBranch(attendance.userId, subAdminPerm.scope.staffIds)) {
+      res.status(403).json({ success: false, message: 'Access denied: attendance record is outside your permitted branches' });
+      return;
+    }
   }
   const formatted = {
     ...attendance,

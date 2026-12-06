@@ -57,6 +57,7 @@ import { FinanceStudentLedgerPanel } from '@/components/panels/FinanceStudentLed
 import { FinanceCenterLedgerPanel } from '@/components/panels/FinanceCenterLedgerPanel';
 import { FinanceSalesUsersReportPanel } from '@/components/panels/FinanceSalesUsersReportPanel';
 import { FinanceRefundReportPanel } from '@/components/panels/FinanceRefundReportPanel';
+import { TeamPermissionsPanel } from '@/components/panels/TeamPermissionsPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
@@ -212,6 +213,16 @@ export function ModernFinanceDashboard({ initialTab, onNavigate: _onNavigate }: 
       case 'rereg_payment_report': return <FinanceReregPaymentReportPanel />;
       case 'sales_users_report': return <FinanceSalesUsersReportPanel />;
       case 'refund_report': return <FinanceRefundReportPanel />;
+      case 'team-permissions':
+        return user?.role === 'finance_admin' ? (
+          <TeamPermissionsPanel />
+        ) : (
+          <Card className="border-border/70">
+            <CardContent className="py-12 text-center text-muted-foreground">
+              Team Permissions settings are restricted to Finance Admin.
+            </CardContent>
+          </Card>
+        );
       default: return (
         <OverviewContent
           metrics={metrics} invoices={invoices} expenses={expenses}
@@ -290,6 +301,7 @@ export function getFinanceNavItems(isManager: boolean = true, user?: any) {
     { id: 'holidays', label: 'Holidays' },
     { id: 'notice-board', label: 'Notice Board' },
     { id: 'subdepartments', label: 'Sub-Departments' },
+    ...(user?.role === 'finance_admin' ? [{ id: 'team-permissions', label: 'Team Permissions' }] : []),
   ];
 }
 
