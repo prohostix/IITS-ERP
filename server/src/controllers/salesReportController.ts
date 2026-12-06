@@ -3,7 +3,7 @@ import type { Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import prisma from '../lib/prisma.js';
 import type { AuthRequest } from '../middleware/auth.js';
-import { getBranchScope, isBranchScopedUser } from '../utils/branchScope.js';
+import { getBranchScope, isBranchScopedUser, intersectAllowedIds } from '../utils/branchScope.js';
 import { calculateAndSyncTargets } from '../utils/targetHelper.js';
 
 const GLOBAL_AUTH_ROLES = ['superadmin', 'org_admin', 'ceo', 'general_manager', 'project_manager', 'ops_admin', 'ops_sub_admin', 'finance_admin'];
@@ -706,9 +706,15 @@ export const getTargetVsAchievementReport = asyncHandler(async (req: AuthRequest
 
   // Scoping
   let allowedStaffIds: string[] | null = null;
-  if (req.user.role === 'branch_manager' || (isGlobalAuth && isBranchScopedUser(req.user))) {
+  if (isBranchScopedUser(req.user)) {
     const scope = await getBranchScope(req.user);
-    allowedStaffIds = scope.staffIds;
+    if (req.user.role === 'branch_manager' || isGlobalAuth) {
+      allowedStaffIds = scope.staffIds;
+    } else {
+      const subordinateIds = getSubordinateIds(req.user.id);
+      const scopeSet = new Set(scope.staffIds);
+      allowedStaffIds = [req.user.id, ...subordinateIds].filter((id) => scopeSet.has(id));
+    }
   } else if (!isGlobalAuth) {
     const subordinateIds = getSubordinateIds(req.user.id);
     allowedStaffIds = [req.user.id, ...subordinateIds];
@@ -717,9 +723,8 @@ export const getTargetVsAchievementReport = asyncHandler(async (req: AuthRequest
   // Fetch targets
   const targetWhere: any = { organizationId };
   if (allowedStaffIds !== null) {
-    targetWhere.employeeId = { in: allowedStaffIds };
-  }
-  if (staffId && staffId !== 'all') {
+    targetWhere.employeeId = { in: intersectAllowedIds(staffId as string | undefined, allowedStaffIds) };
+  } else if (staffId && staffId !== 'all') {
     targetWhere.employeeId = staffId;
   }
   if (type && type !== 'all') {

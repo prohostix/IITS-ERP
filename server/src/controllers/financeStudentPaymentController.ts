@@ -3,6 +3,7 @@ import prisma from '../lib/prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
+import { getBranchScope, isBranchScopedUser, intersectAllowedIds } from '../utils/branchScope.js';
 
 export const getStudentPaymentLogs = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { search, universityId, programId, branchId, isNoWallet } = req.query;
@@ -21,7 +22,13 @@ export const getStudentPaymentLogs = asyncHandler(async (req: AuthRequest, res: 
   }
 
   if (programId && programId !== 'all') where.programId = programId as string;
-  if (branchId && branchId !== 'all') where.studyCenterId = branchId as string;
+  if (isBranchScopedUser(req.user)) {
+    const scope = await getBranchScope(req.user);
+    const requestedCenter = (branchId && branchId !== 'all') ? String(branchId) : undefined;
+    where.studyCenterId = { in: intersectAllowedIds(requestedCenter, scope.centerIds) };
+  } else if (branchId && branchId !== 'all') {
+    where.studyCenterId = branchId as string;
+  }
   
   if (universityId && universityId !== 'all') {
     where.program = { universityId: universityId as string };
