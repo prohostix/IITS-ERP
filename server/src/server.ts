@@ -9,6 +9,7 @@ import path from 'path';
 import { createServer } from 'http';
 import { connectDatabase } from './config/database.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { getPayrollAllowedEmails } from './middleware/auth.js';
 import { assertJwtConfig } from './utils/jwt.js';
 import { cookieParserMiddleware, csrfProtect } from './middleware/cookiesAndCsrf.js';
 import { requestLogger } from './utils/logger.js';
@@ -210,6 +211,12 @@ if (process.env.NODE_ENV !== 'test') {
 const PORT = process.env.PORT || 5000;
 
 const server = httpServer.listen(PORT, () => {
+  if (getPayrollAllowedEmails().length === 0) {
+    logger.warn({
+      msg: 'payroll_approvers_unset',
+      detail: 'PAYROLL_ALLOWED_USERS is unset or empty; Finance payroll approvals are disabled (fail-closed) until PAYROLL_ALLOWED_USERS is set.',
+    });
+  }
   console.log(`
 ╔═══════════════════════════════════════════════════════════╗
 ║                                                           ║

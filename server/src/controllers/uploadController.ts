@@ -5,6 +5,7 @@ import path from 'path';
 import prisma from '../lib/prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { getJwtSecret } from '../utils/jwt.js';
 
 const ORG_STAFF_ROLES = new Set([
   'org_admin',
@@ -27,7 +28,7 @@ const ORG_STAFF_ROLES = new Set([
 const SIGNED_URL_TTL_SECONDS = 300; // 5 minutes
 
 function getSigningKey(): string {
-  return process.env.JWT_SECRET || 'secret';
+  return getJwtSecret();
 }
 
 export function createUploadSignature(filename: string, exp: number): string {

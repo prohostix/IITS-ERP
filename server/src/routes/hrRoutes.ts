@@ -150,7 +150,7 @@ router.route('/holidays/:id')
   .put(authorize('hr_admin', 'hr_sub_admin', 'superadmin', 'org_admin', 'ceo'), validateBody(holidayUpdateSchema), updateHoliday)
   .delete(authorize('hr_admin', 'hr_sub_admin', 'superadmin', 'org_admin', 'ceo'), deleteHoliday);
 
-// Salary Configuration — Restricted exclusively to Payroll Authorized Users (Shaju Sir & Pramod Sir)
+// Salary Configuration — Restricted exclusively to Payroll Authorized Users
 router.get('/salary-configs', requirePayrollAccess, getSalaryConfigs);
 router.route('/salary-configs/:userId')
   .get(requirePayrollAccess, getSalaryConfig)

@@ -48,14 +48,14 @@ export const getPayrolls = asyncHandler(async (req: AuthRequest, res: Response) 
   const { month, status, employeeId } = req.query as { month?: string; status?: string; employeeId?: string };
   const hasModuleAccess = isPayrollAuthorizedUser(req.user);
 
-  // If not an authorized Payroll user (Shaju Sir / Pramod Sir), only allow self-payslip lookup if requested
+  // If not an authorized Payroll user, only allow self-payslip lookup if requested
   if (!hasModuleAccess) {
     if (employeeId && employeeId === req.user.id) {
       // Personal payslip view
     } else {
       res.status(403).json({
         success: false,
-        message: 'Payroll module access is restricted exclusively to Shaju Sir and Pramod Sir.',
+        message: 'Payroll module access is restricted exclusively to authorized Payroll personnel.',
       });
       return;
     }

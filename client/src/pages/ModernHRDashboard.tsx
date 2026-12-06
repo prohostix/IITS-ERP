@@ -105,7 +105,7 @@ export function ModernHRDashboard({ initialTab, onNavigate: _onNavigate }: { ini
           return (
             <Card className="border-border/70">
               <CardContent className="py-12 text-center text-muted-foreground">
-                Payroll module access is restricted exclusively to authorized Finance leadership (Shaju Sir &amp; Pramod Sir).
+                Payroll module access is restricted exclusively to authorized Finance leadership.
               </CardContent>
             </Card>
           );

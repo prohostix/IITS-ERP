@@ -220,11 +220,11 @@ router.get('/university-fees/batches', authorize('finance_admin', 'finance_sub_a
 router.get('/university-fees/transaction/:identifier', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo', 'ops_admin', 'ops_sub_admin'), getUniversityFeeTransactionDetails);
 router.post('/university-fees/:id/pay', authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), upload.single('screenshot'), validateBody(payUniversityFeeSchema), payUniversityFee);
 
-// Salary Config Approval — Restricted exclusively to Shaju Sir & Pramod Sir
+// Salary Config Approval — Restricted exclusively to configured Finance Payroll Approvers
 router.get('/salary-configs', requirePayrollFinanceApprover, getFinanceSalaryConfigs);
 router.put('/salary-configs/:id/approve', requirePayrollFinanceApprover, validateBody(actionRemarksSchema), approveSalaryConfig);
 
-// Payroll Batches — Viewable by HR & Finance Payroll Approvers; Approval/Disbursement strictly Shaju Sir & Pramod Sir
+// Payroll Batches — Viewable by HR & Finance Payroll Approvers; Approval/Disbursement strictly configured Finance Payroll Approvers
 router.get('/payroll-batches', requirePayrollAccess, getPayrollBatches);
 router.get('/payroll-batches/:id', requirePayrollAccess, getPayrollBatch);
 router.post('/payroll-batches/:id/approve', requirePayrollFinanceApprover, validateBody(payrollBatchApproveSchema), financeApprovePayrollBatch);

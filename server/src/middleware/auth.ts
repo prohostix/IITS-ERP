@@ -148,27 +148,21 @@ export const authorize = (...roles: string[]) => {
   };
 };
 
-// Exclusive Finance Payroll Approvers: strictly Shaju Sir & Pramod Sir
-export const isPayrollFinanceApprover = (user: any): boolean => {
-  if (!user) return false;
-  const email = String(user.email || '').trim().toLowerCase();
-  const name = String(user.name || '').trim().toLowerCase();
-
-  const allowedEnv = (process.env.PAYROLL_ALLOWED_USERS || '')
+// Exclusive Finance Payroll Approvers: configured strictly via PAYROLL_ALLOWED_USERS (fail-closed when unset)
+export const getPayrollAllowedEmails = (): string[] =>
+  (process.env.PAYROLL_ALLOWED_USERS || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
-  if (allowedEnv.length > 0 && (allowedEnv.includes(email) || allowedEnv.includes(name))) {
-    return true;
-  }
 
-  const allowedEmails = [
-    'accountsmanager@iitseducation.org', // Shaju A
-    'groupaccounts@iitseducation.org',   // Pramod P P
-  ];
-  if (allowedEmails.includes(email)) return true;
+export const isPayrollFinanceApprover = (user: any): boolean => {
+  if (!user) return false;
+  const email = String(user.email || '').trim().toLowerCase();
+  if (!email) return false;
 
-  return /\bshaju\b/i.test(name) || /\bpramod\b/i.test(name);
+  const allowedEmails = getPayrollAllowedEmails();
+  if (allowedEmails.length === 0) return false;
+  return allowedEmails.includes(email);
 };
 
 // HR Payroll Team: HR Admins, HR Sub-Admins, and HR Department Employees
@@ -188,7 +182,7 @@ export const isHRPayrollUser = (user: any): boolean => {
   return false;
 };
 
-// Payroll Module Authorization: HR (Admins & HR Employees) + Shaju Sir & Pramod Sir
+// Payroll Module Authorization: HR (Admins & HR Employees) + configured Finance Payroll Approvers
 export const isPayrollAuthorizedUser = (user: any): boolean => {
   return isPayrollFinanceApprover(user) || isHRPayrollUser(user);
 };
@@ -197,7 +191,7 @@ export const requirePayrollAccess = (req: AuthRequest, res: Response, next: Next
   if (!req.user || !isPayrollAuthorizedUser(req.user)) {
     res.status(403).json({
       success: false,
-      message: 'Payroll module access is restricted to HR team, Shaju Sir, and Pramod Sir.'
+      message: 'Payroll module access is restricted to the HR team and authorized Finance payroll approvers.'
     });
     return;
   }
@@ -208,7 +202,7 @@ export const requirePayrollFinanceApprover = (req: AuthRequest, res: Response, n
   if (!req.user || !isPayrollFinanceApprover(req.user)) {
     res.status(403).json({
       success: false,
-      message: 'Finance payroll approval & disbursement is restricted exclusively to Shaju Sir and Pramod Sir.'
+      message: 'Finance payroll approval & disbursement is restricted exclusively to authorized Finance payroll approvers.'
     });
     return;
   }

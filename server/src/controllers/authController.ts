@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { Response } from 'express';
-import { AuthRequest } from '../middleware/auth.js';
+import { AuthRequest, isPayrollFinanceApprover } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import {
   generateToken,
@@ -248,6 +248,7 @@ export const login = asyncHandler(async (req: AuthRequest, res: Response) => {
         subDepartment: user.subDepartment,
         managedDepartments: (user as any).managedDepartments || [],
         isDepartmentManager,
+      isPayrollApprover: isPayrollFinanceApprover(user),
         ...(centerStatus !== null && { centerStatus }),
       },
       token,
@@ -281,6 +282,7 @@ export const getMe = asyncHandler(async (req: AuthRequest, res: Response) => {
       ...user,
       designation: user?.designation || (user as any)?.designationRef?.title,
       isDepartmentManager,
+      isPayrollApprover: isPayrollFinanceApprover(user),
     },
   });
 });
