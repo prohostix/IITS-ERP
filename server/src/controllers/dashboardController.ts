@@ -100,13 +100,14 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
     const empNowMs = Date.now();
     const empCurStart = new Date(empNowMs - 30 * 24 * 60 * 60 * 1000);
     const empPrevStart = new Date(empNowMs - 60 * 24 * 60 * 60 * 1000);
+    const empBranchFilter = activeBranchScope ? { id: { in: activeBranchScope.staffIds } } : {};
     const [curNewStaff, prevNewStaff] = await Promise.all([
       prisma.user.findMany({
-        where: { organizationId, status: 'active', role: { notIn: EXCLUDED_STAFF_ROLES }, createdAt: { gte: empCurStart } },
+        where: { organizationId, status: 'active', role: { notIn: EXCLUDED_STAFF_ROLES }, createdAt: { gte: empCurStart }, ...empBranchFilter },
         select: { id: true, name: true, email: true, userId: true },
       }),
       prisma.user.findMany({
-        where: { organizationId, status: 'active', role: { notIn: EXCLUDED_STAFF_ROLES }, createdAt: { gte: empPrevStart, lt: empCurStart } },
+        where: { organizationId, status: 'active', role: { notIn: EXCLUDED_STAFF_ROLES }, createdAt: { gte: empPrevStart, lt: empCurStart }, ...empBranchFilter },
         select: { id: true, name: true, email: true, userId: true },
       }),
     ]);
