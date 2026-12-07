@@ -115,13 +115,54 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
     }
   };
 
+  const [statusFilter, setStatusFilter] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem('erp_persist_filters_study_centers_panel');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return parsed.status || 'all';
+      }
+    } catch (e) {}
+    return 'all';
+  });
+
+  const setStatus = (val: string) => {
+    setStatusFilter(val);
+    try {
+      const raw = localStorage.getItem('erp_persist_filters_study_centers_panel');
+      const existing = raw ? JSON.parse(raw) : {};
+      localStorage.setItem('erp_persist_filters_study_centers_panel', JSON.stringify({ ...existing, status: val }));
+    } catch (e) {}
+  };
+
   const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 50, total: 0, totalPages: 1 });
+  const [statusCounts, setStatusCounts] = useState<{ total: number; active: number; pending: number; deactive: number } | null>(null);
+
+  const fetchCenterCounts = useCallback(async () => {
+    try {
+      const params = new URLSearchParams();
+      if (universityFilter && universityFilter !== 'all') params.set('universityId', universityFilter);
+      const qs = params.toString();
+      const res = await api.get(`/operations/centers/counts${qs ? `?${qs}` : ''}`);
+      const d = res.data?.data || res.data;
+      if (d && typeof d.total === 'number') {
+        setStatusCounts({
+          total: d.total,
+          active: d.active ?? 0,
+          pending: d.pending ?? 0,
+          deactive: d.deactive ?? 0,
+        });
+      }
+    } catch (_err) {
+    }
+  }, [universityFilter]);
 
   const fetchCenters = useCallback(async (targetPage: number = 1) => {
     setLoading(true);
     try {
       const params = new URLSearchParams({ page: String(targetPage), limit: '50' });
       if (universityFilter && universityFilter !== 'all') params.set('universityId', universityFilter);
+      if (statusFilter && statusFilter !== 'all') params.set('status', statusFilter);
       const res = await api.get(`/operations/centers?${params.toString()}`);
       setCenters(res.data.data || []);
       if (res.data.pagination) setPagination(res.data.pagination);
@@ -129,7 +170,7 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
     } finally {
       setLoading(false);
     }
-  }, [universityFilter]);
+  }, [universityFilter, statusFilter]);
 
   const fetchUniversities = useCallback(async () => {
     try {
@@ -140,12 +181,19 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
   }, []);
 
   useEffect(() => {
-    fetchCenters();
+    fetchCenters(1);
+  }, [fetchCenters]);
+
+  useEffect(() => {
+    fetchCenterCounts();
+  }, [fetchCenterCounts]);
+
+  useEffect(() => {
     fetchUniversities();
     api.get('/sales/team-members')
       .then(res => setTeam(res.data.data || []))
       .catch(() => setTeam([]));
-  }, [fetchCenters, fetchUniversities]);
+  }, [fetchUniversities]);
 
   const downloadTemplate = () => {
     const templateData = [
@@ -260,7 +308,8 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
       const res = await api.post('/operations/centers/bulk-import', { centers: centersWithSales });
       setImportSummary(res.data.data);
       toast.success(`Successfully imported ${res.data.data.successCount} study centers`);
-      fetchCenters();
+      fetchCenters(pagination.page);
+      fetchCenterCounts();
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Bulk import failed');
     } finally {
@@ -288,7 +337,8 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
       }
       setDialogOpen(false);
       resetForm();
-      fetchCenters();
+      fetchCenters(pagination.page);
+      fetchCenterCounts();
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to save center');
     }
@@ -348,7 +398,8 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
     try {
       await api.delete(`/operations/centers/${id}`);
       toast.success('Study center deleted successfully');
-      fetchCenters();
+      fetchCenters(pagination.page);
+      fetchCenterCounts();
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to delete study center');
     }
@@ -359,7 +410,8 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
     try {
       await api.put(`/operations/centers/${center.id}/approve`);
       toast.success(`Study Center "${center.name}" approved and activated!`);
-      fetchCenters();
+      fetchCenters(pagination.page);
+      fetchCenterCounts();
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to approve center');
     }
@@ -393,27 +445,15 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
   const [branchFilter, setBranchFilter] = useState<string>('all');
   const [branchSort, setBranchSort] = useState<'name_asc' | 'name_desc' | 'count_desc' | 'count_asc'>('name_asc');
 
-  const [statusFilter, setStatusFilter] = useState<string>(() => {
-    try {
-      const raw = localStorage.getItem('erp_persist_filters_study_centers_panel');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return parsed.status || 'all';
-      }
-    } catch (e) {}
-    return 'all';
-  });
-
-  const setStatus = (val: string) => {
-    setStatusFilter(val);
-    try {
-      const raw = localStorage.getItem('erp_persist_filters_study_centers_panel');
-      const existing = raw ? JSON.parse(raw) : {};
-      localStorage.setItem('erp_persist_filters_study_centers_panel', JSON.stringify({ ...existing, status: val }));
-    } catch (e) {}
-  };
-
   const centerStatusCounts = useMemo(() => {
+    if (statusCounts) {
+      return {
+        total: statusFilter === 'all' ? pagination.total : statusCounts.total,
+        active: statusCounts.active,
+        pending: statusCounts.pending,
+        deactive: statusCounts.deactive,
+      };
+    }
     let act = 0;
     let pen = 0;
     let deact = 0;
@@ -423,8 +463,8 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
       else if (['pending', 'pending_verification', 'pending_payment'].includes(st)) pen++;
       else if (['inactive', 'suspended', 'deactive', 'rejected'].includes(st)) deact++;
     });
-    return { total: centers.length, active: act, pending: pen, deactive: deact };
-  }, [centers]);
+    return { total: pagination.total, active: act, pending: pen, deactive: deact };
+  }, [statusCounts, statusFilter, pagination.total, centers]);
 
   // Group centers by branchName
   const branchGroups = useMemo(() => {
@@ -664,7 +704,7 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
         <CardHeader>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <CardTitle>
-              Study Centers ({centers.length} total · {Object.keys(branchGroups).filter(k => k !== '__unassigned__').length} branches)
+              Study Centers ({pagination.total} total · {Object.keys(branchGroups).filter(k => k !== '__unassigned__').length} branches on this page)
             </CardTitle>
             <div className="flex flex-col sm:flex-row flex-wrap gap-2 items-center">
               {!user?.branchId && !(user as any)?.designationRef?.branchId && !['branch_manager', 'center_admin', 'sales', 'sales_admin', 'sales_sub_admin', 'bde', 'bda', 'team_leader', 'counselor'].includes(user?.role || '') && existingBranchNames.length > 1 && (
@@ -850,6 +890,11 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
                 })}
             </div>
           )}
+          <PaginationBar
+            pagination={pagination}
+            onPageChange={(nextPage) => fetchCenters(nextPage)}
+            className="mt-4 border-t pt-4"
+          />
         </CardContent>
       </Card>
 
