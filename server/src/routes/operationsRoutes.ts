@@ -14,6 +14,7 @@ import {
   deleteProgram,
   activateProgram,
   getStudyCenters,
+  getStudyCenterCounts,
   getStudyCenter,
   createStudyCenter,
   updateStudyCenter,
@@ -90,6 +91,9 @@ router.put('/centers/:id/verify', authorize('org_admin', 'superadmin', 'ceo', 'g
 
 // Study Centers Bulk Import
 router.post('/centers/bulk-import', authorize('org_admin', 'superadmin', 'ops_admin', 'ops_sub_admin', 'sales_admin', 'sales_sub_admin', 'branch_manager'), validateBody(bulkImportCentersSchema), bulkImportStudyCenters);
+
+// Study Center status counts (must be before /centers/:id)
+router.get('/centers/counts', getStudyCenterCounts);
 
 // Branch-level settings (must be before /centers/:id)
 router.put('/centers/branch-settings', authorize('org_admin', 'superadmin'), validateBody(branchSettingsSchema), updateBranchSettings);

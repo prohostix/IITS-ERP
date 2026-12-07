@@ -281,12 +281,10 @@ export const activateProgram = asyncHandler(async (req: AuthRequest, res: Respon
   res.json({ success: true, data: { ...program, _id: program.id } });
 });
 
-// Study Centers
-export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Response) => {
-  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'centers'))) {
-    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
-    return;
-  }
+export const PENDING_CENTER_STATUSES = ['pending', 'pending_verification', 'pending_payment'];
+export const DEACTIVE_CENTER_STATUSES = ['inactive', 'suspended', 'deactive', 'rejected'];
+
+export async function buildStudyCentersWhere(req: AuthRequest) {
   const where: any = { organizationId: req.user.organizationId };
   const effScope = await resolveEffectiveBranchScope(req.user);
   if (effScope) {
@@ -295,8 +293,59 @@ export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Respon
     const scope = await getBranchScopeByBranchId(req.user.organizationId, req.query.branchId as string);
     where.id = { in: scope.centerIds };
   }
-  if (req.query.universityId) {
+  if (req.query.universityId && req.query.universityId !== 'all') {
     where.universityIds = { has: req.query.universityId as string };
+  }
+  return where;
+}
+
+export function aggregateStudyCenterStatusCounts(
+  groups: Array<{ status: string | null; _count: { _all: number } }>
+) {
+  let total = 0;
+  let active = 0;
+  let pending = 0;
+  let deactive = 0;
+  for (const row of groups) {
+    const count = row._count?._all ?? 0;
+    total += count;
+    const st = (row.status || '').toLowerCase();
+    if (st === 'active') active += count;
+    else if (PENDING_CENTER_STATUSES.includes(st)) pending += count;
+    else if (DEACTIVE_CENTER_STATUSES.includes(st)) deactive += count;
+  }
+  return { total, active, pending, deactive };
+}
+
+// Study Centers
+export const getStudyCenterCounts = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'centers'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+  const where = await buildStudyCentersWhere(req);
+  const grouped = await prisma.studyCenter.groupBy({
+    by: ['status'],
+    where,
+    _count: { _all: true },
+  });
+  const counts = aggregateStudyCenterStatusCounts(grouped);
+  res.json({ success: true, ...counts, data: counts });
+});
+
+export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'centers'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+  const where = await buildStudyCentersWhere(req);
+  const statusParam = typeof req.query.status === 'string' ? req.query.status.toLowerCase() : '';
+  if (statusParam === 'active') {
+    where.status = 'active';
+  } else if (statusParam === 'pending') {
+    where.status = { in: PENDING_CENTER_STATUSES };
+  } else if (statusParam === 'deactive') {
+    where.status = { in: DEACTIVE_CENTER_STATUSES };
   }
   const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
   const [centers, total, allBranchesScope] = await Promise.all([
