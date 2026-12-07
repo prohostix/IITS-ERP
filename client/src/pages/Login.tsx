@@ -50,7 +50,7 @@ export function Login() {
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-2">
               <label htmlFor="email" className="block text-sm font-medium text-[#374151]">
-                Email
+                Email or User ID
               </label>
               <Input
                 id="email"

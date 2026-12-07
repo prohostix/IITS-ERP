@@ -293,5 +293,7 @@ test('Client payload contract: .strict() still rejects unknown fields and bad mo
     assert.equal(res.success, false, `Schema for ${name} must reject unknown fields`);
   }
   assert.equal(walletTopUpSchema.safeParse({ amount: -100 }).success, false);
-  assert.equal(authLoginSchema.safeParse({ email: 'not-an-email', password: 'x' }).success, false);
+  assert.equal(authLoginSchema.safeParse({ email: 'not an email', password: 'x' }).success, false);
+  assert.equal(authLoginSchema.safeParse({ email: 'bad<>id', password: 'x' }).success, false);
+  assert.equal(authLoginSchema.safeParse({ email: 'IITSRPS0141', password: 'x' }).success, true);
 });

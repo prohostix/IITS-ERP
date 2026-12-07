@@ -38,9 +38,19 @@ export const authRegisterSchema = z
   })
   .strict();
 
+const LOGIN_USER_ID_REGEX = /^[A-Za-z0-9-]{3,30}$/;
+
 export const authLoginSchema = z
   .object({
-    email: emailStr,
+    email: z
+      .string()
+      .trim()
+      .min(1)
+      .max(254)
+      .refine(
+        (val) => z.string().email().safeParse(val).success || LOGIN_USER_ID_REGEX.test(val),
+        { message: 'Enter a valid email address or User ID' }
+      ),
     password: z.string().min(1),
   })
   .strict();
