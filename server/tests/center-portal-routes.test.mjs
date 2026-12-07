@@ -99,16 +99,49 @@ test('Every sidebar nav id canonicalizes and resolves via TABLE_TO_TAB to a rend
   const tableToTab = parseStringRecord(appSrc, 'TABLE_TO_TAB');
   const renderedTabs = extractRenderedActiveTabs(PAGES_DIR);
 
-  // Collect all sidebar nav ids defined in App.tsx (superadmin, ceo, org_admin, front_office_admin, center_admin, employee, baseTables)
-  const allNavIds = extractSidebarNavIds(appSrc);
+  // Collect all sidebar nav ids from App.tsx and role dashboard files.
+  // Note: ModernStudentDashboard.tsx is intentionally excluded because it self-routes
+  // via /student/<tab> path segments and never goes through TABLE_TO_TAB.
+  const navFiles = [
+    APP_TSX,
+    path.join(PAGES_DIR, 'ModernOpsDashboard.tsx'),
+    path.join(PAGES_DIR, 'ModernFinanceDashboard.tsx'),
+    path.join(PAGES_DIR, 'ModernSalesDashboard.tsx'),
+    path.join(PAGES_DIR, 'ModernBranchManagerDashboard.tsx'),
+    path.join(PAGES_DIR, 'ModernHRDashboard.tsx'),
+    path.join(PAGES_DIR, 'ModernEmployeeDashboard.tsx'),
+    path.join(PAGES_DIR, 'ModernFrontOfficeDashboard.tsx'),
+  ];
+  const allNavIds = new Set();
+  for (const file of navFiles) {
+    if (!fs.existsSync(file)) continue;
+    for (const id of extractSidebarNavIds(fs.readFileSync(file, 'utf8'))) {
+      allNavIds.add(id);
+    }
+  }
 
   assert.ok(allNavIds.size > 30, `Expected >30 sidebar nav ids, got ${allNavIds.size}`);
 
-  // Confirm the 4 fixed entries are present in TABLE_TO_TAB
+  // Confirm the 4 center/audit entries and 9 role-dashboard kebab entries are present in TABLE_TO_TAB
   assert.equal(tableToTab['center-commission'], 'center_commission');
   assert.equal(tableToTab['center-drafts'], 'drafts');
   assert.equal(tableToTab['center-rereg-report'], 'rereg-report');
   assert.equal(tableToTab['audit-logs'], 'overview');
+
+  const roleDashboardEntries = {
+    'my-subdept': 'my_subdept',
+    'status-requests': 'status_requests',
+    'broadcast-notifications': 'broadcast_notifications',
+    'manager-hiring': 'manager_hiring',
+    'income-expenditure': 'income_expenditure',
+    'profit-loss': 'profit_loss',
+    'sales-targets': 'sales_targets',
+    'no-wallet-report': 'no_wallet_report',
+    'my-team': 'my_team',
+  };
+  for (const [kebab, expectedTab] of Object.entries(roleDashboardEntries)) {
+    assert.equal(tableToTab[kebab], expectedTab, `TABLE_TO_TAB['${kebab}'] must map to '${expectedTab}'`);
+  }
 
   // With the fix, zero sidebar nav ids resolve to an unrendered tab
   const broken = findBrokenNavIds(allNavIds, legacyRedirects, tableToTab, renderedTabs);
@@ -118,20 +151,36 @@ test('Every sidebar nav id canonicalizes and resolves via TABLE_TO_TAB to a rend
     `Sidebar nav items resolving to unrendered activeTab: ${JSON.stringify(broken)}`
   );
 
-  // Regression self-check: removing the 4 entries must flag all 4 nav ids as broken
-  const withoutFix = { ...tableToTab };
-  delete withoutFix['center-commission'];
-  delete withoutFix['center-drafts'];
-  delete withoutFix['center-rereg-report'];
-  delete withoutFix['audit-logs'];
-  const caught = findBrokenNavIds(
+  // Regression self-check 1: removing the 4 center/audit entries must flag all 4 nav ids as broken
+  const withoutCenterFix = { ...tableToTab };
+  delete withoutCenterFix['center-commission'];
+  delete withoutCenterFix['center-drafts'];
+  delete withoutCenterFix['center-rereg-report'];
+  delete withoutCenterFix['audit-logs'];
+  const caughtCenter = findBrokenNavIds(
     new Set(['center_commission', 'center_drafts', 'center_rereg_report', 'audit_logs']),
     legacyRedirects,
-    withoutFix,
+    withoutCenterFix,
     renderedTabs
   );
   assert.deepEqual(
-    caught.map((c) => c.navId).sort(),
+    caughtCenter.map((c) => c.navId).sort(),
     ['audit_logs', 'center_commission', 'center_drafts', 'center_rereg_report']
+  );
+
+  // Regression self-check 2: removing the 9 role-dashboard kebab entries must flag exactly those 9 nav ids
+  const withoutRoleFix = { ...tableToTab };
+  for (const kebab of Object.keys(roleDashboardEntries)) {
+    delete withoutRoleFix[kebab];
+  }
+  const caughtRole = findBrokenNavIds(
+    new Set(Object.values(roleDashboardEntries)),
+    legacyRedirects,
+    withoutRoleFix,
+    renderedTabs
+  );
+  assert.deepEqual(
+    caughtRole.map((c) => c.navId).sort(),
+    Object.values(roleDashboardEntries).sort()
   );
 });
