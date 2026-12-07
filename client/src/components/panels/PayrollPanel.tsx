@@ -489,7 +489,7 @@ export function PayrollPanel({ isEmployeeView: isEmployeeViewProp = false }: Pay
           <TabsTrigger value="all">All ({payrolls.length})</TabsTrigger>
           {!isEmployeeView && <TabsTrigger value="draft">Draft ({payrolls.filter(p => p.status === 'draft').length})</TabsTrigger>}
           {!isEmployeeView && <TabsTrigger value="confirmed">Confirmed ({confirmedPayrolls.length})</TabsTrigger>}
-          <TabsTrigger value="transferred_to_finance">{isEmployeeView ? 'In Review' : 'Batched'}</TabsTrigger>
+          {!isEmployeeView && <TabsTrigger value="transferred_to_finance">Batched</TabsTrigger>}
           <TabsTrigger value="paid">Paid</TabsTrigger>
         </TabsList>
 

@@ -44,6 +44,8 @@ function sumDeductions(deductions: any, professionalTax = 0, labourWelfareFund =
   return total;
 }
 
+const EMPLOYEE_VISIBLE_PAYROLL_STATUSES = ['confirmed', 'paid'];
+
 export const getPayrolls = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { month, status, employeeId } = req.query as { month?: string; status?: string; employeeId?: string };
   const hasModuleAccess = isPayrollAuthorizedUser(req.user);
@@ -68,6 +70,13 @@ export const getPayrolls = asyncHandler(async (req: AuthRequest, res: Response) 
 
   if (!hasModuleAccess) {
     where.employeeId = req.user.id;
+    if (status && status !== 'all') {
+      where.status = EMPLOYEE_VISIBLE_PAYROLL_STATUSES.includes(status)
+        ? status
+        : { in: [] };
+    } else {
+      where.status = { in: EMPLOYEE_VISIBLE_PAYROLL_STATUSES };
+    }
   } else {
     const subAdminPerm = await getSubAdminTeamPermission(req.user);
     if (subAdminPerm && !(await checkSubAdminSection(req.user, 'payroll'))) {
@@ -83,7 +92,7 @@ export const getPayrolls = asyncHandler(async (req: AuthRequest, res: Response) 
   // Note: Do NOT exclude status='resigned' here so resignation-month & historical payrolls are visible!
 
   if (month) where.month = month;
-  if (status && status !== 'all') where.status = status;
+  if (hasModuleAccess && status && status !== 'all') where.status = status;
 
   const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
 
@@ -161,8 +170,15 @@ export const getPayroll = asyncHandler(async (req: AuthRequest, res: Response) =
     return;
   }
 
-  if (!isPayrollAuthorizedUser(req.user) && payroll.employeeId !== req.user.id) {
+  const hasModuleAccess = isPayrollAuthorizedUser(req.user);
+
+  if (!hasModuleAccess && payroll.employeeId !== req.user.id) {
     res.status(403).json({ success: false, message: 'Not authorized to view this payroll record' });
+    return;
+  }
+
+  if (!hasModuleAccess && !EMPLOYEE_VISIBLE_PAYROLL_STATUSES.includes(payroll.status)) {
+    res.status(404).json({ success: false, message: 'Payroll record not found' });
     return;
   }
 
