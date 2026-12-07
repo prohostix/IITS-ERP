@@ -45,31 +45,69 @@ function extractSidebarNavIds(source) {
   return ids;
 }
 
+function extractRenderedActiveTabsFromSource(src) {
+  const tabs = new Set();
+  // activeTab === 'foo'
+  for (const m of src.matchAll(/activeTab\s*===\s*['"]([^'"]+)['"]/g)) {
+    tabs.add(m[1]);
+  }
+  // ['foo', 'bar'].includes(activeTab)
+  for (const m of src.matchAll(/\[([^\]]+)\]\.includes\(\s*activeTab\s*\)/g)) {
+    for (const s of m[1].matchAll(/['"]([^'"]+)['"]/g)) {
+      tabs.add(s[1]);
+    }
+  }
+  // switch (activeTab) { case 'foo': ... } (including fall-through labels)
+  for (const m of src.matchAll(/case\s+['"]([^'"]+)['"]\s*:/g)) {
+    tabs.add(m[1]);
+  }
+  // <TabsContent value="foo">
+  for (const m of src.matchAll(/<TabsContent[^>]*\bvalue=['"]([^'"]+)['"]/g)) {
+    tabs.add(m[1]);
+  }
+  return tabs;
+}
+
 function extractRenderedActiveTabs(pagesDir) {
   const tabs = new Set();
   const files = fs.readdirSync(pagesDir).filter((f) => f.endsWith('.tsx'));
   for (const file of files) {
     const src = fs.readFileSync(path.join(pagesDir, file), 'utf8');
-    // activeTab === 'foo'
-    for (const m of src.matchAll(/activeTab\s*===\s*['"]([^'"]+)['"]/g)) {
-      tabs.add(m[1]);
-    }
-    // ['foo', 'bar'].includes(activeTab)
-    for (const m of src.matchAll(/\[([^\]]+)\]\.includes\(\s*activeTab\s*\)/g)) {
-      for (const s of m[1].matchAll(/['"]([^'"]+)['"]/g)) {
-        tabs.add(s[1]);
-      }
-    }
-    // switch (activeTab) { case 'foo': ... }
-    for (const m of src.matchAll(/case\s+['"]([^'"]+)['"]\s*:/g)) {
-      tabs.add(m[1]);
-    }
-    // <TabsContent value="foo">
-    for (const m of src.matchAll(/<TabsContent[^>]*\bvalue=['"]([^'"]+)['"]/g)) {
-      tabs.add(m[1]);
+    for (const t of extractRenderedActiveTabsFromSource(src)) {
+      tabs.add(t);
     }
   }
   return tabs;
+}
+
+function extractBraceBlockAfter(source, anchorRe) {
+  const match = anchorRe.exec(source);
+  assert.ok(match, `Could not find block matching ${anchorRe}`);
+  const openIdx = source.indexOf('{', match.index);
+  assert.ok(openIdx !== -1, `Could not find opening brace for ${anchorRe}`);
+  let i = openIdx + 1;
+  let depth = 1;
+  while (i < source.length && depth > 0) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}') depth--;
+    i++;
+  }
+  return source.slice(openIdx, i);
+}
+
+function extractArrayAfter(source, anchorRe) {
+  const match = anchorRe.exec(source);
+  assert.ok(match, `Could not find array matching ${anchorRe}`);
+  const openIdx = source.indexOf('[', match.index);
+  assert.ok(openIdx !== -1, `Could not find opening bracket for ${anchorRe}`);
+  let i = openIdx + 1;
+  let depth = 1;
+  while (i < source.length && depth > 0) {
+    if (source[i] === '[') depth++;
+    else if (source[i] === ']') depth--;
+    i++;
+  }
+  return source.slice(openIdx, i);
 }
 
 function findBrokenNavIds(navIds, legacyRedirects, tableToTab, renderedTabs) {
@@ -182,5 +220,109 @@ test('Every sidebar nav id canonicalizes and resolves via TABLE_TO_TAB to a rend
   assert.deepEqual(
     caughtRole.map((c) => c.navId).sort(),
     Object.values(roleDashboardEntries).sort()
+  );
+});
+
+test('Per-role sidebar coverage: every role sidebar item resolves to a tab rendered by that role own dashboard', () => {
+  const appSrc = fs.readFileSync(APP_TSX, 'utf8');
+  const routesSrc = fs.readFileSync(ROUTES_TS, 'utf8');
+
+  const legacyRedirects = parseStringRecord(routesSrc, 'LEGACY_SLUG_REDIRECTS');
+  const tableToTab = parseStringRecord(appSrc, 'TABLE_TO_TAB');
+
+  const toCanonical = (raw) => {
+    const cleaned = (raw || '').replace(/^\/+|\/+$/g, '').trim();
+    if (!cleaned) return 'dashboard';
+    if (legacyRedirects[cleaned]) return legacyRedirects[cleaned];
+    return cleaned.includes('_') ? cleaned.replace(/_/g, '-') : cleaned;
+  };
+
+  // Every role's sidebar source paired with that role's own dashboard component file.
+  // ModernStudentDashboard.tsx is excluded because it self-routes via /student/<tab>.
+  const roleSpecs = [
+    {
+      role: 'ops',
+      navSrc: fs.readFileSync(path.join(PAGES_DIR, 'ModernOpsDashboard.tsx'), 'utf8'),
+      dashboardFile: 'ModernOpsDashboard.tsx',
+    },
+    {
+      role: 'finance',
+      navSrc: fs.readFileSync(path.join(PAGES_DIR, 'ModernFinanceDashboard.tsx'), 'utf8'),
+      dashboardFile: 'ModernFinanceDashboard.tsx',
+    },
+    {
+      role: 'sales',
+      navSrc: fs.readFileSync(path.join(PAGES_DIR, 'ModernSalesDashboard.tsx'), 'utf8'),
+      dashboardFile: 'ModernSalesDashboard.tsx',
+    },
+    {
+      role: 'hr',
+      navSrc: fs.readFileSync(path.join(PAGES_DIR, 'ModernHRDashboard.tsx'), 'utf8'),
+      dashboardFile: 'ModernHRDashboard.tsx',
+    },
+    {
+      role: 'branch_manager',
+      navSrc: fs.readFileSync(path.join(PAGES_DIR, 'ModernBranchManagerDashboard.tsx'), 'utf8'),
+      dashboardFile: 'ModernBranchManagerDashboard.tsx',
+    },
+    {
+      role: 'superadmin',
+      navSrc: extractBraceBlockAfter(appSrc, /if\s*\(\s*user\.role\s*===\s*'superadmin'\s*\)/),
+      dashboardFile: 'ModernSuperadminDashboard.tsx',
+    },
+    {
+      role: 'ceo',
+      navSrc: extractBraceBlockAfter(appSrc, /if\s*\(\s*user\.role\s*===\s*'ceo'\s*\)/),
+      dashboardFile: 'ModernCEODashboard.tsx',
+    },
+    {
+      role: 'org_admin',
+      navSrc: extractBraceBlockAfter(appSrc, /if\s*\(\s*user\.role\s*===\s*'org_admin'\s*\)/),
+      dashboardFile: 'ModernOrgAdminDashboard.tsx',
+    },
+    {
+      role: 'front_office_admin',
+      navSrc: extractBraceBlockAfter(appSrc, /if\s*\(\s*user\.role\s*===\s*'front_office_admin'\s*\)/),
+      dashboardFile: 'ModernFrontOfficeDashboard.tsx',
+    },
+    {
+      role: 'center_admin',
+      navSrc: extractBraceBlockAfter(appSrc, /if\s*\(\s*user\.role\s*===\s*'center_admin'\s*\)/),
+      dashboardFile: 'ModernStudyCenterDashboard.tsx',
+    },
+    {
+      role: 'employee',
+      navSrc: extractArrayAfter(appSrc, /const\s+EMPLOYEE_NAV_ITEMS\s*=/),
+      dashboardFile: 'ModernEmployeeDashboard.tsx',
+    },
+  ];
+
+  const allMissing = [];
+  for (const spec of roleSpecs) {
+    const navIds = extractSidebarNavIds(spec.navSrc);
+    assert.ok(navIds.size > 0, `Expected sidebar nav items for role '${spec.role}'`);
+    const dashboardSrc = fs.readFileSync(path.join(PAGES_DIR, spec.dashboardFile), 'utf8');
+    const renderedTabs = extractRenderedActiveTabsFromSource(dashboardSrc);
+
+    for (const navId of navIds) {
+      const canonicalSlug = toCanonical(navId);
+      const resolvedTab = tableToTab[canonicalSlug] ?? canonicalSlug;
+      if (resolvedTab === 'overview') continue;
+      if (!renderedTabs.has(resolvedTab)) {
+        allMissing.push({
+          role: spec.role,
+          dashboardFile: spec.dashboardFile,
+          navId,
+          canonicalSlug,
+          resolvedTab,
+        });
+      }
+    }
+  }
+
+  assert.deepEqual(
+    allMissing,
+    [],
+    `Per-role sidebar items missing a rendered panel in their own dashboard: ${JSON.stringify(allMissing, null, 2)}`
   );
 });

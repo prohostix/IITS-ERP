@@ -153,6 +153,7 @@ export function ModernSalesDashboard({ initialTab, isSubDeptManager, onNavigate 
       case 'invite_links': return <SalesInvitePanel />;
       case 'team':
       case 'my_team': return <TeamPerformancePanel />;
+      case 'centers':
       case 'study_centers': return <StudyCentersPanel />;
       case 'associated_centers':
       case 'associated-centers': return <SalesCentersPanel />;

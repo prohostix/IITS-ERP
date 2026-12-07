@@ -68,6 +68,7 @@ import { FinanceCommissionUniversityReportPanel } from '@/components/panels/Fina
 import { FinanceUniversityFeeReportPanel } from '@/components/panels/FinanceUniversityFeeReportPanel';
 import { FinanceReregPaymentReportPanel } from '@/components/panels/FinanceReregPaymentReportPanel';
 import { FinanceSalesUsersReportPanel } from '@/components/panels/FinanceSalesUsersReportPanel';
+import { SalesStaffAdmissionReportPanel } from '@/components/panels/SalesStaffAdmissionReportPanel';
 import { LeaveApprovalsPanel } from '@/components/panels/hr/LeaveApprovalsPanel';
 import { HolidaysPanel } from '@/components/panels/HolidaysPanel';
 import { TADAClaimsPanel } from '@/components/panels/TADAClaimsPanel';
@@ -370,6 +371,7 @@ export function ModernCEODashboard({ initialTab, onNavigate }: { initialTab?: st
         {activeTab === 'commission_university_report' && <FinanceCommissionUniversityReportPanel />}
         {activeTab === 'university_fee_report' && <FinanceUniversityFeeReportPanel />}
         {activeTab === 'rereg_payment_report' && <FinanceReregPaymentReportPanel />}
+        {activeTab === 'sales_admission_report' && <SalesStaffAdmissionReportPanel />}
         {activeTab === 'sales_users_report' && <FinanceSalesUsersReportPanel />}
         {activeTab === 'centers' && <StudyCentersPanel />}
         {activeTab === 'pending_verification' && <OpsCenterVerificationPanel />}

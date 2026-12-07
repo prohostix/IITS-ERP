@@ -27,6 +27,11 @@ import { SubDepartmentsPanel } from '@/components/panels/SubDepartmentsPanel';
 import { CentersAdmissionsPanel } from '@/components/panels/CentersAdmissionsPanel';
 import { SalesStaffAdmissionReportPanel } from '@/components/panels/SalesStaffAdmissionReportPanel';
 import { FinanceSalesUsersReportPanel } from '@/components/panels/FinanceSalesUsersReportPanel';
+import { FinanceStudentLedgerPanel } from '@/components/panels/FinanceStudentLedgerPanel';
+import { FinanceCenterLedgerPanel } from '@/components/panels/FinanceCenterLedgerPanel';
+import { FinanceCommissionUniversityReportPanel } from '@/components/panels/FinanceCommissionUniversityReportPanel';
+import { FinanceUniversityFeeReportPanel } from '@/components/panels/FinanceUniversityFeeReportPanel';
+import { FinanceReregPaymentReportPanel } from '@/components/panels/FinanceReregPaymentReportPanel';
 import { OrgAdminSessionsPanel } from '@/components/panels/OrgAdminSessionsPanel';
 import { OpsCenterVerificationPanel } from '@/components/panels/OpsCenterVerificationPanel';
 import { FinanceCenterVerificationPanel } from '@/components/panels/FinanceCenterVerificationPanel';
@@ -270,6 +275,11 @@ import { cn } from '@/lib/utils';export function ModernOrgAdminDashboard({ initi
         <TabsContent value="center_admissions"><CentersAdmissionsPanel /></TabsContent>
         <TabsContent value="sales_admission_report"><SalesStaffAdmissionReportPanel /></TabsContent>
         <TabsContent value="sales_users_report"><FinanceSalesUsersReportPanel /></TabsContent>
+        <TabsContent value="student_ledger"><FinanceStudentLedgerPanel /></TabsContent>
+        <TabsContent value="center_ledger"><FinanceCenterLedgerPanel /></TabsContent>
+        <TabsContent value="commission_university_report"><FinanceCommissionUniversityReportPanel /></TabsContent>
+        <TabsContent value="university_fee_report"><FinanceUniversityFeeReportPanel /></TabsContent>
+        <TabsContent value="rereg_payment_report"><FinanceReregPaymentReportPanel /></TabsContent>
         <TabsContent value="pending_verification"><OpsCenterVerificationPanel /></TabsContent>
         <TabsContent value="pending_payment"><FinanceCenterVerificationPanel /></TabsContent>
       </Tabs>
