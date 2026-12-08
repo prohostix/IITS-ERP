@@ -78,6 +78,7 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
   const [subDepartments, setSubDepartments] = useState<SubDepartment[]>([]);
   const [designations, setDesignations] = useState<DesignationOption[]>([]);
   const [loading, setLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const [transferDialogOpen, setTransferDialogOpen] = useState(false);
@@ -215,6 +216,7 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
     } catch (_error) {
     } finally {
       setLoading(false);
+      setInitialLoading(false);
     }
   }, [debouncedSearch, roleFilter, deptFilter, statusFilter, activeTab]);
 
@@ -594,7 +596,7 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
     return map[role] || 'bg-gray-100 text-gray-800';
   };
 
-  if (loading) {
+  if (initialLoading) {
     return (
       <Card>
         <CardContent className="p-8">
@@ -1177,6 +1179,15 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
             searchQuery || roleFilter !== 'all' || deptFilter !== 'all' || statusFilter !== 'all' || activeTab !== 'all'
           );
 
+          if (loading && users.length === 0) {
+            return (
+              <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Refreshing...</span>
+              </div>
+            );
+          }
+
           if (users.length === 0 && !hasActiveFilters && tabCounts.all === 0) {
             return (
               <div className="text-center py-12 text-muted-foreground">
@@ -1232,9 +1243,17 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
           return (
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
-                <span>
-                  Showing <strong>{users.length}</strong> of {pagination.total} users
-                  {activeTab !== 'all' && <span className="ml-1 font-medium capitalize">({activeTab})</span>}
+                <span className="inline-flex items-center gap-2">
+                  <span>
+                    Showing <strong>{users.length}</strong> of {pagination.total} users
+                    {activeTab !== 'all' && <span className="ml-1 font-medium capitalize">({activeTab})</span>}
+                  </span>
+                  {loading && (
+                    <span className="inline-flex items-center gap-1 text-primary">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Refreshing...</span>
+                    </span>
+                  )}
                 </span>
                 {hasActiveFilters && (
                   <button 
@@ -1251,6 +1270,7 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
                   </button>
                 )}
               </div>
+              <div className={cn('space-y-4 transition-opacity', loading && 'opacity-60')}>
               {users.map((user) => {
               const userId = user.id || user.id || '';
               const isSuspended = user.status === 'suspended';
@@ -1481,6 +1501,7 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
                 </div>
                 );
               })}
+              </div>
           </div>
           );
         })()}
