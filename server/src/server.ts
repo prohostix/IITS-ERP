@@ -11,6 +11,8 @@ import { connectDatabase } from './config/database.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { assertJwtConfig } from './utils/jwt.js';
 import { cookieParserMiddleware, csrfProtect } from './middleware/cookiesAndCsrf.js';
+import { activityLogger } from './middleware/activityLogger.js';
+import { startUsageMaintenance } from './utils/usageTracking.js';
 import { requestLogger } from './utils/logger.js';
 import { startEscalationCron } from './services/escalationService.js';
 import { initializeSocket } from './config/socket.js';
@@ -59,6 +61,8 @@ import frontOfficeRoutes from './routes/frontOfficeRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import healthRoutes from './routes/healthRoutes.js';
 import teamPermissionRoutes from './routes/teamPermissionRoutes.js';
+import usageRoutes from './routes/usageRoutes.js';
+import performanceRoutes from './routes/performanceRoutes.js';
 
 const app: Application = express();
 app.set('trust proxy', 1);
@@ -121,6 +125,9 @@ app.use(express.urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
 // CSRF protection for cookie-authenticated mutating API requests
 app.use('/api', csrfProtect);
 
+// Action log middleware (attaches finish listener only; never reads bodies or delays responses)
+app.use(activityLogger);
+
 // Compression
 app.use(compression());
 
@@ -182,6 +189,8 @@ app.use(`/api/${API_VERSION}/commissions`, commissionRoutes);
 app.use(`/api/${API_VERSION}/front-office`, frontOfficeRoutes);
 app.use(`/api/${API_VERSION}/uploads`, uploadRoutes);
 app.use(`/api/${API_VERSION}/team-permissions`, teamPermissionRoutes);
+app.use(`/api/${API_VERSION}/usage`, usageRoutes);
+app.use(`/api/${API_VERSION}/performance`, performanceRoutes);
 
 // Never mount debug routes in production
 if (process.env.NODE_ENV !== 'production') {
@@ -210,6 +219,9 @@ if (process.env.NODE_ENV !== 'test') {
 const PORT = process.env.PORT || 5000;
 
 const server = httpServer.listen(PORT, () => {
+  if (process.env.NODE_ENV !== 'test') {
+    startUsageMaintenance();
+  }
   console.log(`
 ╔═══════════════════════════════════════════════════════════╗
 ║                                                           ║

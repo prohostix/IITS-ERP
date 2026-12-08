@@ -38,6 +38,7 @@ import { FinanceSalesUsersReportPanel } from '@/components/panels/FinanceSalesUs
 import { OpsCenterVerificationPanel } from '@/components/panels/OpsCenterVerificationPanel';
 import { FinanceCenterVerificationPanel } from '@/components/panels/FinanceCenterVerificationPanel';
 import { SuperadminBillingPanel } from '@/components/panels/SuperadminBillingPanel';
+import { EmployeePerformancePanel } from '@/components/panels/EmployeePerformancePanel';
 
 const globalActivity = [
   { time: '00:00', requests: 120, latency: 45 },
@@ -149,6 +150,9 @@ export function ModernSuperadminDashboard({ initialTab, onNavigate: _onNavigate 
         </TabsContent>
         <TabsContent value="pending_payment">
           <FinanceCenterVerificationPanel />
+        </TabsContent>
+        <TabsContent value="employee_performance">
+          <EmployeePerformancePanel />
         </TabsContent>
       </Tabs>
     </div>

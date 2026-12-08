@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import { useLocation, Router } from 'wouter';
 import { TaskExplanationModal } from '@/components/TaskExplanationModal';
 import { toCanonicalSlug } from '@/lib/routes';
+import { useUsageBeacon } from '@/hooks/useUsageBeacon';
 
 type ViewMode = 'dashboard' | 'table';
 
@@ -113,6 +114,7 @@ const TABLE_TO_TAB: Record<string, string> = {
   'admission-sessions': 'admission_sessions',
   'internal-marks': 'marks',
   'activity-report': 'activity_report',
+  'employee-performance': 'employee_performance',
   'program-allocations': 'program_allocations',
   'enrollment-review': 'enrollment_review',
   'invite-links': 'invite_links',
@@ -169,6 +171,7 @@ const TABLE_TO_TAB: Record<string, string> = {
   'pending-verification': 'pending_verification',
   'kpi-kra': 'kpi-kra',
   activity_report: 'activity_report',
+  employee_performance: 'employee_performance',
   program_allocations: 'program_allocations',
   enrollment_review: 'enrollment_review',
   // Sales
@@ -211,6 +214,8 @@ const TABLE_TO_TAB: Record<string, string> = {
 function App() {
   const { user, logout } = useAuth();
   const [location, setLocation] = useLocation();
+
+  useUsageBeacon(Boolean(user), location);
 
   const [tableData, setTableData] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -376,6 +381,7 @@ function App() {
         { id: 'users', label: 'Users' },
         { id: 'departments', label: 'Departments' },
         { id: '__sys_logs', label: 'System Logs', isSection: true },
+        { id: 'employee_performance', label: 'Employee Performance' },
         { id: 'audit_logs', label: 'Audit Logs' },
       ];
     }
@@ -393,6 +399,7 @@ function App() {
         { id: 'escalations', label: 'Escalations' },
         { id: 'leave_approvals', label: 'Leave Approvals' },
         { id: 'holidays', label: 'Holiday Calendar' },
+        { id: 'employee_performance', label: 'Employee Performance' },
         ...(canAccessPayroll(user) ? [
           { id: 'payroll', label: 'Payroll' },
           { id: 'payroll-batches', label: 'Payroll Batches' },
@@ -414,6 +421,7 @@ function App() {
         { id: '__reports', label: 'Reports', isSection: true },
         { id: 'sales_admission_report', label: 'Sales Staff Admission Report' },
         { id: 'activity_report', label: 'Activity Report' },
+        { id: 'employee_performance', label: 'Employee Performance' },
       ];
     }
 
@@ -431,6 +439,7 @@ function App() {
         { id: 'leave_requests', label: 'Leave Requests' },
         { id: 'leave_approvals', label: 'Leave Approvals' },
         { id: 'holidays', label: 'Holiday Calendar' },
+        { id: 'employee_performance', label: 'Employee Performance' },
         ...(canAccessPayroll(user) ? [
           { id: 'payroll', label: 'Payroll' },
           { id: 'payroll-batches', label: 'Payroll Batches' },

@@ -2169,3 +2169,88 @@ model TeamPermission {
   @@index([adminUserId])
   @@map("team_permissions")
 }
+
+model UsageSession {
+  id            String   @id @default(uuid())
+  orgId         String   @map("org_id")
+  userId        String   @map("user_id")
+  sessionKey    String   @map("session_key")
+  page          String
+  firstSeenAt   DateTime @default(now()) @map("first_seen_at")
+  lastSeenAt    DateTime @default(now()) @map("last_seen_at")
+  activeSeconds Int      @default(0) @map("active_seconds")
+  pings         Int      @default(0)
+
+  @@unique([userId, sessionKey, page])
+  @@index([orgId, lastSeenAt])
+  @@index([userId, lastSeenAt])
+  @@map("usage_sessions")
+}
+
+model ActivityLog {
+  id         String   @id @default(uuid())
+  orgId      String   @map("org_id")
+  userId     String   @map("user_id")
+  method     String
+  route      String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  statusCode Int      @map("status_code")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([orgId, createdAt])
+  @@index([userId, createdAt])
+  @@map("activity_logs")
+}
+
+model PerformanceKra {
+  id          String   @id @default(uuid())
+  orgId       String   @map("org_id")
+  groupKey    String   @map("group_key")
+  name        String
+  description String?
+  weight      Int
+  sortOrder   Int      @default(0) @map("sort_order")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([orgId, groupKey])
+  @@map("performance_kras")
+}
+
+model PerformanceKpi {
+  id        String   @id @default(uuid())
+  orgId     String   @map("org_id")
+  kraId     String   @map("kra_id")
+  name      String
+  metricKey String   @map("metric_key")
+  target    Float
+  direction String   @default("higher")
+  unit      String   @default("")
+  sortOrder Int      @default(0) @map("sort_order")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([kraId])
+  @@index([orgId])
+  @@map("performance_kpis")
+}
+
+model PerformanceSnapshot {
+  id           String   @id @default(uuid())
+  orgId        String   @map("org_id")
+  userId       String   @map("user_id")
+  period       String
+  overallScore Float    @map("overall_score")
+  band         String
+  details      Json
+  savedBy      String   @map("saved_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, period])
+  @@index([orgId, period])
+  @@map("performance_snapshots")
+}
