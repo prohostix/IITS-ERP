@@ -36,6 +36,7 @@ import { OrgAdminSessionsPanel } from '@/components/panels/OrgAdminSessionsPanel
 import { OpsCenterVerificationPanel } from '@/components/panels/OpsCenterVerificationPanel';
 import { FinanceCenterVerificationPanel } from '@/components/panels/FinanceCenterVerificationPanel';
 import { OrgMeetingRoomsPanel } from '@/components/panels/OrgMeetingRoomsPanel';
+import { EmployeePerformancePanel } from '@/components/panels/EmployeePerformancePanel';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import api from '@/lib/api';
 import { CardDescription } from '@/components/ui/card';
@@ -282,6 +283,7 @@ import { cn } from '@/lib/utils';export function ModernOrgAdminDashboard({ initi
         <TabsContent value="rereg_payment_report"><FinanceReregPaymentReportPanel /></TabsContent>
         <TabsContent value="pending_verification"><OpsCenterVerificationPanel /></TabsContent>
         <TabsContent value="pending_payment"><FinanceCenterVerificationPanel /></TabsContent>
+        <TabsContent value="employee_performance"><EmployeePerformancePanel /></TabsContent>
       </Tabs>
     </div>
   );

@@ -61,6 +61,7 @@ import { DepartmentsPanel } from '@/components/panels/DepartmentsPanel';
 import { PerformancePanel } from '@/components/panels/PerformancePanel';
 import { CEOKPIReportPanel } from '@/components/panels/CEOKPIReportPanel';
 import { EmployeeActivityReportPanel } from '@/components/panels/EmployeeActivityReportPanel';
+import { EmployeePerformancePanel } from '@/components/panels/EmployeePerformancePanel';
 import { CenterOnboardingOverviewPanel } from '@/components/panels/CenterOnboardingOverviewPanel';
 import { FinanceStudentLedgerPanel } from '@/components/panels/FinanceStudentLedgerPanel';
 import { FinanceCenterLedgerPanel } from '@/components/panels/FinanceCenterLedgerPanel';
@@ -366,6 +367,7 @@ export function ModernCEODashboard({ initialTab, onNavigate }: { initialTab?: st
         {activeTab === 'leads' && <LeadsPanel />}
         {activeTab === 'center_onboarding' && <CenterOnboardingOverviewPanel mode="ceo" />}
         {activeTab === 'activity_report' && <EmployeeActivityReportPanel />}
+        {activeTab === 'employee_performance' && <EmployeePerformancePanel />}
         {activeTab === 'student_ledger' && <FinanceStudentLedgerPanel />}
         {activeTab === 'center_ledger' && <FinanceCenterLedgerPanel />}
         {activeTab === 'commission_university_report' && <FinanceCommissionUniversityReportPanel />}

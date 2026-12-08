@@ -39,6 +39,7 @@ export const LEGACY_SLUG_REDIRECTS: Record<string, string> = {
   internal_marks: 'internal-marks',
   pending_verification: 'pending-verification',
   activity_report: 'activity-report',
+  employee_performance: 'employee-performance',
   program_allocations: 'program-allocations',
   enrollment_review: 'enrollment-review',
   invite_links: 'invite-links',

@@ -41,6 +41,7 @@ import { PollsPanel } from '@/components/panels/PollsPanel';
 import { OrgHierarchyPanel } from '@/components/panels/OrgHierarchyPanel';
 import { NoticeBoardPanel } from '@/components/panels/NoticeBoardPanel';
 import { EmployeeActivityReportPanel } from '@/components/panels/EmployeeActivityReportPanel';
+import { EmployeePerformancePanel } from '@/components/panels/EmployeePerformancePanel';
 import { SubDepartmentsPanel } from '@/components/panels/SubDepartmentsPanel';
 import { HiringPanel } from '@/components/panels/hr/HiringPanel';
 import { TeamPermissionsPanel } from '@/components/panels/TeamPermissionsPanel';
@@ -121,6 +122,7 @@ export function ModernHRDashboard({ initialTab, onNavigate: _onNavigate }: { ini
       case 'att-settings': return <HRSettingsPanel key="att-settings" />;
       case 'shift-settings': return <ShiftPanel key="shift-settings" />;
       case 'activity_report': return <EmployeeActivityReportPanel key="activity_report" />;
+      case 'employee_performance': return <EmployeePerformancePanel key="employee_performance" />;
       case 'my_leaves': return <LeavesPanel key="my_leaves" isPersonalView />;
       case 'my_attendance': return <AttendancePanel key="my_attendance" isPersonalView />;
       case 'payslips':
@@ -181,6 +183,7 @@ export function getHRNavItems(user?: any) {
     { id: 'announcements', label: 'Announcements' },
     { id: 'polls', label: 'Polls' },
     { id: 'activity_report', label: 'Activity Report' },
+    ...(user?.role === 'hr_admin' ? [{ id: 'employee_performance', label: 'Employee Performance' }] : []),
     { id: '__portal_section', label: 'My Portal', isSection: true },
     { id: 'my_leaves', label: 'My Leaves' },
     { id: 'my_attendance', label: 'My Attendance' },
