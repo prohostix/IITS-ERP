@@ -625,7 +625,8 @@ async function resolveSalesTeamUsers(user: any, organizationId: string) {
   }
 
   // 3. Fallback for branch sales admin with no designation hierarchy resolved
-  if (subordinateIds.size === 0 && user.departmentId) {
+  // Only admin roles use the department fallback. Everyone else sees only their real downline, never peers or upline.
+  if (subordinateIds.size === 0 && user.departmentId && ['sales_admin', 'sales_sub_admin'].includes(user.role)) {
     for (const u of allUsers) {
       if (u.departmentId === user.departmentId && u.id !== user.id) {
         if (!user.branchId || !u.branchId || u.branchId === user.branchId) {
