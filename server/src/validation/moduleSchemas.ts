@@ -81,6 +81,8 @@ export const punchOutSchema = z
     longitude: optNum,
     address: optNullableStr,
     checkOutLocation: jsonVal,
+    isWFH: optBool,
+    isHalfDay: optBool,
   })
   .strict();
 
