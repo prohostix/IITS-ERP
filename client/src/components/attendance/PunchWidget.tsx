@@ -172,13 +172,20 @@ export function PunchWidget({ compact = false, variant = 'default' }: PunchWidge
     setPunching(true);
     try {
       const endpoint = punchType === 'in' ? '/attendance/punch-in' : '/attendance/punch-out';
-      const res = await api.post(endpoint, {
-        latitude: location.lat,
-        longitude: location.lng,
-        address: location.address,
-        isWFH,
-        isHalfDay,
-      });
+      const payload = punchType === 'in'
+        ? {
+            latitude: location.lat,
+            longitude: location.lng,
+            address: location.address,
+            isWFH,
+            isHalfDay,
+          }
+        : {
+            latitude: location.lat,
+            longitude: location.lng,
+            address: location.address,
+          };
+      const res = await api.post(endpoint, payload);
       toast.success(res.data.message || (punchType === 'in' ? 'Punched in!' : 'Punched out!'));
       setMapOpen(false);
       fetchToday();
