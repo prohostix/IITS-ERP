@@ -258,30 +258,34 @@ export async function calculateAndSyncTargets(targets: any[], organizationId: st
     const isCenters = /center/i.test(t.type || '');
     const isRevenue = /revenue|fee|amount|sales/i.test(t.type || '');
 
-    let realAchieved = 0;
+    const computeAchievedForScope = (
+      scopeStaffSet: Set<string>,
+      scopeCenterSet: Set<string>,
+      scopeOrgWide: boolean
+    ): number => {
+      if (isCenters) {
+        const matchingCenters = allOrgCenters.filter(c => {
+          if (REJECTED_CENTER_STATUSES.has(String(c.status || '').toLowerCase())) return false;
+          const matchesAttribution = scopeOrgWide ||
+            (c.referredBy && scopeStaffSet.has(c.referredBy)) ||
+            scopeCenterSet.has(c.id);
+          if (!matchesAttribution) return false;
+          if (isUnboundedPeriod) return true;
+          const cTime = c.createdAt ? new Date(c.createdAt).getTime() : 0;
+          return cTime >= fromTime && cTime <= toTime;
+        });
+        return matchingCenters.length;
+      }
 
-    if (isCenters) {
-      const matchingCenters = allOrgCenters.filter(c => {
-        if (REJECTED_CENTER_STATUSES.has(String(c.status || '').toLowerCase())) return false;
-        const matchesAttribution = isOrgWide ||
-          (c.referredBy && staffSet.has(c.referredBy)) ||
-          creditedCenters.has(c.id);
-        if (!matchesAttribution) return false;
-        if (isUnboundedPeriod) return true;
-        const cTime = c.createdAt ? new Date(c.createdAt).getTime() : 0;
-        return cTime >= fromTime && cTime <= toTime;
-      });
-      realAchieved = matchingCenters.length;
-    } else {
       const matchingEnrollments = allActiveEnrollments.filter(e => {
         if (t.universityId && e.program?.universityId !== t.universityId) return false;
         if (t.sessionId && e.sessionId !== t.sessionId) return false;
 
-        if (!isOrgWide) {
+        if (!scopeOrgWide) {
           const matchesAttribution =
-            (e.salesUserId && staffSet.has(e.salesUserId)) ||
-            (e.student?.referredBy && staffSet.has(e.student.referredBy)) ||
-            (e.studyCenterId && creditedCenters.has(e.studyCenterId));
+            (e.salesUserId && scopeStaffSet.has(e.salesUserId)) ||
+            (e.student?.referredBy && scopeStaffSet.has(e.student.referredBy)) ||
+            (e.studyCenterId && scopeCenterSet.has(e.studyCenterId));
           if (!matchesAttribution) return false;
         }
 
@@ -300,10 +304,22 @@ export async function calculateAndSyncTargets(targets: any[], organizationId: st
       });
 
       if (isRevenue) {
-        realAchieved = matchingEnrollments.reduce((sum, e) => sum + (Number(e.totalFee) || 0), 0);
-      } else {
-        realAchieved = matchingEnrollments.length;
+        return matchingEnrollments.reduce((sum, e) => sum + (Number(e.totalFee) || 0), 0);
       }
+      return matchingEnrollments.length;
+    };
+
+    const realAchieved = computeAchievedForScope(staffSet, creditedCenters, isOrgWide);
+
+    // Individual (own-only) achieved without subordinate / branch / junior-designation rollup
+    let ownAchieved = realAchieved;
+    if (t.employeeId) {
+      const ownStaffSet = new Set<string>([t.employeeId]);
+      const ownCenters = new Set<string>();
+      if (t.centerId) ownCenters.add(t.centerId);
+      const ownCenterList = centersByStaff.get(t.employeeId) || [];
+      ownCenterList.forEach(cId => ownCenters.add(cId));
+      ownAchieved = computeAchievedForScope(ownStaffSet, ownCenters, false);
     }
 
     const finalAchieved = realAchieved;
@@ -328,6 +344,7 @@ export async function calculateAndSyncTargets(targets: any[], organizationId: st
     return {
       ...t,
       achieved: finalAchieved,
+      ownAchieved,
       realtimeAchieved: realAchieved,
       status: computedStatus,
       computedStatus

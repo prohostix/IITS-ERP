@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Plus, Edit, Trash2, Key, Users, ArrowRightLeft, TrendingUp, TrendingDown, Upload, Loader2, Image as ImageIcon, Search, Ban, UserX, RotateCcw, CheckCircle2, ShieldAlert, FileText, UserCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -88,12 +88,14 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [deptFilter, setDeptFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState(defaultStatus);
   const [activeTab, setActiveTab] = useState<'all' | 'active' | 'suspended' | 'resigned'>(
     defaultStatus === 'resigned' ? 'resigned' : defaultStatus === 'suspended' ? 'suspended' : 'all'
   );
+  const [tabCounts, setTabCounts] = useState({ all: 0, active: 0, suspended: 0, resigned: 0 });
 
   // Suspend & Resign Dialog States
   const [suspendDialogOpen, setSuspendDialogOpen] = useState(false);
@@ -166,12 +168,67 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
     confirmPassword: '',
   });
 
+  // Debounce search text (~300ms)
   useEffect(() => {
-    fetchUsers();
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const fetchTabCounts = useCallback(async () => {
+    try {
+      const [allRes, suspendedRes, resignedRes] = await Promise.all([
+        api.get('/users?limit=1'),
+        api.get('/users?limit=1&status=suspended'),
+        api.get('/users?limit=1&status=resigned'),
+      ]);
+      const all = allRes.data?.pagination?.total ?? 0;
+      const suspended = suspendedRes.data?.pagination?.total ?? 0;
+      const resigned = resignedRes.data?.pagination?.total ?? 0;
+      const active = Math.max(0, all - suspended - resigned);
+      setTabCounts({ all, active, suspended, resigned });
+    } catch (_error) {
+    }
+  }, []);
+
+  const fetchUsers = useCallback(async (targetPage: number = 1) => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ page: String(targetPage), limit: '50' });
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      if (roleFilter && roleFilter !== 'all') params.set('role', roleFilter);
+      if (deptFilter && deptFilter !== 'all') params.set('departmentId', deptFilter);
+      const effectiveStatus = activeTab !== 'all' ? activeTab : (statusFilter !== 'all' ? statusFilter : '');
+      if (effectiveStatus) params.set('status', effectiveStatus);
+
+      const response = await api.get(`/users?${params.toString()}`);
+      const allUsers = response.data.data || response.data || [];
+      // Exclude top-level admin roles, centers and students — everyone else is headcount
+      const staffUsers = allUsers.filter((user: User) =>
+        !['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'].includes(user.role)
+      );
+      setUsers(staffUsers);
+      if (response.data.pagination) {
+        setPagination(response.data.pagination);
+      }
+    } catch (_error) {
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedSearch, roleFilter, deptFilter, statusFilter, activeTab]);
+
+  useEffect(() => {
     fetchDepartments();
     fetchSubDepartments();
     fetchDesignations();
-  }, []);
+    fetchTabCounts();
+  }, [fetchTabCounts]);
+
+  // Refetch from page 1 whenever search or any filter/tab changes
+  useEffect(() => {
+    fetchUsers(1);
+  }, [fetchUsers]);
 
   useEffect(() => {
     // Fetch sub-departments when department changes
@@ -196,25 +253,6 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
       setStatusFilter('suspended');
     }
   }, [defaultStatus]);
-
-  const fetchUsers = async (targetPage: number = pagination.page) => {
-    setLoading(true);
-    try {
-      const response = await api.get(`/users?page=${targetPage}&limit=50`);
-      const allUsers = response.data.data || response.data || [];
-      // Exclude top-level admin roles, centers and students — everyone else is headcount
-      const staffUsers = allUsers.filter((user: User) =>
-        !['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'].includes(user.role)
-      );
-      setUsers(staffUsers);
-      if (response.data.pagination) {
-        setPagination(response.data.pagination);
-      }
-    } catch (_error) {
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const fetchDepartments = async () => {
     try {
@@ -281,7 +319,8 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
       }
       setDialogOpen(false);
       resetForm();
-      fetchUsers();
+      fetchUsers(pagination.page);
+      fetchTabCounts();
     } catch (_error) {
       alert('Failed to save user. Please try again.');
     }
@@ -302,7 +341,8 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
       setTransferDialogOpen(false);
       setTransferData({ departmentId: '', subDepartmentId: '', reason: '' });
       setSelectedUser(null);
-      fetchUsers();
+      fetchUsers(pagination.page);
+      fetchTabCounts();
       alert('Employee transferred successfully!');
     } catch (_error) {
       alert('Failed to transfer employee. Please try again.');
@@ -325,7 +365,8 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
       setPromotionDialogOpen(false);
       setPromotionData({ newDesignation: '', newRole: 'employee', reportingTo: '', type: 'promotion' });
       setSelectedUser(null);
-      fetchUsers();
+      fetchUsers(pagination.page);
+      fetchTabCounts();
       alert(`Employee ${promotionData.type === 'promotion' ? 'promoted' : 'demoted'} successfully!`);
     } catch (_error) {
       alert(`Failed to ${promotionData.type} employee. Please try again.`);
@@ -363,7 +404,8 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
     
     try {
       await api.delete(`/users/${userId}`);
-      fetchUsers();
+      fetchUsers(pagination.page);
+      fetchTabCounts();
     } catch (_error) {
       alert('Failed to delete user. Please try again.');
     }
@@ -387,7 +429,8 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
       toast.success(`${userToSuspend.name} has been suspended. Login access is now blocked.`);
       setSuspendDialogOpen(false);
       setUserToSuspend(null);
-      fetchUsers();
+      fetchUsers(pagination.page);
+      fetchTabCounts();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to suspend user');
     } finally {
@@ -415,7 +458,8 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
       toast.success(`${userToResign.name} has been marked as resigned and moved to Resigned Staff.`);
       setResignDialogOpen(false);
       setUserToResign(null);
-      fetchUsers();
+      fetchUsers(pagination.page);
+      fetchTabCounts();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to mark user as resigned');
     } finally {
@@ -436,7 +480,8 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
         remarks: isResigned ? 'Re-instated by HR' : 'Unsuspended by HR'
       });
       toast.success(`${user.name} has been reactivated. Login access has been restored.`);
-      fetchUsers();
+      fetchUsers(pagination.page);
+      fetchTabCounts();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to reactivate user');
     }
@@ -963,10 +1008,10 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
       <CardContent className="space-y-4">
         {/* Status Tab Bar */}
         {(() => {
-          const totalCount = users.length;
-          const activeCount = users.filter((u) => !u.status || u.status === 'active').length;
-          const suspendedCount = users.filter((u) => u.status === 'suspended').length;
-          const resignedCount = users.filter((u) => u.status === 'resigned').length;
+          const totalCount = tabCounts.all;
+          const activeCount = tabCounts.active;
+          const suspendedCount = tabCounts.suspended;
+          const resignedCount = tabCounts.resigned;
 
           return (
             <div className="flex flex-wrap items-center gap-2 border-b pb-3">
@@ -1128,31 +1173,11 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
         </div>
 
         {(() => {
-          const filteredUsers = users.filter((u) => {
-            if (roleFilter !== 'all' && u.role !== roleFilter) return false;
-            if (deptFilter !== 'all') {
-              const uDeptId = u.departmentId || u.department?.id;
-              if (uDeptId !== deptFilter) return false;
-            }
-            const uStatus = u.status || 'active';
-            if (activeTab !== 'all') {
-              if (activeTab === 'active' && uStatus !== 'active') return false;
-              if (activeTab === 'suspended' && uStatus !== 'suspended') return false;
-              if (activeTab === 'resigned' && uStatus !== 'resigned') return false;
-            } else if (statusFilter !== 'all') {
-              if (uStatus !== statusFilter) return false;
-            }
-            if (searchQuery.trim()) {
-              const q = searchQuery.toLowerCase();
-              const matchName = u.name?.toLowerCase().includes(q);
-              const matchEmail = u.email?.toLowerCase().includes(q);
-              const matchDesig = u.designation?.toLowerCase().includes(q);
-              if (!matchName && !matchEmail && !matchDesig) return false;
-            }
-            return true;
-          });
+          const hasActiveFilters = Boolean(
+            searchQuery || roleFilter !== 'all' || deptFilter !== 'all' || statusFilter !== 'all' || activeTab !== 'all'
+          );
 
-          if (users.length === 0) {
+          if (users.length === 0 && !hasActiveFilters && tabCounts.all === 0) {
             return (
               <div className="text-center py-12 text-muted-foreground">
                 <Users className="w-12 h-12 mx-auto mb-4 opacity-50" />
@@ -1162,7 +1187,7 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
             );
           }
 
-          if (filteredUsers.length === 0) {
+          if (users.length === 0) {
             return (
               <div className="text-center py-12 text-muted-foreground">
                 {activeTab === 'resigned' ? (
@@ -1184,7 +1209,7 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
                     <p className="text-xs mt-1">Try adjusting your search terms or filters</p>
                   </>
                 )}
-                {(searchQuery || roleFilter !== 'all' || deptFilter !== 'all' || statusFilter !== 'all' || activeTab !== 'all') && (
+                {hasActiveFilters && (
                   <Button 
                     variant="link" 
                     size="sm" 
@@ -1208,10 +1233,10 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
                 <span>
-                  Showing <strong>{filteredUsers.length}</strong> of {users.length} users
+                  Showing <strong>{users.length}</strong> of {pagination.total} users
                   {activeTab !== 'all' && <span className="ml-1 font-medium capitalize">({activeTab})</span>}
                 </span>
-                {(searchQuery || roleFilter !== 'all' || deptFilter !== 'all' || statusFilter !== 'all' || activeTab !== 'all') && (
+                {hasActiveFilters && (
                   <button 
                     onClick={() => { 
                       setSearchQuery(''); 
@@ -1226,7 +1251,7 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
                   </button>
                 )}
               </div>
-              {filteredUsers.map((user) => {
+              {users.map((user) => {
               const userId = user.id || user.id || '';
               const isSuspended = user.status === 'suspended';
               const isResigned = user.status === 'resigned';
@@ -1844,7 +1869,8 @@ export function HRUsersPanel({ defaultStatus = 'all' }: { defaultStatus?: string
         open={profileOpen}
         onClose={() => {
           setProfileOpen(false);
-          fetchUsers();
+          fetchUsers(pagination.page);
+          fetchTabCounts();
         }}
       />
       <div className="px-6 pb-4">

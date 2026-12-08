@@ -38,9 +38,12 @@ interface TeamMember {
   conversionRate: number;
   targetCount: number;
   targetAchieved: number;
+  ownTargetAchieved?: number;
   targetTotal: number;
   targetProgress: number;
+  ownTargetProgress?: number;
   score: number;
+  ownScore?: number;
   reportingTo?: string | null;
   reportingToName?: string | null;
   isDirectReport?: boolean;
@@ -516,18 +519,46 @@ export function TeamPerformancePanel() {
                             <p className="font-bold text-sm">{member.leads}</p>
                             <p className="text-[10px] text-success">{member.converted} conv.</p>
                           </div>
-                          <div className="text-center min-w-[80px]">
-                            <p className="text-xs text-muted-foreground">Target</p>
-                            <div className="h-1.5 w-20 bg-muted rounded-full overflow-hidden mt-1">
-                              <div className="h-full bg-primary rounded-full" style={{ width: `${Math.min(100, member.targetProgress)}%` }} />
+                          <div className="text-center min-w-[130px]">
+                            <p className="text-xs text-muted-foreground">Target (Own / Team)</p>
+                            <div className="grid grid-cols-2 gap-2 mt-1">
+                              <div>
+                                <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full bg-emerald-500 rounded-full"
+                                    style={{ width: `${Math.min(100, member.ownTargetProgress ?? member.targetProgress)}%` }}
+                                  />
+                                </div>
+                                <p className="text-[10px] text-muted-foreground mt-0.5">
+                                  Own <strong className="text-foreground">{member.ownTargetProgress ?? member.targetProgress}%</strong>
+                                </p>
+                              </div>
+                              <div>
+                                <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full bg-primary rounded-full"
+                                    style={{ width: `${Math.min(100, member.targetProgress)}%` }}
+                                  />
+                                </div>
+                                <p className="text-[10px] text-muted-foreground mt-0.5">
+                                  Team <strong className="text-foreground">{member.targetProgress}%</strong>
+                                </p>
+                              </div>
                             </div>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">{member.targetProgress}%</p>
                           </div>
                         </div>
 
-                        <div className="shrink-0 text-right">
-                          <p className="text-[10px] text-muted-foreground uppercase">Score</p>
-                          <p className={cn('text-lg font-bold', scoreColor(member.score))}>{member.score}</p>
+                        <div className="shrink-0 flex items-center gap-3 text-right">
+                          <div>
+                            <p className="text-[10px] text-muted-foreground uppercase">Own Score</p>
+                            <p className={cn('text-lg font-bold', scoreColor(member.ownScore ?? member.score))}>
+                              {member.ownScore ?? member.score}
+                            </p>
+                          </div>
+                          <div className="border-l pl-3">
+                            <p className="text-[10px] text-muted-foreground uppercase">Team Score</p>
+                            <p className={cn('text-lg font-bold', scoreColor(member.score))}>{member.score}</p>
+                          </div>
                         </div>
                       </button>
 
