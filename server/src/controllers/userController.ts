@@ -33,15 +33,31 @@ export const getUsers = asyncHandler(async (req: AuthRequest, res: Response) => 
   }
   
   if (req.query.departmentId) where.departmentId = req.query.departmentId as string;
-  if (req.query.status) where.status = req.query.status as string;
+
+  const andClauses: any[] = [];
+  if (req.query.status) {
+    const statusParam = String(req.query.status).trim();
+    if (statusParam === 'active') {
+      andClauses.push({
+        OR: [{ status: 'active' }, { status: null }, { status: '' }],
+      });
+    } else if (statusParam && statusParam !== 'all') {
+      where.status = statusParam;
+    }
+  }
   if (req.query.search && String(req.query.search).trim()) {
     const q = String(req.query.search).trim();
-    where.OR = [
-      { name: { contains: q, mode: 'insensitive' } },
-      { email: { contains: q, mode: 'insensitive' } },
-      { userId: { contains: q, mode: 'insensitive' } },
-      { designation: { contains: q, mode: 'insensitive' } },
-    ];
+    andClauses.push({
+      OR: [
+        { name: { contains: q, mode: 'insensitive' } },
+        { email: { contains: q, mode: 'insensitive' } },
+        { userId: { contains: q, mode: 'insensitive' } },
+        { designation: { contains: q, mode: 'insensitive' } },
+      ],
+    });
+  }
+  if (andClauses.length > 0) {
+    where.AND = andClauses;
   }
 
   const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);

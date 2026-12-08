@@ -741,11 +741,24 @@ export const getTeamPerformance = asyncHandler(async (req: AuthRequest, res: Res
           }, 0) / targetCount
         )
       : 0;
+    const ownTargetProgress = targetCount > 0
+      ? Math.round(
+          userTargets.reduce((sum, t) => {
+            const ownVal = t.ownAchieved !== undefined ? Number(t.ownAchieved) : Number(t.achieved || 0);
+            const pct = Number(t.target) > 0 ? Math.min(100, (ownVal / Number(t.target)) * 100) : 0;
+            return sum + pct;
+          }, 0) / targetCount
+        )
+      : 0;
     const admissionTargets = userTargets.filter(t => /student|admission/i.test(t.type || ''));
     const revenueTargets = userTargets.filter(t => /revenue|fee|amount|sales/i.test(t.type || ''));
     const centerTargets = userTargets.filter(t => /center/i.test(t.type || ''));
     const targetTotal = admissionTargets.reduce((sum, t) => sum + (Number(t.target) || 0), 0);
     const targetAchieved = admissionTargets.reduce((sum, t) => sum + (Number(t.achieved) || 0), 0);
+    const ownTargetAchieved = admissionTargets.reduce(
+      (sum, t) => sum + (t.ownAchieved !== undefined ? Number(t.ownAchieved) : Number(t.achieved || 0)),
+      0
+    );
 
     let score = 0;
     if (targetCount > 0) {
@@ -754,6 +767,14 @@ export const getTeamPerformance = asyncHandler(async (req: AuthRequest, res: Res
       score = conversionRate;
     }
     score = Math.min(100, Math.max(0, score));
+
+    let ownScore = 0;
+    if (targetCount > 0) {
+      ownScore = Math.round(ownTargetProgress * 0.6 + conversionRate * 0.4);
+    } else if (leadCount > 0) {
+      ownScore = conversionRate;
+    }
+    ownScore = Math.min(100, Math.max(0, ownScore));
 
     const desigTitle = u.designation || u.designationRef?.title || (u.role ? u.role.replace(/_/g, ' ') : 'Team Member');
 
@@ -767,13 +788,16 @@ export const getTeamPerformance = asyncHandler(async (req: AuthRequest, res: Res
       conversionRate,
       targetCount,
       targetAchieved,
+      ownTargetAchieved,
       targetTotal,
       revenueTargetTotal: revenueTargets.reduce((s, t) => s + (Number(t.target) || 0), 0),
       revenueTargetAchieved: revenueTargets.reduce((s, t) => s + (Number(t.achieved) || 0), 0),
       centerTargetTotal: centerTargets.reduce((s, t) => s + (Number(t.target) || 0), 0),
       centerTargetAchieved: centerTargets.reduce((s, t) => s + (Number(t.achieved) || 0), 0),
       targetProgress,
+      ownTargetProgress,
       score,
+      ownScore,
       reportingTo: u.reportingTo || null,
       reportingToName: u.reportingTo ? (nameById.get(u.reportingTo) || null) : null,
       isDirectReport: u.reportingTo === req.user.id,
