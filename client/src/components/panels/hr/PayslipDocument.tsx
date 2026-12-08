@@ -133,18 +133,18 @@ export function PayslipDocument({ payroll }: { payroll: Payroll }) {
       {/* Employee & Payslip Meta */}
       <div className="grid grid-cols-[1.35fr_1fr] gap-6 mb-6 text-xs bg-gray-50/70 border border-gray-200 rounded-lg p-3.5">
         <div className="space-y-1.5 min-w-0">
-          <div className="flex items-start gap-2">
-            <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap leading-snug">Employee Name:</span>
+          <div className="flex items-start gap-3">
+            <span className="font-semibold text-gray-600 w-28 shrink-0 whitespace-nowrap leading-snug">Employee Name:</span>
             <span className="font-bold text-gray-900 break-words min-w-0 leading-snug">{empObj.name || 'Unknown'}</span>
           </div>
           {empObj.userId && (
-            <div className="flex items-start gap-2">
-              <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap leading-snug">Employee ID:</span>
+            <div className="flex items-start gap-3">
+              <span className="font-semibold text-gray-600 w-28 shrink-0 whitespace-nowrap leading-snug">Employee ID:</span>
               <span className="text-gray-800 font-mono break-words min-w-0 leading-snug">{empObj.userId}</span>
             </div>
           )}
-          <div className="flex items-start gap-2">
-            <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap leading-snug">Employee Email:</span>
+          <div className="flex items-start gap-3">
+            <span className="font-semibold text-gray-600 w-28 shrink-0 whitespace-nowrap leading-snug">Employee Email:</span>
             <span className="text-gray-800 break-words min-w-0 leading-snug">
               {empObj.email ? String(empObj.email).replace(/([@.])/g, '$1\u200B') : 'N/A'}
             </span>
