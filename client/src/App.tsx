@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import { useLocation, Router } from 'wouter';
 import { TaskExplanationModal } from '@/components/TaskExplanationModal';
 import { toCanonicalSlug } from '@/lib/routes';
+import { useUsageBeacon } from '@/hooks/useUsageBeacon';
 
 type ViewMode = 'dashboard' | 'table';
 
@@ -211,6 +212,8 @@ const TABLE_TO_TAB: Record<string, string> = {
 function App() {
   const { user, logout } = useAuth();
   const [location, setLocation] = useLocation();
+
+  useUsageBeacon(Boolean(user), location);
 
   const [tableData, setTableData] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);

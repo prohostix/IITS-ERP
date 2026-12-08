@@ -2169,3 +2169,20 @@ model TeamPermission {
   @@index([adminUserId])
   @@map("team_permissions")
 }
+
+model UsageSession {
+  id            String   @id @default(uuid())
+  orgId         String   @map("org_id")
+  userId        String   @map("user_id")
+  sessionKey    String   @map("session_key")
+  page          String
+  firstSeenAt   DateTime @default(now()) @map("first_seen_at")
+  lastSeenAt    DateTime @default(now()) @map("last_seen_at")
+  activeSeconds Int      @default(0) @map("active_seconds")
+  pings         Int      @default(0)
+
+  @@unique([userId, sessionKey, page])
+  @@index([orgId, lastSeenAt])
+  @@index([userId, lastSeenAt])
+  @@map("usage_sessions")
+}
