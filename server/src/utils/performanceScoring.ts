@@ -146,19 +146,24 @@ export function kraScore(attainments: Array<number | null | undefined>): number 
 
 export function overallScore(kras: Array<{ weight: number; score: number | null }>): number | null {
   let weightedSum = 0;
+  let scoredWeight = 0;
   let totalWeight = 0;
   for (const k of kras) {
-    if (typeof k.score === 'number' && !Number.isNaN(k.score) && k.weight > 0) {
-      weightedSum += k.weight * k.score;
+    if (k.weight > 0) {
       totalWeight += k.weight;
+      if (typeof k.score === 'number' && !Number.isNaN(k.score)) {
+        weightedSum += k.weight * k.score;
+        scoredWeight += k.weight;
+      }
     }
   }
-  if (totalWeight <= 0) return null;
-  return Math.round((weightedSum / totalWeight) * 10) / 10;
+  if (totalWeight <= 0 || scoredWeight <= 0) return null;
+  if (scoredWeight < totalWeight * 0.5) return null;
+  return Math.round((weightedSum / scoredWeight) * 10) / 10;
 }
 
 export function bandFor(score: number | null | undefined): string {
-  if (score === null || score === undefined || Number.isNaN(score)) return 'No Data';
+  if (score === null || score === undefined || Number.isNaN(score)) return 'Not enough data';
   if (score >= 90) return 'Outstanding';
   if (score >= 75) return 'Exceeds';
   if (score >= 60) return 'Meets';

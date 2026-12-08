@@ -199,11 +199,12 @@ export async function computeMetricsForUsers(
             organizationId: orgId,
             assignedTo: { in: userIds },
             OR: [
+              { createdAt: { gte: startUtc, lte: endUtc } },
               { deadline: { gte: startUtc, lte: endUtc } },
               { completedAt: { gte: startUtc, lte: endUtc } },
             ],
           },
-          select: { assignedTo: true, deadline: true, completedAt: true, status: true },
+          select: { assignedTo: true, createdAt: true, deadline: true, completedAt: true, status: true },
         }).catch(() => [])
       : Promise.resolve([]),
     needLeads
@@ -335,12 +336,16 @@ export async function computeMetricsForUsers(
         }
       }
       if (need('tasks_completed')) {
-        const completed = rows.filter((t) => {
-          if (!t.completedAt) return false;
-          const c = new Date(t.completedAt).getTime();
-          return c >= startMs && c <= endMs;
-        }).length;
-        valuesByUser[uid].tasks_completed = completed;
+        if (rows.length === 0) {
+          valuesByUser[uid].tasks_completed = null;
+        } else {
+          const completed = rows.filter((t) => {
+            if (!t.completedAt) return false;
+            const c = new Date(t.completedAt).getTime();
+            return c >= startMs && c <= endMs;
+          }).length;
+          valuesByUser[uid].tasks_completed = completed;
+        }
       }
     }
   }

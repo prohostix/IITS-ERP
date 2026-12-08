@@ -534,18 +534,20 @@ export function EmployeePerformancePanel() {
 
       {/* Employee Detail Modal */}
       <Dialog open={Boolean(selectedUserId)} onOpenChange={(open) => !open && setSelectedUserId(null)}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <div className="flex items-center justify-between gap-2 pr-6">
-              <div>
-                <DialogTitle>{detailData?.employee.name || 'Employee Performance'}</DialogTitle>
-                <DialogDescription>
-                  {detailData
-                    ? `${detailData.employee.role.replace(/_/g, ' ')} · ${detailData.employee.departmentName || 'No Department'} · Group: ${detailData.employee.group} · Month: ${detailData.month}`
-                    : `Month: ${month}`}
-                </DialogDescription>
-              </div>
-              {detailData && (
+        <DialogContent className="w-[95vw] max-w-5xl sm:max-w-5xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader className="space-y-2 pr-8">
+            <div className="min-w-0">
+              <DialogTitle className="text-lg font-semibold break-words">
+                {detailData?.employee.name || 'Employee Performance'}
+              </DialogTitle>
+              <DialogDescription className="mt-1 break-words">
+                {detailData
+                  ? `${detailData.employee.role.replace(/_/g, ' ')} · ${detailData.employee.departmentName || 'No Department'} · Group: ${detailData.employee.group} · Month: ${detailData.month}`
+                  : `Month: ${month}`}
+              </DialogDescription>
+            </div>
+            {detailData && (
+              <div className="pt-1 flex flex-wrap items-center gap-2">
                 <Button size="sm" onClick={handleSaveSnapshot} disabled={savingSnapshot}>
                   {savingSnapshot ? (
                     <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
@@ -554,19 +556,19 @@ export function EmployeePerformancePanel() {
                   )}
                   Save this month&apos;s review
                 </Button>
-              )}
-            </div>
+              </div>
+            )}
           </DialogHeader>
 
           {detailLoading || !detailData ? (
             <div className="py-12 text-center text-sm text-muted-foreground">Loading performance details...</div>
           ) : (
-            <div className="space-y-5">
+            <div className="space-y-5 min-w-0">
               {/* Overall banner */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-lg border bg-muted/30">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3 min-w-0">
                   <span className="text-2xl font-bold">
-                    {detailData.overallScore !== null ? `${detailData.overallScore}%` : 'No Data'}
+                    {detailData.overallScore !== null ? `${detailData.overallScore}%` : '—'}
                   </span>
                   <Badge variant="outline" className={bandBadgeClass(detailData.band)}>
                     {detailData.band}
@@ -579,62 +581,73 @@ export function EmployeePerformancePanel() {
                 )}
               </div>
 
-              {/* KRA Cards */}
-              <div className="space-y-3">
+              {/* KRA Cards — single full-width column */}
+              <div className="space-y-3 min-w-0">
                 <h4 className="text-sm font-semibold">KRA &amp; KPI Breakdown</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3">
                   {detailData.kras.map((kra) => (
-                    <div key={kra.name} className="border rounded-lg p-3.5 space-y-2.5 bg-background">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <p className="font-semibold text-sm">{kra.name}</p>
+                    <div key={kra.name} className="border rounded-lg p-4 space-y-3 bg-background min-w-0 overflow-hidden">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-sm break-words">{kra.name}</p>
                           <p className="text-[11px] text-muted-foreground">Weight: {kra.weight}%</p>
                         </div>
-                        <Badge variant="outline" className="text-xs font-bold">
+                        <Badge variant="outline" className="text-xs font-bold shrink-0">
                           {kra.score !== null ? `${kra.score}%` : 'No data yet'}
                         </Badge>
                       </div>
-                      <table className="w-full text-xs">
-                        <thead>
-                          <tr className="border-b text-muted-foreground text-left">
-                            <th className="py-1 pr-2 font-medium">KPI</th>
-                            <th className="py-1 px-1 font-medium text-right">Target</th>
-                            <th className="py-1 px-1 font-medium text-right">Actual</th>
-                            <th className="py-1 pl-2 font-medium text-right">Attainment</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {kra.kpis.map((kpi) => (
-                            <tr key={kpi.metricKey + kpi.name} className="border-b last:border-b-0">
-                              <td className="py-1.5 pr-2">
-                                <div>{kpi.name}</div>
-                                {kpi.asOf && (
-                                  <div className="text-[10px] text-muted-foreground">
-                                    as of {new Date(kpi.asOf).toLocaleDateString()}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-1.5 px-1 text-right text-muted-foreground">
-                                {kpi.target} {kpi.unit}
-                              </td>
-                              <td className="py-1.5 px-1 text-right">
-                                {kpi.actual !== null ? (
-                                  <span>
-                                    {kpi.actual} {kpi.unit}
-                                  </span>
-                                ) : (
-                                  <span className="text-muted-foreground">no data yet</span>
-                                )}
-                              </td>
-                              <td className="py-1.5 pl-2 text-right">
-                                <Badge variant="outline" className={cn('text-[10px]', kpiStatusClass(kpi.status))}>
-                                  {kpi.attainment !== null ? `${kpi.attainment}%` : 'no data yet'}
-                                </Badge>
-                              </td>
+                      <div className="overflow-x-auto">
+                        <table className="w-full table-fixed text-xs">
+                          <colgroup>
+                            <col className="w-[46%]" />
+                            <col className="w-[18%]" />
+                            <col className="w-[18%]" />
+                            <col className="w-[18%]" />
+                          </colgroup>
+                          <thead>
+                            <tr className="border-b text-muted-foreground text-left">
+                              <th className="py-1.5 pr-3 font-medium">KPI</th>
+                              <th className="py-1.5 px-2 font-medium text-right">Target</th>
+                              <th className="py-1.5 px-2 font-medium text-right">Actual</th>
+                              <th className="py-1.5 pl-2 font-medium text-right">Attainment</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {kra.kpis.map((kpi) => (
+                              <tr key={kpi.metricKey + kpi.name} className="border-b last:border-b-0">
+                                <td className="py-2 pr-3 min-w-0 break-words align-top">
+                                  <div className="font-medium text-foreground break-words">{kpi.name}</div>
+                                  {kpi.asOf && (
+                                    <div className="text-[10px] text-muted-foreground">
+                                      as of {new Date(kpi.asOf).toLocaleDateString()}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-2 px-2 text-right text-muted-foreground break-words align-top">
+                                  {kpi.target} {kpi.unit}
+                                </td>
+                                <td className="py-2 px-2 text-right break-words align-top">
+                                  {kpi.actual !== null ? (
+                                    <span>
+                                      {kpi.actual} {kpi.unit}
+                                    </span>
+                                  ) : (
+                                    <span className="text-muted-foreground">no data yet</span>
+                                  )}
+                                </td>
+                                <td className="py-2 pl-2 text-right align-top">
+                                  <Badge
+                                    variant="outline"
+                                    className={cn('text-[10px] max-w-full whitespace-nowrap', kpiStatusClass(kpi.status))}
+                                  >
+                                    {kpi.attainment !== null ? `${kpi.attainment}%` : 'no data yet'}
+                                  </Badge>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -774,17 +787,17 @@ export function EmployeePerformancePanel() {
 
       {/* KRA/KPI Setup Dialog */}
       <Dialog open={setupOpen} onOpenChange={setSetupOpen}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent className="w-[95vw] max-w-5xl sm:max-w-5xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader className="pr-8">
             <DialogTitle>KRA / KPI Setup</DialogTitle>
             <DialogDescription>
               Configure performance KRAs and KPI targets per role group. Default targets are starting points to be set by the organisation.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
+          <div className="space-y-4 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Label className="text-xs">Role Group:</Label>
                 <Select value={setupGroup} onValueChange={setSetupGroup}>
                   <SelectTrigger className="w-40 h-8 text-xs">
@@ -810,10 +823,10 @@ export function EmployeePerformancePanel() {
             {setupLoading ? (
               <div className="py-8 text-center text-sm text-muted-foreground">Loading template...</div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-3 min-w-0">
                 {setupKras.map((kra, kraIdx) => (
-                  <div key={kraIdx} className="border rounded-lg p-3 space-y-2.5 bg-muted/10">
-                    <div className="flex items-center gap-2">
+                  <div key={kraIdx} className="border rounded-lg p-3.5 space-y-3 bg-muted/10 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       <Input
                         value={kra.name}
                         onChange={(e) => {
@@ -822,10 +835,10 @@ export function EmployeePerformancePanel() {
                           setSetupKras(next);
                         }}
                         placeholder="KRA Name"
-                        className="h-8 text-xs flex-1"
+                        className="h-8 text-xs flex-1 min-w-0"
                       />
-                      <div className="flex items-center gap-1">
-                        <Label className="text-[11px]">Weight %</Label>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Label className="text-[11px] whitespace-nowrap">Weight %</Label>
                         <Input
                           type="number"
                           min={1}
@@ -844,7 +857,7 @@ export function EmployeePerformancePanel() {
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-8 w-8 p-0 text-rose-600"
+                          className="h-8 w-8 p-0 text-rose-600 shrink-0"
                           onClick={() => setSetupKras(setupKras.filter((_, i) => i !== kraIdx))}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -852,112 +865,124 @@ export function EmployeePerformancePanel() {
                       )}
                     </div>
 
-                    <div className="space-y-2 pl-2 border-l">
-                      {kra.kpis.map((kpi, kpiIdx) => (
-                        <div key={kpiIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                          <div className="sm:col-span-4">
-                            <Select
-                              value={kpi.metricKey}
-                              onValueChange={(val) => {
-                                const cat = catalog.find((c) => c.key === val);
-                                const next = [...setupKras];
-                                const kpis = [...next[kraIdx].kpis];
-                                kpis[kpiIdx] = {
-                                  ...kpis[kpiIdx],
-                                  metricKey: val,
-                                  name: cat?.label || kpis[kpiIdx].name,
-                                  unit: cat?.unit || '',
-                                  direction: cat?.direction || 'higher',
-                                };
-                                next[kraIdx] = { ...next[kraIdx], kpis };
-                                setSetupKras(next);
-                              }}
-                            >
-                              <SelectTrigger className="h-8 text-xs">
-                                <SelectValue placeholder="Select metric" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {catalog.map((c) => (
-                                  <SelectItem key={c.key} value={c.key}>
-                                    {c.label} ({c.unit})
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="sm:col-span-3">
-                            <Input
-                              value={kpi.name}
-                              onChange={(e) => {
-                                const next = [...setupKras];
-                                const kpis = [...next[kraIdx].kpis];
-                                kpis[kpiIdx] = { ...kpis[kpiIdx], name: e.target.value };
-                                next[kraIdx] = { ...next[kraIdx], kpis };
-                                setSetupKras(next);
-                              }}
-                              placeholder="KPI Label"
-                              className="h-8 text-xs"
-                            />
-                          </div>
-                          <div className="sm:col-span-2">
-                            <Input
-                              type="number"
-                              min={0.1}
-                              step="any"
-                              value={kpi.target}
-                              onChange={(e) => {
-                                const next = [...setupKras];
-                                const kpis = [...next[kraIdx].kpis];
-                                kpis[kpiIdx] = { ...kpis[kpiIdx], target: Number(e.target.value) || 0 };
-                                next[kraIdx] = { ...next[kraIdx], kpis };
-                                setSetupKras(next);
-                              }}
-                              placeholder="Target"
-                              className="h-8 text-xs"
-                            />
-                          </div>
-                          <div className="sm:col-span-2">
-                            <Select
-                              value={kpi.direction}
-                              onValueChange={(val: 'higher' | 'lower') => {
-                                const next = [...setupKras];
-                                const kpis = [...next[kraIdx].kpis];
-                                kpis[kpiIdx] = { ...kpis[kpiIdx], direction: val };
-                                next[kraIdx] = { ...next[kraIdx], kpis };
-                                setSetupKras(next);
-                              }}
-                            >
-                              <SelectTrigger className="h-8 text-xs">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="higher">Higher better</SelectItem>
-                                <SelectItem value="lower">Lower better</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="sm:col-span-1 text-right">
-                            {kra.kpis.length > 1 && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 w-7 p-0"
-                                onClick={() => {
+                    <div className="overflow-x-auto pl-2 border-l">
+                      <div className="min-w-[680px] space-y-2">
+                        <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1.6fr)_90px_130px_40px] gap-2 items-center text-[11px] font-medium text-muted-foreground px-0.5">
+                          <span>Metric</span>
+                          <span>KPI name</span>
+                          <span>Target</span>
+                          <span>Direction</span>
+                          <span />
+                        </div>
+                        {kra.kpis.map((kpi, kpiIdx) => (
+                          <div
+                            key={kpiIdx}
+                            className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1.6fr)_90px_130px_40px] gap-2 items-center"
+                          >
+                            <div className="min-w-0">
+                              <Select
+                                value={kpi.metricKey}
+                                onValueChange={(val) => {
+                                  const cat = catalog.find((c) => c.key === val);
                                   const next = [...setupKras];
-                                  next[kraIdx] = {
-                                    ...next[kraIdx],
-                                    kpis: next[kraIdx].kpis.filter((_, i) => i !== kpiIdx),
+                                  const kpis = [...next[kraIdx].kpis];
+                                  kpis[kpiIdx] = {
+                                    ...kpis[kpiIdx],
+                                    metricKey: val,
+                                    name: cat?.label || kpis[kpiIdx].name,
+                                    unit: cat?.unit || '',
+                                    direction: cat?.direction || 'higher',
                                   };
+                                  next[kraIdx] = { ...next[kraIdx], kpis };
                                   setSetupKras(next);
                                 }}
                               >
-                                <X className="w-3.5 h-3.5" />
-                              </Button>
-                            )}
+                                <SelectTrigger className="h-8 w-full min-w-0 text-xs">
+                                  <SelectValue placeholder="Select metric" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {catalog.map((c) => (
+                                    <SelectItem key={c.key} value={c.key}>
+                                      {c.label} ({c.unit})
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="min-w-0">
+                              <Input
+                                value={kpi.name}
+                                onChange={(e) => {
+                                  const next = [...setupKras];
+                                  const kpis = [...next[kraIdx].kpis];
+                                  kpis[kpiIdx] = { ...kpis[kpiIdx], name: e.target.value };
+                                  next[kraIdx] = { ...next[kraIdx], kpis };
+                                  setSetupKras(next);
+                                }}
+                                placeholder="KPI Label"
+                                className="h-8 w-full min-w-0 text-xs"
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <Input
+                                type="number"
+                                min={0.1}
+                                step="any"
+                                value={kpi.target}
+                                onChange={(e) => {
+                                  const next = [...setupKras];
+                                  const kpis = [...next[kraIdx].kpis];
+                                  kpis[kpiIdx] = { ...kpis[kpiIdx], target: Number(e.target.value) || 0 };
+                                  next[kraIdx] = { ...next[kraIdx], kpis };
+                                  setSetupKras(next);
+                                }}
+                                placeholder="Target"
+                                className="h-8 w-full min-w-0 text-xs"
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <Select
+                                value={kpi.direction}
+                                onValueChange={(val: 'higher' | 'lower') => {
+                                  const next = [...setupKras];
+                                  const kpis = [...next[kraIdx].kpis];
+                                  kpis[kpiIdx] = { ...kpis[kpiIdx], direction: val };
+                                  next[kraIdx] = { ...next[kraIdx], kpis };
+                                  setSetupKras(next);
+                                }}
+                              >
+                                <SelectTrigger className="h-8 w-full min-w-0 text-xs">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="higher">Higher better</SelectItem>
+                                  <SelectItem value="lower">Lower better</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="flex justify-center min-w-0">
+                              {kra.kpis.length > 1 && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-8 w-8 p-0"
+                                  onClick={() => {
+                                    const next = [...setupKras];
+                                    next[kraIdx] = {
+                                      ...next[kraIdx],
+                                      kpis: next[kraIdx].kpis.filter((_, i) => i !== kpiIdx),
+                                    };
+                                    setSetupKras(next);
+                                  }}
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </Button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
 
                       {kra.kpis.length < 6 && (
                         <Button

@@ -1,6 +1,6 @@
-import express, { Response } from 'express';
+import express, { NextFunction, Response } from 'express';
 import { z } from 'zod';
-import { protect, authorize, AuthRequest } from '../middleware/auth.js';
+import { protect, AuthRequest } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { excludeTestAccounts } from '../utils/testAccounts.js';
@@ -24,7 +24,18 @@ import {
 
 const router = express.Router();
 
-router.use(protect, authorize('hr_admin', 'ceo', 'org_admin', 'superadmin'));
+const PERFORMANCE_ALLOWED_ROLES = new Set(['hr_admin', 'ceo', 'org_admin', 'superadmin']);
+
+function requirePerformanceRole(req: AuthRequest, res: Response, next: NextFunction): void {
+  const role = req.user?.role;
+  if (!role || !PERFORMANCE_ALLOWED_ROLES.has(role)) {
+    res.status(403).json({ success: false, message: 'Access denied' });
+    return;
+  }
+  next();
+}
+
+router.use(protect, requirePerformanceRole);
 
 const PERIOD_RE = /^\d{4}-\d{2}$/;
 
