@@ -153,7 +153,6 @@ export function getHRNavItems(user?: any) {
     { id: '__employees_section', label: 'Employees & Users', isSection: true },
     { id: 'users', label: 'Users' },
     { id: 'resigned-staff', label: 'Resigned Staff' },
-    { id: 'employees', label: 'Employees' },
     { id: 'managers', label: 'Managers' },
     { id: 'org-chart', label: 'Org Chart' },
     { id: '__attendance_section', label: 'Attendance & Leave', isSection: true },
@@ -284,11 +283,10 @@ function OverviewContent({ metrics, onNavigate, hasPayrollAccess }: { metrics: a
           <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">
             Quick Navigation & Management Hub
           </p>
-          <span className="text-[11px] text-muted-foreground">8 Core Tools</span>
+          <span className="text-[11px] text-muted-foreground">7 Core Tools</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
           {[
-            { id: 'employees', label: 'Employees', icon: UserCheck, desc: 'Profiles & Docs', color: 'hover:border-blue-500/40 hover:bg-blue-500/5 hover:text-blue-600' },
             { id: 'users', label: 'HR Users', icon: Users, desc: 'Roles & Codes', color: 'hover:border-indigo-500/40 hover:bg-indigo-500/5 hover:text-indigo-600' },
             { id: 'attendance', label: 'Attendance', icon: Clock, desc: 'Punches & Export', color: 'hover:border-emerald-500/40 hover:bg-emerald-500/5 hover:text-emerald-600' },
             { id: 'attendance-calendar', label: 'Calendar', icon: CalendarDays, desc: 'SalaryBox View', color: 'hover:border-teal-500/40 hover:bg-teal-500/5 hover:text-teal-600' },

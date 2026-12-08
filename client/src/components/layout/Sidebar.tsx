@@ -151,7 +151,6 @@ const navItems: NavItem[] = [
     roles: ['hr_admin', 'ceo'],
     children: [
       { id: 'users', label: 'Users', icon: Users, roles: ['hr_admin', 'ceo'] },
-      { id: 'employees', label: 'Employees', icon: Users, roles: ['hr_admin', 'ceo'] },
       { id: 'vacancies', label: 'Vacancies', icon: UserPlus, roles: ['hr_admin', 'ceo'] },
       { id: 'attendance', label: 'Attendance list', icon: Calendar, roles: ['hr_admin', 'ceo'] },
       { id: 'attendance-calendar', label: 'Attendance Calendar', icon: Calendar, roles: ['hr_admin', 'ceo'] },
