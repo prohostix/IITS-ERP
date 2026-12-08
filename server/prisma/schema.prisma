@@ -2202,3 +2202,55 @@ model ActivityLog {
   @@index([userId, createdAt])
   @@map("activity_logs")
 }
+
+model PerformanceKra {
+  id          String   @id @default(uuid())
+  orgId       String   @map("org_id")
+  groupKey    String   @map("group_key")
+  name        String
+  description String?
+  weight      Int
+  sortOrder   Int      @default(0) @map("sort_order")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([orgId, groupKey])
+  @@map("performance_kras")
+}
+
+model PerformanceKpi {
+  id        String   @id @default(uuid())
+  orgId     String   @map("org_id")
+  kraId     String   @map("kra_id")
+  name      String
+  metricKey String   @map("metric_key")
+  target    Float
+  direction String   @default("higher")
+  unit      String   @default("")
+  sortOrder Int      @default(0) @map("sort_order")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([kraId])
+  @@index([orgId])
+  @@map("performance_kpis")
+}
+
+model PerformanceSnapshot {
+  id           String   @id @default(uuid())
+  orgId        String   @map("org_id")
+  userId       String   @map("user_id")
+  period       String
+  overallScore Float    @map("overall_score")
+  band         String
+  details      Json
+  savedBy      String   @map("saved_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, period])
+  @@index([orgId, period])
+  @@map("performance_snapshots")
+}
