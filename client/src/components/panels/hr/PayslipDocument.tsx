@@ -131,42 +131,44 @@ export function PayslipDocument({ payroll }: { payroll: Payroll }) {
       </div>
 
       {/* Employee & Payslip Meta */}
-      <div className="grid grid-cols-2 gap-6 mb-6 text-xs bg-gray-50/70 border border-gray-200 rounded-lg p-3.5">
+      <div className="grid grid-cols-[1.35fr_1fr] gap-6 mb-6 text-xs bg-gray-50/70 border border-gray-200 rounded-lg p-3.5">
         <div className="space-y-1.5 min-w-0">
-          <div className="flex items-baseline gap-2">
-            <span className="font-semibold text-gray-600 w-28 shrink-0 whitespace-nowrap">Employee Name:</span>
-            <span className="font-bold text-gray-900 truncate">{empObj.name || 'Unknown'}</span>
+          <div className="flex items-start gap-3">
+            <span className="font-semibold text-gray-600 w-28 shrink-0 whitespace-nowrap leading-snug">Employee Name:</span>
+            <span className="font-bold text-gray-900 break-words min-w-0 leading-snug">{empObj.name || 'Unknown'}</span>
           </div>
           {empObj.userId && (
-            <div className="flex items-baseline gap-2">
-              <span className="font-semibold text-gray-600 w-28 shrink-0 whitespace-nowrap">Employee ID:</span>
-              <span className="text-gray-800 font-mono">{empObj.userId}</span>
+            <div className="flex items-start gap-3">
+              <span className="font-semibold text-gray-600 w-28 shrink-0 whitespace-nowrap leading-snug">Employee ID:</span>
+              <span className="text-gray-800 font-mono break-words min-w-0 leading-snug">{empObj.userId}</span>
             </div>
           )}
-          <div className="flex items-baseline gap-2">
-            <span className="font-semibold text-gray-600 w-28 shrink-0 whitespace-nowrap">Employee Email:</span>
-            <span className="text-gray-800 break-all">{empObj.email || 'N/A'}</span>
+          <div className="flex items-start gap-3">
+            <span className="font-semibold text-gray-600 w-28 shrink-0 whitespace-nowrap leading-snug">Employee Email:</span>
+            <span className="text-gray-800 break-words min-w-0 leading-snug">
+              {empObj.email ? String(empObj.email).replace(/([@.])/g, '$1\u200B') : 'N/A'}
+            </span>
           </div>
         </div>
         <div className="space-y-1.5 min-w-0">
-          <div className="flex items-baseline gap-2">
-            <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap">Payslip Date:</span>
-            <span className="text-gray-800">{formattedDate}</span>
+          <div className="flex items-start gap-2">
+            <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap leading-snug">Payslip Date:</span>
+            <span className="text-gray-800 leading-snug">{formattedDate}</span>
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap">Status:</span>
-            <span className="uppercase text-emerald-700 font-bold">{(payroll.status || 'draft').replace(/_/g, ' ')}</span>
+          <div className="flex items-start gap-2">
+            <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap leading-snug">Status:</span>
+            <span className="uppercase text-emerald-700 font-bold leading-snug">{(payroll.status || 'draft').replace(/_/g, ' ')}</span>
           </div>
           {empObj.designation && (
-            <div className="flex items-baseline gap-2">
-              <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap">Designation:</span>
-              <span className="text-gray-800 truncate">{empObj.designation}</span>
+            <div className="flex items-start gap-2">
+              <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap leading-snug">Designation:</span>
+              <span className="text-gray-800 break-words min-w-0 leading-snug">{empObj.designation}</span>
             </div>
           )}
           {(empObj.departmentName || empObj.department?.name) && (
-            <div className="flex items-baseline gap-2">
-              <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap">Department:</span>
-              <span className="text-gray-800 truncate">{empObj.departmentName || empObj.department?.name}</span>
+            <div className="flex items-start gap-2">
+              <span className="font-semibold text-gray-600 w-24 shrink-0 whitespace-nowrap leading-snug">Department:</span>
+              <span className="text-gray-800 break-words min-w-0 leading-snug">{empObj.departmentName || empObj.department?.name}</span>
             </div>
           )}
         </div>
