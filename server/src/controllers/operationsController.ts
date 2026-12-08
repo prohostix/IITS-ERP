@@ -347,10 +347,29 @@ export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Respon
   } else if (statusParam === 'deactive') {
     where.status = { in: DEACTIVE_CENTER_STATUSES };
   }
+  const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
+  const queryWhere: any = rawSearch
+    ? {
+        AND: [
+          where,
+          {
+            OR: [
+              { name: { contains: rawSearch, mode: 'insensitive' } },
+              { code: { contains: rawSearch, mode: 'insensitive' } },
+              { email: { contains: rawSearch, mode: 'insensitive' } },
+              { address: { contains: rawSearch, mode: 'insensitive' } },
+              { city: { contains: rawSearch, mode: 'insensitive' } },
+              { branchName: { contains: rawSearch, mode: 'insensitive' } },
+              { referrer: { is: { name: { contains: rawSearch, mode: 'insensitive' } } } },
+            ],
+          },
+        ],
+      }
+    : where;
   const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
   const [centers, total, allBranchesScope] = await Promise.all([
     prisma.studyCenter.findMany({
-      where,
+      where: queryWhere,
       skip,
       take,
       orderBy: { createdAt: 'desc' },
@@ -371,7 +390,7 @@ export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Respon
         }
       }
     }),
-    prisma.studyCenter.count({ where }),
+    prisma.studyCenter.count({ where: queryWhere }),
     getAllBranchesScope(req.user.organizationId)
   ]);
   const mapped = centers.map(c => {
