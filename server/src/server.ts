@@ -11,6 +11,8 @@ import { connectDatabase } from './config/database.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { assertJwtConfig } from './utils/jwt.js';
 import { cookieParserMiddleware, csrfProtect } from './middleware/cookiesAndCsrf.js';
+import { activityLogger } from './middleware/activityLogger.js';
+import { startUsageMaintenance } from './utils/usageTracking.js';
 import { requestLogger } from './utils/logger.js';
 import { startEscalationCron } from './services/escalationService.js';
 import { initializeSocket } from './config/socket.js';
@@ -122,6 +124,9 @@ app.use(express.urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
 // CSRF protection for cookie-authenticated mutating API requests
 app.use('/api', csrfProtect);
 
+// Action log middleware (attaches finish listener only; never reads bodies or delays responses)
+app.use(activityLogger);
+
 // Compression
 app.use(compression());
 
@@ -212,6 +217,9 @@ if (process.env.NODE_ENV !== 'test') {
 const PORT = process.env.PORT || 5000;
 
 const server = httpServer.listen(PORT, () => {
+  if (process.env.NODE_ENV !== 'test') {
+    startUsageMaintenance();
+  }
   console.log(`
 ╔═══════════════════════════════════════════════════════════╗
 ║                                                           ║

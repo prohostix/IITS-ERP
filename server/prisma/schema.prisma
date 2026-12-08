@@ -2186,3 +2186,19 @@ model UsageSession {
   @@index([userId, lastSeenAt])
   @@map("usage_sessions")
 }
+
+model ActivityLog {
+  id         String   @id @default(uuid())
+  orgId      String   @map("org_id")
+  userId     String   @map("user_id")
+  method     String
+  route      String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  statusCode Int      @map("status_code")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([orgId, createdAt])
+  @@index([userId, createdAt])
+  @@map("activity_logs")
+}
