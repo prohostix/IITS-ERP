@@ -23,6 +23,7 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
   const canWrite = canApprove || isSalesRole || user?.role === 'employee';
   const [centers, setCenters] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [team, setTeam] = useState<any[]>([]);
@@ -55,6 +56,14 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
   const [importSummary, setImportSummary] = useState<any | null>(null);
   const [importReferredById, setImportReferredById] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   // Form Config customization state
   const [configOpen, setConfigOpen] = useState(false);
@@ -163,14 +172,16 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
       const params = new URLSearchParams({ page: String(targetPage), limit: '50' });
       if (universityFilter && universityFilter !== 'all') params.set('universityId', universityFilter);
       if (statusFilter && statusFilter !== 'all') params.set('status', statusFilter);
+      if (debouncedSearch) params.set('search', debouncedSearch);
       const res = await api.get(`/operations/centers?${params.toString()}`);
       setCenters(res.data.data || []);
       if (res.data.pagination) setPagination(res.data.pagination);
     } catch (_err) {
     } finally {
       setLoading(false);
+      setInitialLoading(false);
     }
-  }, [universityFilter, statusFilter]);
+  }, [universityFilter, statusFilter, debouncedSearch]);
 
   const fetchUniversities = useCallback(async () => {
     try {
@@ -448,7 +459,7 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
   const centerStatusCounts = useMemo(() => {
     if (statusCounts) {
       return {
-        total: statusFilter === 'all' ? pagination.total : statusCounts.total,
+        total: statusCounts.total,
         active: statusCounts.active,
         pending: statusCounts.pending,
         deactive: statusCounts.deactive,
@@ -485,10 +496,7 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
         if (branchFilter !== '__unassigned__' && effBranch !== branchFilter) return false;
       }
 
-      const q = searchQuery.toLowerCase();
-      return !q || c.name?.toLowerCase().includes(q) || c.code?.toLowerCase().includes(q) ||
-        c.email?.toLowerCase().includes(q) || c.address?.toLowerCase().includes(q) ||
-        effBranch.toLowerCase().includes(q) || c.referrer?.name?.toLowerCase().includes(q);
+      return true;
     });
     const groups: Record<string, any[]> = {};
     filtered.forEach((c: any) => {
@@ -497,7 +505,7 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
       groups[key].push(c);
     });
     return groups;
-  }, [centers, searchQuery, statusFilter, universityFilter, branchFilter]);
+  }, [centers, statusFilter, universityFilter, branchFilter]);
 
 
 
@@ -703,8 +711,11 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <CardTitle>
-              Study Centers ({pagination.total} total · {Object.keys(branchGroups).filter(k => k !== '__unassigned__').length} branches on this page)
+            <CardTitle className="flex items-center gap-2">
+              <span>Study Centers ({pagination.total} total · {Object.keys(branchGroups).filter(k => k !== '__unassigned__').length} branches on this page)</span>
+              {!initialLoading && loading && (
+                <span className="text-xs font-normal text-muted-foreground">Refreshing...</span>
+              )}
             </CardTitle>
             <div className="flex flex-col sm:flex-row flex-wrap gap-2 items-center">
               {!user?.branchId && !(user as any)?.designationRef?.branchId && !['branch_manager', 'center_admin', 'sales', 'sales_admin', 'sales_sub_admin', 'bde', 'bda', 'team_leader', 'counselor'].includes(user?.role || '') && existingBranchNames.length > 1 && (
@@ -758,14 +769,16 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
           </div>
         </CardHeader>
         <CardContent>
-          {loading ? (
+          {initialLoading ? (
             <div className="text-center py-8">Loading...</div>
+          ) : loading && Object.keys(branchGroups).length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">Refreshing...</div>
           ) : Object.keys(branchGroups).length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               {searchQuery ? 'No centers match your search.' : 'No study centers found'}
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className={cn('space-y-3 transition-opacity', loading && 'opacity-60')}>
               {Object.entries(branchGroups)
                 .sort(([a, listA], [b, listB]) => {
                   if (a === '__unassigned__') return 1;
