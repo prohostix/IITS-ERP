@@ -46,7 +46,7 @@ export function BroadcastNotificationsPanel() {
   const fetchTargetLists = async () => {
     setLoading(true);
     try {
-      const centersRes = await api.get('/operations/centers');
+      const centersRes = await api.get('/operations/centers/options');
       setCenters(centersRes.data.data || []);
 
       if (!isFinance) {

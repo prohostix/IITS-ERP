@@ -407,6 +407,73 @@ export const getStudyCenters = asyncHandler(async (req: AuthRequest, res: Respon
   const pagination = buildPaginationMeta(total, page, limit);
   res.json({ success: true, count: mapped.length, ...pagination, pagination, data: mapped });
 });
+
+export const getStudyCenterOptions = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'centers'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+  const where = await buildStudyCentersWhere(req);
+  const statusParam = typeof req.query.status === 'string' ? req.query.status.toLowerCase() : '';
+  if (statusParam === 'active') {
+    where.status = 'active';
+  } else if (statusParam === 'pending') {
+    where.status = { in: PENDING_CENTER_STATUSES };
+  } else if (statusParam === 'deactive') {
+    where.status = { in: DEACTIVE_CENTER_STATUSES };
+  }
+  const [centers, allBranchesScope] = await Promise.all([
+    prisma.studyCenter.findMany({
+      where,
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        status: true,
+        branchName: true,
+        referredBy: true,
+        referrer: {
+          select: {
+            id: true,
+            name: true,
+            branch: { select: { id: true, name: true } },
+            designationRef: {
+              select: {
+                branch: { select: { id: true, name: true } },
+              },
+            },
+          },
+        },
+      },
+    }),
+    getAllBranchesScope(req.user.organizationId),
+  ]);
+  const mapped = centers.map((c: any) => {
+    const resolvedBranch =
+      allBranchesScope.centerBranchMap[c.id] ||
+      (c.referredBy ? allBranchesScope.staffBranchMap[c.referredBy] : null);
+    const fallbackName =
+      c.referrer?.branch?.name ||
+      c.referrer?.designationRef?.branch?.name ||
+      c.branchName?.trim() ||
+      '';
+    return {
+      id: c.id,
+      name: c.name,
+      code: c.code,
+      status: c.status,
+      branchName: c.branchName || resolvedBranch?.branchName || fallbackName || null,
+      resolvedBranchId:
+        resolvedBranch?.branchId ||
+        c.referrer?.branch?.id ||
+        c.referrer?.designationRef?.branch?.id ||
+        null,
+      resolvedBranchName: resolvedBranch?.branchName || fallbackName || null,
+    };
+  });
+  res.json({ success: true, count: mapped.length, data: mapped });
+});
 export const getStudyCenter = asyncHandler(async (req: AuthRequest, res: Response) => {
   if (req.user.role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'centers'))) {
     res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });

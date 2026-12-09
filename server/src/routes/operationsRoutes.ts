@@ -14,6 +14,7 @@ import {
   deleteProgram,
   activateProgram,
   getStudyCenters,
+  getStudyCenterOptions,
   getStudyCenterCounts,
   getStudyCenter,
   createStudyCenter,
@@ -91,6 +92,9 @@ router.put('/centers/:id/verify', authorize('org_admin', 'superadmin', 'ceo', 'g
 
 // Study Centers Bulk Import
 router.post('/centers/bulk-import', authorize('org_admin', 'superadmin', 'ops_admin', 'ops_sub_admin', 'sales_admin', 'sales_sub_admin', 'branch_manager'), validateBody(bulkImportCentersSchema), bulkImportStudyCenters);
+
+// Study Center lightweight options for dropdowns (must be before /centers/:id)
+router.get('/centers/options', getStudyCenterOptions);
 
 // Study Center status counts (must be before /centers/:id)
 router.get('/centers/counts', getStudyCenterCounts);

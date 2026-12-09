@@ -64,7 +64,7 @@ export function SubDepartmentsPanel() {
         api.get('/users'),
         api.get('/operations/universities').catch(() => ({ data: { data: [] } })),
         api.get('/operations/programs').catch(() => ({ data: { data: [] } })),
-        api.get('/operations/centers').catch(() => ({ data: { data: [] } })),
+        api.get('/operations/centers/options').catch(() => ({ data: { data: [] } })),
       ]);
       setSubDepartments(sdRes.data.data || []);
       const depts = deptRes.data.data || [];

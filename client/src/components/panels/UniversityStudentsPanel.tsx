@@ -63,7 +63,7 @@ export function UniversityStudentsPanel() {
 
   const fetchCenters = async () => {
     try {
-      const res = await api.get('/operations/centers');
+      const res = await api.get('/operations/centers/options');
       setCenters(res.data.data || []);
     } catch {
       toast.error('Failed to load centers');

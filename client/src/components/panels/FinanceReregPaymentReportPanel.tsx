@@ -65,7 +65,7 @@ export function FinanceReregPaymentReportPanel() {
       ];
       if (!isCenterAdmin) {
         calls.push(api.get('/org/branches').catch(() => ({ data: { data: [] } })));
-        calls.push(api.get('/operations/centers'));
+        calls.push(api.get('/operations/centers/options'));
       }
       const results = await Promise.all(calls);
       setAllUniversities(results[0].data.data || []);
