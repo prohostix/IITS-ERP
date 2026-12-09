@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import api from '@/lib/api';
 import { PrivateUploadImg, openPrivateUpload } from '@/lib/privateUploads';
-import { cn } from '@/lib/utils';
+import { cn, formatDateDMY } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { PaginationBar, type PaginationState } from '@/components/ui/PaginationBar';
@@ -258,7 +258,7 @@ export const getStudentDisplayFieldValue = (student: any, index: number, fieldKe
     case 'sex':
       return student?.gender || enrollment?.gender || '-';
     case 'dob':
-      return formatDateVal(student?.dob || enrollment?.dob);
+      return formatDateDMY(student?.dob || enrollment?.dob) || '-';
     case 'aadhaar_number':
       return student?.aadhaarNumber || enrollment?.aadhaarNumber || '-';
     case 'mobile':

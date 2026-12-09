@@ -41,6 +41,7 @@ export const LEGACY_SLUG_REDIRECTS: Record<string, string> = {
   activity_report: 'activity-report',
   employee_performance: 'employee-performance',
   program_allocations: 'program-allocations',
+  enrollment_drafts: 'enrollment-drafts',
   enrollment_review: 'enrollment-review',
   invite_links: 'invite-links',
   center_onboarding: 'center-onboarding',

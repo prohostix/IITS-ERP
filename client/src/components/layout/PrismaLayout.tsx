@@ -352,7 +352,7 @@ export function PrismaLayout({
           </div>
 
           <div className="ml-auto flex items-center gap-1 sm:gap-4 shrink-0">
-            <PunchWidget variant="header" />
+            {userRole !== 'center_admin' && <PunchWidget variant="header" />}
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-muted rounded-lg border border-border">
               <ShieldCheck className="w-3.5 h-3.5 text-primary" />
               <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">{schema}</span>
