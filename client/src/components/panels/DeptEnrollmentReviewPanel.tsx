@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { cn } from '@/lib/utils';
+import { cn, formatDateDMY } from '@/lib/utils';
 import api from '@/lib/api';
 import { PrivateUploadImg, openPrivateUpload } from '@/lib/privateUploads';
 import { useAuth } from '@/hooks/useAuth';
@@ -306,6 +306,7 @@ export function DeptEnrollmentReviewPanel() {
                         <span>{e.studentEmail}</span>
                         <span>{getProgramName(e)}</span>
                         <span>{getCenterName(e)}</span>
+                        <span>Employment: {e.currentlyWorking || 'N/A'}</span>
                         <span>{new Date(e.createdAt).toLocaleDateString()}</span>
                       </div>
                     </div>
@@ -352,6 +353,7 @@ export function DeptEnrollmentReviewPanel() {
                         <span>{e.studentEmail}</span>
                         <span>{getProgramName(e)}</span>
                         <span>{getCenterName(e)}</span>
+                        <span>Employment: {e.currentlyWorking || 'N/A'}</span>
                         <span>{new Date(e.createdAt).toLocaleDateString()}</span>
                       </div>
                     </div>
@@ -458,7 +460,11 @@ export function DeptEnrollmentReviewPanel() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 bg-muted/10 p-4 rounded-xl border text-sm sm:pr-28">
                     <div>
                       <span className="text-xs text-muted-foreground block font-semibold">Date of Birth</span>
-                      <span className="font-medium">{selectedEnrollment.dob || 'N/A'}</span>
+                      <span className="font-medium">{formatDateDMY(selectedEnrollment.dob) || 'N/A'}</span>
+                    </div>
+                    <div>
+                      <span className="text-xs text-muted-foreground block font-semibold">Employment Status</span>
+                      <span className="font-medium">{selectedEnrollment.currentlyWorking || 'N/A'}</span>
                     </div>
                     <div>
                       <span className="text-xs text-muted-foreground block font-semibold">Father's Name</span>
@@ -483,10 +489,6 @@ export function DeptEnrollmentReviewPanel() {
                     <div>
                       <span className="text-xs text-muted-foreground block font-semibold">Marital Status</span>
                       <span className="font-medium">{selectedEnrollment.maritalStatus || 'N/A'}</span>
-                    </div>
-                    <div>
-                      <span className="text-xs text-muted-foreground block font-semibold">Currently Working</span>
-                      <span className="font-medium">{selectedEnrollment.currentlyWorking || 'N/A'}</span>
                     </div>
                     <div>
                       <span className="text-xs text-muted-foreground block font-semibold">ABC ID</span>

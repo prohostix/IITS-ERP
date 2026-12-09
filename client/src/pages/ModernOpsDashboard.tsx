@@ -37,6 +37,7 @@ import { BroadcastNotificationsPanel } from '@/components/panels/BroadcastNotifi
 import { TasksPanel } from '@/components/panels/TasksPanel';
 import { OpsCenterVerificationPanel } from '@/components/panels/OpsCenterVerificationPanel';
 import { OpsProgramAllocationPanel } from '@/components/panels/OpsProgramAllocationPanel';
+import { StudyCenterDraftsPanel } from '@/components/panels/StudyCenterDraftsPanel';
 import { DeptEnrollmentReviewPanel } from '@/components/panels/DeptEnrollmentReviewPanel';
 import { SubOpsPortalPanel } from '@/components/panels/SubOpsPortalPanel';
 import { LeavesPanel } from '@/components/panels/LeavesPanel';
@@ -96,6 +97,7 @@ export function ModernOpsDashboard({ initialTab, onNavigate: _onNavigate }: { in
       case 'centers': return <StudyCentersPanel />;
       case 'pending_verification': return <OpsCenterVerificationPanel />;
       case 'program_allocations': return <OpsProgramAllocationPanel />;
+      case 'enrollment_drafts': return <StudyCenterDraftsPanel readOnly />;
       case 'enrollment_review': return <DeptEnrollmentReviewPanel />;
       case 'status_requests': return <StatusRequestsPanel type="operations" />;
       case 'sessions': return <AdmissionSessionsPanel />;
@@ -159,6 +161,7 @@ export function getOpsNavItems(isSubDeptManager: boolean, isManager: boolean = t
     { id: 'sessions', label: 'Admission Sessions' },
     { id: 'marks', label: 'Internal Marks' },
     { id: 'program_allocations', label: 'Program Allocations' },
+    { id: 'enrollment_drafts', label: 'Enrollment Drafts' },
     { id: '__center_management', label: 'Center Management', isSection: true },
     { id: 'centers', label: 'Study Centers' },
     { id: 'center_admissions', label: 'Centers Admissions' },

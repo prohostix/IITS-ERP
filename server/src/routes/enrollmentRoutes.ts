@@ -62,7 +62,26 @@ router.get('/enrollments', authorize('center_admin'), getMyEnrollments);
 
 // Draft routes
 router.post('/drafts', authorize('center_admin'), validateBody(enrollmentDraftSchema), saveDraft);
-router.get('/drafts', authorize('center_admin'), getDrafts);
+router.get(
+  '/drafts',
+  authorize(
+    'center_admin',
+    'org_admin',
+    'superadmin',
+    'ceo',
+    'general_manager',
+    'project_manager',
+    'ops_admin',
+    'ops_sub_admin',
+    'branch_manager',
+    'sales_admin',
+    'sales_sub_admin',
+    'bde',
+    'team_leader',
+    'sales'
+  ),
+  getDrafts
+);
 router.delete('/drafts/:id', authorize('center_admin'), deleteDraft);
 
 // Center onboarding status & payment (authenticated)

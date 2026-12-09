@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
-import { cn } from '@/lib/utils';
+import { cn, formatDateDMY } from '@/lib/utils';
 import api from '@/lib/api';
 import { PrivateUploadImg } from '@/lib/privateUploads';
 import { toast } from 'sonner';
@@ -1763,7 +1763,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                   {form.dob && (
                     <div>
                       <span className="text-xs text-muted-foreground block font-medium">Date of Birth</span>
-                      <span className="font-semibold text-foreground">{form.dob}</span>
+                      <span className="font-semibold text-foreground">{formatDateDMY(form.dob)}</span>
                     </div>
                   )}
                   {form.aadhaarNumber && (

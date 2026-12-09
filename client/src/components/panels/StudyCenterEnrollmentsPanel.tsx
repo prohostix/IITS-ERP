@@ -6,9 +6,9 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { cn } from '@/lib/utils';
+import { cn, formatDateDMY } from '@/lib/utils';
 import api from '@/lib/api';
-import { getSignedUploadUrl, openPrivateUpload } from '@/lib/privateUploads';
+import { getSignedUploadUrl, openPrivateUpload, PrivateUploadImg } from '@/lib/privateUploads';
 import { toast } from 'sonner';
 import { 
   type StructuredAcademicDetails, 
@@ -73,7 +73,8 @@ export function StudyCenterEnrollmentsPanel() {
     aadhaarNumber: '',
     programId: '',
     sessionId: '',
-    specialisation: ''
+    specialisation: '',
+    studentPhoto: ''
   });
   const [editAcademicDetails, setEditAcademicDetails] = useState<StructuredAcademicDetails>(emptyAcademicDetails);
   const [editDocuments, setEditDocuments] = useState<any[]>([]);
@@ -134,12 +135,37 @@ export function StudyCenterEnrollmentsPanel() {
       aadhaarNumber: e.aadhaarNumber || '',
       programId: String(progId),
       sessionId: String(sessId),
-      specialisation: (e.specialisation || '').toUpperCase()
+      specialisation: (e.specialisation || '').toUpperCase(),
+      studentPhoto: (e as any).studentPhoto || ''
     });
     setEditAcademicDetails(educationListToStructured(e.educationalDetails || []));
     setEditDocuments(e.documents || []);
     setSelectedEnrollment(null); // Close detail dialog
     setEditOpen(true);
+  };
+
+  const handleEditPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append('file', file);
+    setUploading(true);
+    try {
+      const res = await api.post('/enrollment/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      if (res.data.success) {
+        setEditForm(prev => ({ ...prev, studentPhoto: res.data.url }));
+        toast.success('Student photo updated');
+      } else {
+        toast.error(res.data?.message || 'Student photo upload failed');
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Student photo upload failed');
+    } finally {
+      setUploading(false);
+      if (e.target) e.target.value = '';
+    }
   };
 
   const getDocumentStatusInfo = (docName: string) => {
@@ -505,7 +531,7 @@ export function StudyCenterEnrollmentsPanel() {
                     <Calendar className="w-4 h-4 text-muted-foreground" />
                     <div>
                       <p className="text-xs text-muted-foreground font-semibold">Date of Birth</p>
-                      <p className="font-medium">{selectedEnrollment.dob || 'N/A'}</p>
+                      <p className="font-medium">{formatDateDMY(selectedEnrollment.dob) || 'N/A'}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 text-sm">
@@ -732,6 +758,38 @@ export function StudyCenterEnrollmentsPanel() {
               <div className="space-y-1">
                 <Label>Student Email</Label>
                 <Input type="email" value={editForm.studentEmail} onChange={e => setEditForm({ ...editForm, studentEmail: e.target.value })} required />
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg border p-3 bg-muted/20">
+              <Label>Student Photo</Label>
+              <div className="flex items-center gap-4 flex-wrap">
+                {editForm.studentPhoto ? (
+                  <div className="w-16 h-16 rounded-lg overflow-hidden border bg-background shrink-0">
+                    <PrivateUploadImg
+                      src={editForm.studentPhoto}
+                      alt="Student Photo"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <div className="w-16 h-16 rounded-lg border border-dashed flex items-center justify-center text-[11px] text-muted-foreground shrink-0">
+                    No photo
+                  </div>
+                )}
+                <div className="flex-1 min-w-[200px] space-y-1">
+                  <Label htmlFor="edit-student-photo" className="text-xs text-muted-foreground">
+                    Replace Photo
+                  </Label>
+                  <Input
+                    id="edit-student-photo"
+                    type="file"
+                    accept="image/*"
+                    disabled={uploading}
+                    onChange={handleEditPhotoUpload}
+                    className="h-9 text-xs cursor-pointer"
+                  />
+                </div>
               </div>
             </div>
 

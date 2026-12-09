@@ -35,6 +35,7 @@ import { StudyCentersPanel } from '@/components/panels/StudyCentersPanel';
 import { SalesCentersPanel } from '@/components/panels/SalesCentersPanel';
 import { CenterOnboardingOverviewPanel } from '@/components/panels/CenterOnboardingOverviewPanel';
 import { CentersAdmissionsPanel } from '@/components/panels/CentersAdmissionsPanel';
+import { StudyCenterDraftsPanel } from '@/components/panels/StudyCenterDraftsPanel';
 import { SalesStaffAdmissionReportPanel } from '@/components/panels/SalesStaffAdmissionReportPanel';
 import { FinanceSalesUsersReportPanel } from '@/components/panels/FinanceSalesUsersReportPanel';
 import { AdmissionHierarchyReportPanel } from '@/components/panels/AdmissionHierarchyReportPanel';
@@ -158,6 +159,7 @@ export function ModernSalesDashboard({ initialTab, isSubDeptManager, onNavigate 
       case 'associated_centers':
       case 'associated-centers': return <SalesCentersPanel />;
       case 'center_admissions': return <CentersAdmissionsPanel />;
+      case 'enrollment_drafts': return <StudyCenterDraftsPanel readOnly />;
       case 'sales_admission_report': return <SalesStaffAdmissionReportPanel />;
       case 'sales_users_report': return <FinanceSalesUsersReportPanel />;
       case 'admission_report': return <AdmissionHierarchyReportPanel />;
@@ -229,6 +231,7 @@ export function getSalesNavItems(isManager: boolean = true) {
     { id: 'center_onboarding', label: 'Center Onboarding Status' },
     { id: 'study_centers', label: 'Manual Center Creation' },
     { id: 'center_admissions', label: 'Centers Admissions' },
+    { id: 'enrollment_drafts', label: 'Enrollment Drafts' },
     { id: '__reports_section', label: 'Reports', isSection: true },
     { id: 'admission_report', label: 'Admission Report (Hierarchy)' },
     { id: 'target_achievement_report', label: 'Target vs. Achievement' },

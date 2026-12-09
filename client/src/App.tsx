@@ -116,6 +116,7 @@ const TABLE_TO_TAB: Record<string, string> = {
   'activity-report': 'activity_report',
   'employee-performance': 'employee_performance',
   'program-allocations': 'program_allocations',
+  'enrollment-drafts': 'enrollment_drafts',
   'enrollment-review': 'enrollment_review',
   'invite-links': 'invite_links',
   'center-onboarding': 'center_onboarding',
@@ -173,6 +174,7 @@ const TABLE_TO_TAB: Record<string, string> = {
   activity_report: 'activity_report',
   employee_performance: 'employee_performance',
   program_allocations: 'program_allocations',
+  enrollment_drafts: 'enrollment_drafts',
   enrollment_review: 'enrollment_review',
   // Sales
   leads: 'leads',
