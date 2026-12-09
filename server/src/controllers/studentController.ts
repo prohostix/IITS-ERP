@@ -414,6 +414,42 @@ export const updateStudent = asyncHandler(async (req: AuthRequest, res: Response
     body.aadhaarNumber = cleanedAadhaar;
   }
 
+  // Validate Admission Session belongs to the student's effective program's university
+  const requestedSessionId = body.sessionId !== undefined ? toTrimOrNull(body.sessionId) : undefined;
+  if (requestedSessionId) {
+    const sessionRecord = await prisma.admissionSession.findUnique({
+      where: { id: requestedSessionId },
+      select: {
+        id: true,
+        universityId: true,
+        program: { select: { universityId: true } },
+      },
+    });
+    if (!sessionRecord) {
+      res.status(400).json({ success: false, message: 'Admission session not found' });
+      return;
+    }
+    const effectiveProgramId =
+      body.programId !== undefined && String(body.programId).trim()
+        ? String(body.programId).trim()
+        : studentExists.programId;
+    const programRecord = effectiveProgramId
+      ? await prisma.program.findUnique({
+          where: { id: effectiveProgramId },
+          select: { universityId: true },
+        })
+      : null;
+    const sessionUniversityId = sessionRecord.universityId || sessionRecord.program?.universityId || null;
+    const programUniversityId = programRecord?.universityId || null;
+    if (sessionUniversityId && programUniversityId && sessionUniversityId !== programUniversityId) {
+      res.status(400).json({
+        success: false,
+        message: "Selected session does not belong to the student's university",
+      });
+      return;
+    }
+  }
+
   const studentData: any = {};
   const enrollmentData: any = {};
 

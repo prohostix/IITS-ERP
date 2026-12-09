@@ -490,7 +490,7 @@ export const studentCreateSchema = z
     religion: optNullableStr,
     caste: optNullableStr,
     maritalStatus: optNullableStr,
-    currentlyWorking: optBool,
+    currentlyWorking: optNullableStr,
     parentMobile: optNullableStr,
     pincode: optNullableStr,
     uniEnrollmentNumber: optNullableStr,
@@ -510,7 +510,7 @@ export const studentUpdateSchema = studentCreateSchema
     religion: optNullableStr,
     caste: optNullableStr,
     maritalStatus: optNullableStr,
-    currentlyWorking: optBool,
+    currentlyWorking: optNullableStr,
     remarks: optNullableStr,
   })
   .strict();
@@ -629,7 +629,7 @@ export const enrollmentCreateSchema = z
     pincode: optNullableStr,
     alternativePhone: optNullableStr,
     maritalStatus: optNullableStr,
-    currentlyWorking: optBool,
+    currentlyWorking: optNullableStr,
     paymentMethod: optStr,
     totalFee: optNonNegNum,
   })
@@ -685,7 +685,7 @@ export const enrollmentDraftSchema = z
     pincode: optNullableStr,
     alternativePhone: optNullableStr,
     maritalStatus: optNullableStr,
-    currentlyWorking: optBool,
+    currentlyWorking: optNullableStr,
   })
   .strict();
 

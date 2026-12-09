@@ -1190,7 +1190,28 @@ export function StudentsPanel() {
                     </div>
                     <div>
                       <Label>Program</Label>
-                      <Select value={formData.programId} onValueChange={(value) => setFormData({ ...formData, programId: value })}>
+                      <Select
+                        value={formData.programId}
+                        onValueChange={(value) => {
+                          const nextProg = programs.find(
+                            (p) => p && p.id && String(p.id) === String(value)
+                          );
+                          const nextUniId =
+                            nextProg?.universityId || nextProg?.university?.id || '';
+                          let nextSessionId = formData.sessionId;
+                          if (nextUniId && formData.sessionId) {
+                            const currentSess = sessions.find(
+                              (s) => s && s.id && String(s.id) === String(formData.sessionId)
+                            );
+                            const sessUniId =
+                              currentSess?.universityId || currentSess?.university?.id || '';
+                            if (String(sessUniId) !== String(nextUniId)) {
+                              nextSessionId = '';
+                            }
+                          }
+                          setFormData({ ...formData, programId: value, sessionId: nextSessionId });
+                        }}
+                      >
                         <SelectTrigger><SelectValue placeholder="Select program" /></SelectTrigger>
                         <SelectContent>
                           {programs.filter(p => p && p.id).map((prog) => (
@@ -1207,11 +1228,28 @@ export function StudentsPanel() {
                         <SelectTrigger><SelectValue placeholder="Select session" /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="__none__">Not Assigned</SelectItem>
-                          {sessions.filter(s => s && s.id).map((sess) => (
-                            <SelectItem key={sess.id} value={sess.id.toString()}>
-                              {sess.name}
-                            </SelectItem>
-                          ))}
+                          {(() => {
+                            const selectedProg = programs.find(
+                              (p) => p && p.id && String(p.id) === String(formData.programId)
+                            );
+                            const selectedUniId =
+                              selectedProg?.universityId || selectedProg?.university?.id || '';
+                            return sessions
+                              .filter((s) => {
+                                if (!s || !s.id) return false;
+                                if (formData.sessionId && String(s.id) === String(formData.sessionId)) {
+                                  return true;
+                                }
+                                if (!selectedUniId) return true;
+                                const sessUniId = s.universityId || s.university?.id || '';
+                                return String(sessUniId) === String(selectedUniId);
+                              })
+                              .map((sess) => (
+                                <SelectItem key={sess.id} value={sess.id.toString()}>
+                                  {sess.name}
+                                </SelectItem>
+                              ));
+                          })()}
                         </SelectContent>
                       </Select>
                     </div>
