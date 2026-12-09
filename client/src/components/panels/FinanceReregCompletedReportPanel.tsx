@@ -94,7 +94,7 @@ export function FinanceReregCompletedReportPanel() {
   useEffect(() => {
     if (!isCenterUser) {
       api.get('/org/branches').then(r => setBranches(r.data.data || [])).catch(() => {});
-      api.get('/operations/centers').then(r => setCenters(r.data.data || [])).catch(() => {});
+      api.get('/operations/centers/options').then(r => setCenters(r.data.data || [])).catch(() => {});
     }
     api.get('/operations/universities').then(r => setUniversities(r.data.data || [])).catch(() => {});
     api.get('/operations/programs').then(r => setPrograms(r.data.data || [])).catch(() => {});

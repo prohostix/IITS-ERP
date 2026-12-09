@@ -117,7 +117,7 @@ export function FinanceRefundReportPanel() {
           api.get('/operations/universities'),
           api.get('/operations/programs'),
           api.get('/operations/sessions'),
-          api.get('/operations/centers?limit=200'),
+          api.get('/operations/centers/options'),
           api.get('/org/branches'),
         ]);
 

@@ -116,7 +116,7 @@ export function FinanceStudentLedgerPanel({ initialStudentId }: { initialStudent
   const fetchFilterOptions = async () => {
     try {
       const [cRes, uRes, sRes, bRes, pRes] = await Promise.all([
-        api.get('/operations/centers'),
+        api.get('/operations/centers/options'),
         api.get('/operations/universities'),
         api.get('/operations/sessions'),
         api.get('/org/branches').catch(() => ({ data: { data: [] } })),

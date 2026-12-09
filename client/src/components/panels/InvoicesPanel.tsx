@@ -44,7 +44,7 @@ export function InvoicesPanel() {
 
   const fetchCenters = async () => {
     try {
-      const res = await api.get('/operations/centers');
+      const res = await api.get('/operations/centers/options');
       setCenters(res.data.data || []);
     } catch (err) {
     }

@@ -37,7 +37,7 @@ export function OpsProgramAllocationPanel() {
   const [activeSubTab, setActiveSubTab] = useState<'programs' | 'universities'>('programs');
 
   useEffect(() => {
-    api.get('/operations/centers?status=active').then(r => setCenters(r.data.data || [])).catch(() => {});
+    api.get('/operations/centers/options?status=active').then(r => setCenters(r.data.data || [])).catch(() => {});
     api.get('/org/branches').then(r => setBranches(r.data.data || [])).catch(() => {});
     api.get('/operations/programs').then(r => setPrograms(r.data.data || [])).catch(() => {});
     api.get('/operations/universities?status=active').then(r => setUniversities(r.data.data || [])).catch(() => {});
