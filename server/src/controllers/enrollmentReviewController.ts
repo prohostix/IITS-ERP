@@ -151,17 +151,24 @@ export const approveDeptEnrollment = asyncHandler(async (req: AuthRequest, res: 
 
 export const rejectDeptEnrollment = asyncHandler(async (req: AuthRequest, res: Response) => {
   const existing = await prisma.enrollment.findUnique({ where: { id: req.params.id } });
-  if (existing?.paymentType === 'wallet') {
-    const payment = await prisma.enrollmentPayment.findFirst({ where: { enrollmentId: existing.id } });
-    if (payment) {
-      await prisma.$transaction(async (tx) => {
-        await tx.studyCenterWallet.update({
-          where: { studyCenterId: existing.studyCenterId },
-          data: { balance: { increment: payment.amount } }
-        });
-        await tx.enrollmentPayment.delete({ where: { id: payment.id } });
+  if (existing) {
+    await prisma.$transaction(async (tx) => {
+      const payments = await tx.enrollmentPayment.findMany({
+        where: { enrollmentId: existing.id }
       });
-    }
+      if (payments.length > 0) {
+        const totalRefund = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+        if (totalRefund > 0) {
+          await tx.studyCenterWallet.update({
+            where: { studyCenterId: existing.studyCenterId },
+            data: { balance: { increment: totalRefund } }
+          });
+        }
+        await tx.enrollmentPayment.deleteMany({
+          where: { enrollmentId: existing.id }
+        });
+      }
+    });
   }
 
   const enrollment = await prisma.enrollment.update({
