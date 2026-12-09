@@ -777,8 +777,9 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
     setSubmitting(true);
     try {
       const currentEduList = structuredToEducationList(academicDetails);
+      const { studentSignature: _omitStudentSignature, ...formPayload } = form;
       await api.post('/enrollment/enroll', { 
-        ...form, 
+        ...formPayload, 
         programId: selectedProgram.id,
         sessionId: selectedSessionId,
         documents: documentList,
