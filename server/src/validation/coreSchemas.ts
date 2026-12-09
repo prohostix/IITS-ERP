@@ -177,7 +177,7 @@ export const payrollArrearsSchema = z
   .object({
     employeeId: idStr,
     month: monthStr,
-    amount: numField,
+    amount: posNum,
     mode: z.enum(['add', 'replace']).optional(),
     fromPeriod: optNullableStr,
     toPeriod: optNullableStr,

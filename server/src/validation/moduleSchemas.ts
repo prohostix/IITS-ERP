@@ -609,6 +609,9 @@ export const universitySchema = z
     optionalFields: jsonVal,
     contactEmail: optEmailStr,
     contactPhone: optNullableStr,
+    address: optNullableStr,
+    contact: optNullableStr,
+    coordinatorName: optNullableStr,
   })
   .strict();
 
@@ -625,6 +628,7 @@ export const programSchema = z
     hasSemesters: optBool,
     semesters: jsonVal,
     specialisations: jsonVal,
+    certificateRequirements: jsonVal,
     subDepartmentId: optId,
     status: optStr,
     description: optNullableStr,

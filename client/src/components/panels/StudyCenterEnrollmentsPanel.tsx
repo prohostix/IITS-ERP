@@ -352,8 +352,9 @@ export function StudyCenterEnrollmentsPanel() {
 
     try {
       const finalEduList = structuredToEducationList(editAcademicDetails);
+      const { id: _omitEnrollmentId, ...editFormPayload } = editForm;
       const payload = {
-        ...editForm,
+        ...editFormPayload,
         documents: editDocuments,
         educationalDetails: finalEduList
       };
