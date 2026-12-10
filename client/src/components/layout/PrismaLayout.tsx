@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'wouter';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { ChevronRight, ChevronDown, LogOut, Search, Sun, Moon, LayoutDashboard, Users, CheckCircle2, Building2, GraduationCap, FileText, TrendingUp, UserCircle, Settings, ShieldCheck, Calendar, MessageSquare, Wallet, Clock, Menu, GitBranch, Bell, Camera, Upload } from 'lucide-react';
+import { ChevronRight, ChevronDown, LogOut, Search, Sun, Moon, LayoutDashboard, Users, CheckCircle2, Building2, GraduationCap, FileText, TrendingUp, UserCircle, Settings, ShieldCheck, Calendar, MessageSquare, Wallet, Clock, Menu, GitBranch, Bell, Camera, Upload, UserPlus, Package } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
@@ -247,6 +247,8 @@ export function PrismaLayout({
       case 'leads':
       case 'targets':
       case 'performance': return <TrendingUp className={iconClass} />;
+      case 'refer': return <UserPlus className={iconClass} />;
+      case 'products': return <Package className={iconClass} />;
       case 'employees': return <UserCircle className={iconClass} />;
       case 'departments':
       case 'universities':

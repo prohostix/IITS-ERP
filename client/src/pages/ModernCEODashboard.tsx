@@ -56,6 +56,8 @@ import { CEOTasksPanel } from '@/components/panels/CEOTasksPanel';
 import { StudentsPanel } from '@/components/panels/StudentsPanel';
 import { InvoicesPanel } from '@/components/panels/InvoicesPanel';
 import { LeadsPanel } from '@/components/panels/LeadsPanel';
+import { ReferPanel } from '@/components/panels/ReferPanel';
+import { ProductsPanel } from '@/components/panels/ProductsPanel';
 import { UsersPanel } from '@/components/panels/UsersPanel';
 import { DepartmentsPanel } from '@/components/panels/DepartmentsPanel';
 import { PerformancePanel } from '@/components/panels/PerformancePanel';
@@ -365,6 +367,8 @@ export function ModernCEODashboard({ initialTab, onNavigate }: { initialTab?: st
         {activeTab === 'students' && <StudentsPanel />}
         {activeTab === 'invoices' && <InvoicesPanel />}
         {activeTab === 'leads' && <LeadsPanel />}
+        {activeTab === 'refer' && <ReferPanel />}
+        {activeTab === 'products' && <ProductsPanel />}
         {activeTab === 'center_onboarding' && <CenterOnboardingOverviewPanel mode="ceo" />}
         {activeTab === 'activity_report' && <EmployeeActivityReportPanel />}
         {activeTab === 'employee_performance' && <EmployeePerformancePanel />}

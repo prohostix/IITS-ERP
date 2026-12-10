@@ -65,6 +65,7 @@ import { DashboardHero } from '@/components/dashboard/DashboardHero';
 import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
 import { LeaveApprovalsPanel } from '@/components/panels/hr/LeaveApprovalsPanel';
 import { TADAClaimsPanel } from '@/components/panels/TADAClaimsPanel';
+import { ReferPanel } from '@/components/panels/ReferPanel';
 
 const REJECTED_STATUSES = ['rejected', 'department_rejected', 'ops_rejected', 'university_rejected', 'cancelled', 'dropout', 'refunded'];
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -150,6 +151,7 @@ export function ModernSalesDashboard({ initialTab, isSubDeptManager, onNavigate 
         );
       case 'my_subdept': return hasSubDept ? <SubSalesPortalPanel /> : null;
       case 'leads': return <LeadsPanel />;
+      case 'refer': return <ReferPanel />;
       case 'targets': return <TargetsPanel endpoint="/sales/targets" title="Sales Targets" />;
       case 'invite_links': return <SalesInvitePanel />;
       case 'team':

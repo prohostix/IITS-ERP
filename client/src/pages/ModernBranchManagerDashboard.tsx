@@ -46,6 +46,7 @@ import { useAuth } from '@/hooks/useAuth';
 
 // Sales panels
 import { LeadsPanel } from '@/components/panels/LeadsPanel';
+import { ReferPanel } from '@/components/panels/ReferPanel';
 import { TargetsPanel } from '@/components/panels/TargetsPanel';
 import { SalesInvitePanel } from '@/components/panels/SalesInvitePanel';
 import { TeamPerformancePanel } from '@/components/panels/TeamPerformancePanel';
@@ -207,6 +208,7 @@ export function ModernBranchManagerDashboard({ initialTab, onNavigate }: { initi
         );
       // Sales
       case 'leads': return <LeadsPanel />;
+      case 'refer': return <ReferPanel />;
       case 'targets': return <TargetsPanel endpoint="/sales/targets" title="Branch Targets" />;
       case 'invite_links': return <SalesInvitePanel />;
       case 'team':
