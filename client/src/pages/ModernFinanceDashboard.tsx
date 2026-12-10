@@ -42,6 +42,7 @@ import { ProfitLossPanel } from '@/components/panels/ProfitLossPanel';
 import { FinanceSalaryApprovalPanel } from '@/components/panels/FinanceSalaryApprovalPanel';
 import { FinanceSalesTargetsPanel } from '@/components/panels/FinanceSalesTargetsPanel';
 import { FinanceUniversityFeePanel } from '@/components/panels/FinanceUniversityFeePanel';
+import { BankReconciliationPanel } from '@/components/panels/BankReconciliationPanel';
 import { SubDepartmentsPanel } from '@/components/panels/SubDepartmentsPanel';
 import { CentersAdmissionsPanel } from '@/components/panels/CentersAdmissionsPanel';
 import { StatusRequestsPanel } from '@/components/panels/StatusRequestsPanel';
@@ -147,6 +148,7 @@ export function ModernFinanceDashboard({ initialTab, onNavigate: _onNavigate }: 
       );
       case 'invoices': return <InvoicesPanel />;
       case 'payments': return <PaymentsPanel />;
+      case 'bank_reconciliation': return <BankReconciliationPanel />;
       case 'university_fees': return <FinanceUniversityFeePanel />;
       case 'tada_management':
       case 'tada-management': return <TADAClaimsPanel mode="finance" />;

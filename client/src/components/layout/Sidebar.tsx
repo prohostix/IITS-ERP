@@ -131,6 +131,7 @@ const navItems: NavItem[] = [
       { id: 'student_payment_log', label: 'Student Payment Log', icon: Receipt, roles: ['finance_admin', 'ceo'] },
       { id: 'invoices', label: 'Invoices', icon: Receipt, roles: ['finance_admin', 'ceo'] },
       { id: 'payments', label: 'Payments', icon: Wallet, roles: ['finance_admin', 'ceo'] },
+      { id: 'bank_reconciliation', label: 'Bank Reconciliation', icon: Wallet, roles: ['finance_admin', 'ceo'] },
       { id: 'university_fees', label: 'University Fees', icon: School, roles: ['finance_admin', 'ceo'] },
       { id: 'expenses', label: 'Expenses', icon: Receipt, roles: ['finance_admin', 'ceo'] },
       { id: 'targets', label: 'Targets', icon: Target, roles: ['finance_admin', 'ceo'] },

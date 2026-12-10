@@ -91,6 +91,8 @@ model Organization {
   shifts                Shift[]
   enrollmentDrafts      EnrollmentDraft[]
   teamPermissions       TeamPermission[]
+  bankStatements        BankStatement[]
+  bankTransactions      BankTransaction[]
 
   @@index([status])
 }
@@ -263,6 +265,8 @@ model User {
   isMainOffice                  Boolean                @default(false)
 
   refreshTokens                 RefreshToken[]
+  bankStatementsUploaded        BankStatement[]        @relation("BankStatementUploadedBy")
+  bankTransactionsMatched       BankTransaction[]      @relation("BankTransactionMatchedBy")
   teamPermissionsManaged        TeamPermission[]       @relation("TeamPermissionAdmin")
   teamPermissionsAssigned       TeamPermission[]       @relation("TeamPermissionSubAdmin")
   @@index([organizationId, role])
@@ -2253,4 +2257,57 @@ model PerformanceSnapshot {
   @@unique([userId, period])
   @@index([orgId, period])
   @@map("performance_snapshots")
+}
+
+model BankStatement {
+  id                String            @id @default(uuid())
+  organizationId    String
+  bankAccountLabel  String
+  fileName          String
+  originalName      String
+  filePath          String
+  uploadedBy        String
+  periodFrom        DateTime?
+  periodTo          DateTime?
+  totalRows         Int               @default(0)
+  importedRows      Int               @default(0)
+  duplicateRows     Int               @default(0)
+  skippedRows       Int               @default(0)
+  createdAt         DateTime          @default(now())
+  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploader          User              @relation("BankStatementUploadedBy", fields: [uploadedBy], references: [id])
+  transactions      BankTransaction[]
+
+  @@index([organizationId, createdAt])
+}
+
+model BankTransaction {
+  id              String        @id @default(uuid())
+  statementId     String
+  organizationId  String
+  txnDate         DateTime
+  description     String
+  reference       String?
+  debit           Float         @default(0)
+  credit          Float         @default(0)
+  balanceAfter    Float?
+  rowHash         String
+  matchStatus     String        @default("unmatched")
+  erpType         String?
+  erpId           String?
+  erpAmount       Float?
+  matchedAt       DateTime?
+  matchedBy       String?
+  remarks         String?
+  rawRow          Json          @default("{}")
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  statement       BankStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  matcher         User?         @relation("BankTransactionMatchedBy", fields: [matchedBy], references: [id])
+
+  @@unique([organizationId, rowHash])
+  @@index([organizationId, txnDate])
+  @@index([statementId])
+  @@index([organizationId, matchStatus])
 }
