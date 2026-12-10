@@ -22,6 +22,7 @@ import {
 import {
   getPendingReviews,
   getDeptReviewEnrollments,
+  getUnassignedPendingReviewCount,
   approveDeptEnrollment,
   rejectDeptEnrollment,
   updateDocumentStatus,
@@ -104,6 +105,7 @@ router.get('/all', authorize('superadmin', 'org_admin', 'ceo', 'general_manager'
 import { requireEnrollmentInBranch } from '../utils/branchScope.js';
 
 // Dept/Sub-dept/Branch manager review routes
+router.get('/review/unassigned-count', authorize('ops_admin'), getUnassignedPendingReviewCount);
 router.get('/review', authorize('ops_admin', 'ops_sub_admin', 'branch_manager', 'employee', 'superadmin', 'org_admin'), getPendingReviews);
 router.put('/review/:id/approve', authorize('ops_admin', 'ops_sub_admin', 'branch_manager', 'employee', 'superadmin', 'org_admin'), requireEnrollmentInBranch('id'), approveDeptEnrollment);
 router.put('/review/:id/reject', authorize('ops_admin', 'ops_sub_admin', 'branch_manager', 'employee', 'superadmin', 'org_admin'), requireEnrollmentInBranch('id'), validateBody(remarksOnlySchema), rejectDeptEnrollment);

@@ -4,6 +4,11 @@ import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
+import {
+  getOpsReviewAssignment,
+  buildOpsAssignmentWhereClause,
+  normalizeJsonStringList,
+} from '../utils/teamPermissions.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
 
 export const getPendingReviews = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -18,6 +23,14 @@ export const getPendingReviews = asyncHandler(async (req: AuthRequest, res: Resp
   } else if (req.query.branchId && req.query.branchId !== 'all') {
     const scope = await getBranchScopeByBranchId(req.user.organizationId, String(req.query.branchId));
     where.studyCenterId = { in: scope.centerIds };
+  }
+
+  if (req.user.role === 'ops_sub_admin') {
+    const assignment = await getOpsReviewAssignment(req.user);
+    const opsClause = buildOpsAssignmentWhereClause(assignment);
+    if (opsClause) {
+      where.AND = [...(where.AND || []), opsClause];
+    }
   }
 
   if (isHistory) {
@@ -57,6 +70,13 @@ export const getDeptReviewEnrollments = asyncHandler(async (req: AuthRequest, re
     const scope = await getBranchScopeByBranchId(req.user.organizationId, String(req.query.branchId));
     where.studyCenterId = { in: scope.centerIds };
   }
+  if (req.user.role === 'ops_sub_admin') {
+    const assignment = await getOpsReviewAssignment(req.user);
+    const opsClause = buildOpsAssignmentWhereClause(assignment);
+    if (opsClause) {
+      where.AND = [...(where.AND || []), opsClause];
+    }
+  }
   const [enrollments, allBranchesScope] = await Promise.all([
     prisma.enrollment.findMany({ where, include: { program: { include: { university: true } }, studyCenter: true, session: true } }),
     getAllBranchesScope(req.user.organizationId)
@@ -74,6 +94,71 @@ export const getDeptReviewEnrollments = asyncHandler(async (req: AuthRequest, re
     };
   });
   res.json({ success: true, count: mapped.length, data: mapped });
+});
+
+/**
+ * GET /api/v1/enrollment/review/unassigned-count
+ * Ops Admin read-only endpoint: returns count of pending documents whose university AND
+ * referring sales user (StudyCenter.referredBy) are not assigned to any ops_sub_admin queue.
+ */
+export const getUnassignedPendingReviewCount = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const orgId = req.user.organizationId;
+
+  const [opsPerms, pendingDocs] = await Promise.all([
+    prisma.teamPermission.findMany({
+      where: {
+        orgId,
+        subAdminUser: { role: 'ops_sub_admin' as any, status: 'active' },
+      },
+      select: {
+        allowedUniversityIds: true,
+        allowedSalesUserIds: true,
+      },
+    }),
+    prisma.enrollment.findMany({
+      where: {
+        organizationId: orgId,
+        status: 'pending_doc_review',
+      },
+      select: {
+        id: true,
+        program: { select: { universityId: true } },
+        studyCenter: { select: { referredBy: true } },
+      },
+    }),
+  ]);
+
+  const assignedUniIds = new Set<string>();
+  const assignedSalesUserIds = new Set<string>();
+  let anySubAdminHasAssignment = false;
+
+  for (const row of opsPerms as any[]) {
+    const unis = normalizeJsonStringList(row.allowedUniversityIds);
+    const sales = normalizeJsonStringList(row.allowedSalesUserIds);
+    if (unis !== null || sales !== null) {
+      anySubAdminHasAssignment = true;
+      for (const id of unis || []) assignedUniIds.add(id);
+      for (const id of sales || []) assignedSalesUserIds.add(id);
+    }
+  }
+
+  if (!anySubAdminHasAssignment) {
+    res.json({ success: true, data: { count: 0 } });
+    return;
+  }
+
+  let unassignedCount = 0;
+  for (const doc of pendingDocs as any[]) {
+    const uniId = doc.program?.universityId || null;
+    const refId = doc.studyCenter?.referredBy || null;
+    const coveredByUni = Boolean(uniId && assignedUniIds.has(uniId));
+    const coveredBySales = Boolean(refId && assignedSalesUserIds.has(refId));
+    if (!coveredByUni && !coveredBySales) {
+      unassignedCount++;
+    }
+  }
+
+  res.json({ success: true, data: { count: unassignedCount } });
 });
 
 export const updateDocumentStatus = asyncHandler(async (req: AuthRequest, res: Response) => {

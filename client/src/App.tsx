@@ -480,7 +480,7 @@ function App() {
 
     if (user.role === 'ops_admin' || user.role === 'ops_sub_admin' || user.role === 'general_manager' || user.role === 'project_manager') {
       const isSubDeptManager = Boolean((user as any)?.subDepartmentId);
-      return getOpsNavItems(isSubDeptManager, true);
+      return getOpsNavItems(isSubDeptManager, true, user);
     }
 
     if (user.role === 'finance_admin' || user.role === 'finance_sub_admin') {
@@ -537,7 +537,7 @@ function App() {
 
       if (deptType) {
         switch (deptType) {
-          case 'operations': return getOpsNavItems(isSubDeptManager, isManager);
+          case 'operations': return getOpsNavItems(isSubDeptManager, isManager, user);
           case 'hr': return getHRNavItems(user);
           case 'finance': return getFinanceNavItems(isManager, user);
           case 'sales': return getSalesNavItems(isManager);

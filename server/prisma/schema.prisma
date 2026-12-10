@@ -2155,14 +2155,16 @@ model RefreshToken {
 }
 
 model TeamPermission {
-  id               String       @id @default(uuid())
-  orgId            String       @map("org_id")
-  adminUserId      String       @map("admin_user_id")
-  subAdminUserId   String       @map("sub_admin_user_id")
-  allowedBranchIds Json?        @map("allowed_branch_ids")
-  allowedSections  Json?        @map("allowed_sections")
-  createdAt        DateTime     @default(now()) @map("created_at")
-  updatedAt        DateTime     @updatedAt @map("updated_at")
+  id                   String       @id @default(uuid())
+  orgId                String       @map("org_id")
+  adminUserId          String       @map("admin_user_id")
+  subAdminUserId       String       @map("sub_admin_user_id")
+  allowedBranchIds     Json?        @map("allowed_branch_ids")
+  allowedSections      Json?        @map("allowed_sections")
+  allowedUniversityIds Json?        @map("allowed_university_ids")
+  allowedSalesUserIds  Json?        @map("allowed_sales_user_ids")
+  createdAt            DateTime     @default(now()) @map("created_at")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
 
   organization     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   adminUser        User         @relation("TeamPermissionAdmin", fields: [adminUserId], references: [id], onDelete: Cascade)

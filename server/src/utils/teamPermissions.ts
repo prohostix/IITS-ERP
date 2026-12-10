@@ -191,6 +191,92 @@ export async function checkSubAdminSection(user: any, section: string): Promise<
   return isSectionPermitted(perm.allowedSections, section);
 }
 
+export interface OpsReviewAssignment {
+  universityIds: string[] | null;
+  salesUserIds: string[] | null;
+}
+
+/**
+ * Loads (and caches on req.user) the ops_sub_admin queue assignment from team_permissions.
+ * Separate from isSubAdminRole / getSubAdminTeamPermission so ops_sub_admin does NOT gain
+ * hr/finance branch-scoping on users, attendance, finance or payroll screens.
+ * Missing row or null columns means no narrowing.
+ */
+export async function getOpsReviewAssignment(user: any): Promise<OpsReviewAssignment> {
+  if (!user || user.role !== 'ops_sub_admin' || !user.organizationId) {
+    return { universityIds: null, salesUserIds: null };
+  }
+  if (user._opsReviewAssignment !== undefined) return user._opsReviewAssignment;
+
+  const row = await prisma.teamPermission.findUnique({
+    where: {
+      orgId_subAdminUserId: {
+        orgId: user.organizationId,
+        subAdminUserId: user.id,
+      },
+    },
+    select: {
+      allowedUniversityIds: true,
+      allowedSalesUserIds: true,
+    },
+  });
+
+  const resolved: OpsReviewAssignment = row
+    ? {
+        universityIds: normalizeJsonStringList((row as any).allowedUniversityIds),
+        salesUserIds: normalizeJsonStringList((row as any).allowedSalesUserIds),
+      }
+    : { universityIds: null, salesUserIds: null };
+
+  user._opsReviewAssignment = resolved;
+  return resolved;
+}
+
+/**
+ * Pure helper: returns true when an ops_sub_admin has any queue assignment configured.
+ */
+export function hasOpsReviewAssignment(assignment: OpsReviewAssignment | null | undefined): boolean {
+  if (!assignment) return false;
+  return assignment.universityIds !== null || assignment.salesUserIds !== null;
+}
+
+/**
+ * Builds a Prisma `where` clause fragment for ops_sub_admin review queue filtering.
+ * Returns null when no assignment is configured (preserves default behaviour).
+ * Uses StudyCenter.referredBy for the sales-user side (Enrollment.salesUserId is unused).
+ */
+export function buildOpsAssignmentWhereClause(
+  assignment: OpsReviewAssignment | null | undefined
+): Record<string, any> | null {
+  if (!hasOpsReviewAssignment(assignment)) return null;
+  const orClauses: Record<string, any>[] = [];
+  if (assignment!.universityIds && assignment!.universityIds.length > 0) {
+    orClauses.push({ program: { universityId: { in: assignment!.universityIds } } });
+  }
+  if (assignment!.salesUserIds && assignment!.salesUserIds.length > 0) {
+    orClauses.push({ studyCenter: { referredBy: { in: assignment!.salesUserIds } } });
+  }
+  if (orClauses.length === 0) {
+    return { id: { in: [] } };
+  }
+  return { OR: orClauses };
+}
+
+/**
+ * Pure predicate matching an enrollment against an OpsReviewAssignment.
+ */
+export function matchesOpsReviewAssignment(
+  enrollment: { program?: { universityId?: string | null } | null; studyCenter?: { referredBy?: string | null } | null },
+  assignment: OpsReviewAssignment | null | undefined
+): boolean {
+  if (!hasOpsReviewAssignment(assignment)) return true;
+  const uniId = enrollment.program?.universityId || null;
+  const referrerId = enrollment.studyCenter?.referredBy || null;
+  const uniMatch = Boolean(uniId && assignment!.universityIds?.includes(uniId));
+  const salesMatch = Boolean(referrerId && assignment!.salesUserIds?.includes(referrerId));
+  return uniMatch || salesMatch;
+}
+
 /**
  * Express middleware: enforces section-level access for hr_sub_admin / finance_sub_admin
  * when a team_permissions row exists. No-op for all other roles or sub-admins without a row.

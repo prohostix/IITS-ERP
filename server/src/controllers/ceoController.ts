@@ -159,7 +159,7 @@ export const getKPIKRAReport = asyncHandler(async (req: AuthRequest, res: Respon
     }
   }
 
-  const { valuesByUser, asOfByUser, progress } = await computeMetricsForUsers(
+  const { valuesByUser, asOfByUser, progress, medianReviewHoursByUser } = await computeMetricsForUsers(
     orgId,
     realUsers.map((u) => u.id),
     month,
@@ -271,6 +271,7 @@ export const getKPIKRAReport = asyncHandler(async (req: AuthRequest, res: Respon
       overallScore: scored.overallScore,
       band: scored.band,
       overallRating,
+      medianReviewHours: medianReviewHoursByUser[u.id] ?? null,
       kpis,
       kpiSummary,
       kras,

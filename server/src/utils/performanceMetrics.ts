@@ -28,6 +28,7 @@ export const METRIC_CATALOG: MetricCatalogEntry[] = [
   { key: 'usage_avg_active_minutes', label: 'Avg Active Minutes / Day', unit: 'min', direction: 'higher', description: 'Average active minutes per active day in the ERP' },
   { key: 'action_count', label: 'ERP Action Count', unit: 'actions', direction: 'higher', description: 'Successful mutating ERP actions logged during the month' },
   { key: 'lead_updates', label: 'Lead Follow-up Updates', unit: 'updates', direction: 'higher', description: 'Lead action updates logged during the month' },
+  { key: 'doc_review_within_24h_pct', label: 'Document Review Within 24h', unit: '%', direction: 'higher', description: 'Share of document and finance reviews cleared within 24 working hours (Mon-Sat 09:00-18:00 IST, excluding holidays)' },
 ];
 
 export const METRIC_CATALOG_MAP = new Map<string, MetricCatalogEntry>(
@@ -146,10 +147,73 @@ export function countWorkingDays(
   return count;
 }
 
+// Fairness guard: count only document/finance reviews whose stage started on or after go-live.
+// Can be removed once the pre-go-live backlog is cleared.
+export const REVIEW_KPI_MIN_START = new Date('2026-12-10T00:00:00+05:30');
+
+/**
+ * Elapsed working hours between `start` and `end` that fall inside
+ * Monday–Saturday, 09:00–18:00 Asia/Kolkata (IST), excluding Sundays and any date in `holidayKeys`.
+ */
+export function workingHoursBetween(
+  start: Date,
+  end: Date,
+  holidayKeys: Set<string> = new Set()
+): number {
+  const startMs = start.getTime();
+  const endMs = end.getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+    return 0;
+  }
+
+  const startIstMs = startMs + IST_OFFSET_MS;
+  const endIstMs = endMs + IST_OFFSET_MS;
+
+  const startIstDate = new Date(startIstMs);
+  const endIstDate = new Date(endIstMs);
+
+  let dayCursorMs = Date.UTC(
+    startIstDate.getUTCFullYear(),
+    startIstDate.getUTCMonth(),
+    startIstDate.getUTCDate()
+  );
+  const lastDayMs = Date.UTC(
+    endIstDate.getUTCFullYear(),
+    endIstDate.getUTCMonth(),
+    endIstDate.getUTCDate()
+  );
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const NINE_HOURS_MS = 9 * 60 * 60 * 1000;
+  const EIGHTEEN_HOURS_MS = 18 * 60 * 60 * 1000;
+
+  let totalMs = 0;
+  while (dayCursorMs <= lastDayMs) {
+    const d = new Date(dayCursorMs);
+    const dow = d.getUTCDay();
+    if (dow !== 0) {
+      const y = d.getUTCFullYear();
+      const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(d.getUTCDate()).padStart(2, '0');
+      const dk = `${y}-${m}-${day}`;
+      if (!holidayKeys.has(dk)) {
+        const winStart = dayCursorMs + NINE_HOURS_MS;
+        const winEnd = dayCursorMs + EIGHTEEN_HOURS_MS;
+        const overlap = Math.min(endIstMs, winEnd) - Math.max(startIstMs, winStart);
+        if (overlap > 0) totalMs += overlap;
+      }
+    }
+    dayCursorMs += DAY_MS;
+  }
+
+  return Math.round((totalMs / (60 * 60 * 1000)) * 100) / 100;
+}
+
 export interface ComputedMetricsBatch {
   valuesByUser: Record<string, Record<string, number | null>>;
   asOfByUser: Record<string, Record<string, string | null>>;
   progress: MonthProgress;
+  medianReviewHoursByUser: Record<string, number | null>;
 }
 
 export async function computeMetricsForUsers(
@@ -160,9 +224,11 @@ export async function computeMetricsForUsers(
 ): Promise<ComputedMetricsBatch> {
   const valuesByUser: Record<string, Record<string, number | null>> = {};
   const asOfByUser: Record<string, Record<string, string | null>> = {};
+  const medianReviewHoursByUser: Record<string, number | null> = {};
   for (const uid of userIds) {
     valuesByUser[uid] = {};
     asOfByUser[uid] = {};
+    medianReviewHoursByUser[uid] = null;
   }
 
   const need = (key: string) => !neededMetrics || neededMetrics.has(key);
@@ -202,7 +268,7 @@ export async function computeMetricsForUsers(
     factor: computeProrationFactor(elapsedWorkingDays, totalWorkingDays),
   };
 
-  if (userIds.length === 0) return { valuesByUser, asOfByUser, progress };
+  if (userIds.length === 0) return { valuesByUser, asOfByUser, progress, medianReviewHoursByUser };
 
   const needAttendance = need('attendance_present_pct') || need('punctuality_pct') || need('avg_working_hours');
   const needTasks = need('tasks_on_time_pct') || need('tasks_completed');
@@ -212,6 +278,7 @@ export async function computeMetricsForUsers(
   const needTargets = need('target_attainment_pct');
   const needUsage = need('usage_active_days') || need('usage_avg_active_minutes');
   const needActivity = need('action_count') || need('lead_updates');
+  const needReview = need('doc_review_within_24h_pct');
 
   const [
     attendances,
@@ -222,6 +289,7 @@ export async function computeMetricsForUsers(
     targets,
     usageSessions,
     activityLogs,
+    reviewedEnrollments,
   ] = await Promise.all([
     needAttendance
       ? prisma.attendance.findMany({
@@ -292,6 +360,24 @@ export async function computeMetricsForUsers(
       ? (prisma as any).activityLog.findMany({
           where: { orgId, userId: { in: userIds }, createdAt: { gte: startUtc, lte: endUtc } },
           select: { userId: true, entityType: true },
+        }).catch(() => [])
+      : Promise.resolve([]),
+    needReview
+      ? prisma.enrollment.findMany({
+          where: {
+            organizationId: orgId,
+            OR: [
+              { departmentReviewedBy: { in: userIds }, departmentReviewedAt: { gte: startUtc, lte: endUtc } },
+              { financeReviewedBy: { in: userIds }, financeReviewedAt: { gte: startUtc, lte: endUtc } },
+            ],
+          },
+          select: {
+            createdAt: true,
+            departmentReviewedBy: true,
+            departmentReviewedAt: true,
+            financeReviewedBy: true,
+            financeReviewedAt: true,
+          },
         }).catch(() => [])
       : Promise.resolve([]),
   ]);
@@ -513,7 +599,59 @@ export async function computeMetricsForUsers(
     }
   }
 
-  return { valuesByUser, asOfByUser, progress };
+  // 9. Document & finance review turnaround (working hours Mon-Sat 09:00-18:00 IST, excluding holidays)
+  if (needReview) {
+    const startMs = startUtc.getTime();
+    const endMs = endUtc.getTime();
+    const minStartMs = REVIEW_KPI_MIN_START.getTime();
+    const userIdSet = new Set(userIds);
+    const durationsByUser = new Map<string, number[]>();
+
+    for (const e of reviewedEnrollments as any[]) {
+      // Department review stage: createdAt -> departmentReviewedAt
+      if (e.departmentReviewedBy && userIdSet.has(e.departmentReviewedBy) && e.departmentReviewedAt) {
+        const stageEnd = new Date(e.departmentReviewedAt);
+        const stageStart = new Date(e.createdAt);
+        const endT = stageEnd.getTime();
+        const startT = stageStart.getTime();
+        if (endT >= startMs && endT <= endMs && startT >= minStartMs) {
+          const hrs = workingHoursBetween(stageStart, stageEnd, holidayKeys);
+          if (!durationsByUser.has(e.departmentReviewedBy)) durationsByUser.set(e.departmentReviewedBy, []);
+          durationsByUser.get(e.departmentReviewedBy)!.push(hrs);
+        }
+      }
+      // Finance review stage: departmentReviewedAt -> financeReviewedAt
+      if (e.financeReviewedBy && userIdSet.has(e.financeReviewedBy) && e.financeReviewedAt && e.departmentReviewedAt) {
+        const stageEnd = new Date(e.financeReviewedAt);
+        const stageStart = new Date(e.departmentReviewedAt);
+        const endT = stageEnd.getTime();
+        const startT = stageStart.getTime();
+        if (endT >= startMs && endT <= endMs && startT >= minStartMs) {
+          const hrs = workingHoursBetween(stageStart, stageEnd, holidayKeys);
+          if (!durationsByUser.has(e.financeReviewedBy)) durationsByUser.set(e.financeReviewedBy, []);
+          durationsByUser.get(e.financeReviewedBy)!.push(hrs);
+        }
+      }
+    }
+
+    for (const uid of userIds) {
+      const durations = durationsByUser.get(uid) || [];
+      if (durations.length === 0) {
+        valuesByUser[uid].doc_review_within_24h_pct = null;
+        medianReviewHoursByUser[uid] = null;
+      } else {
+        const within24 = durations.filter((h) => h <= 24).length;
+        valuesByUser[uid].doc_review_within_24h_pct =
+          Math.round((within24 / durations.length) * 1000) / 10;
+        const sorted = [...durations].sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        const med = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+        medianReviewHoursByUser[uid] = Math.round(med * 10) / 10;
+      }
+    }
+  }
+
+  return { valuesByUser, asOfByUser, progress, medianReviewHoursByUser };
 }
 
 export interface WorkingStyleSummary {
