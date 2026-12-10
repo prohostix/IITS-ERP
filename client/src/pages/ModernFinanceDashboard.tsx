@@ -252,6 +252,7 @@ export function getFinanceNavItems(isManager: boolean = true, user?: any) {
     { id: 'student_payment_log', label: 'Student Payment Log' },
     { id: 'invoices', label: 'Invoices' },
     { id: 'payments', label: 'Payments' },
+    { id: 'bank_reconciliation', label: 'Bank Reconciliation' },
     { id: 'university_fees', label: 'University Fees' },
     { id: 'tada_management', label: 'TA/DA Management' },
     { id: 'expenses', label: 'Expenses' },
