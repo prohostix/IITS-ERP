@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/dialog';
 import { cn, formatDateDMY } from '@/lib/utils';
 import api from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 
 interface BankTransactionRow {
@@ -132,6 +133,8 @@ function erpTypeLabel(t: string | null): string {
 }
 
 export function BankReconciliationPanel() {
+  const { hasRole } = useAuth();
+  const canWrite = hasRole(['finance_admin', 'finance', 'superadmin', 'org_admin']);
   const defaults = getDefaultDateRange();
   const [fromDate, setFromDate] = useState(defaults.from);
   const [toDate, setToDate] = useState(defaults.to);
@@ -388,12 +391,19 @@ export function BankReconciliationPanel() {
                 <Download className="w-4 h-4" />
                 Export CSV
               </Button>
-              <Button size="sm" onClick={() => setUploadOpen(true)} className="gap-1.5">
-                <Upload className="w-4 h-4" />
-                Upload Statement
-              </Button>
+              {canWrite && (
+                <Button size="sm" onClick={() => setUploadOpen(true)} className="gap-1.5">
+                  <Upload className="w-4 h-4" />
+                  Upload Statement
+                </Button>
+              )}
             </div>
           </div>
+          {!canWrite && (
+            <p className="text-xs text-muted-foreground pt-1">
+              You can view and export this report. Uploading statements and matching are limited to the finance team.
+            </p>
+          )}
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap items-end gap-3">
@@ -502,7 +512,7 @@ export function BankReconciliationPanel() {
                     <th className="py-2.5 px-3 font-semibold">Status</th>
                     <th className="py-2.5 px-3 font-semibold">Matched ERP</th>
                     <th className="py-2.5 px-3 font-semibold">Remarks</th>
-                    <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
+                    {canWrite && <th className="py-2.5 px-3 font-semibold text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -542,46 +552,48 @@ export function BankReconciliationPanel() {
                       <td className="py-2.5 px-3 max-w-[180px] break-words text-muted-foreground">
                         {row.remarks || '—'}
                       </td>
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          {row.matchStatus !== 'matched' && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2 text-xs gap-1"
-                              onClick={() => openMatchDialog(row)}
-                            >
-                              <Link2 className="w-3 h-3" />
-                              Match
-                            </Button>
-                          )}
-                          {row.matchStatus === 'matched' && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2 text-xs gap-1"
-                              onClick={() => handleUnmatch(row)}
-                            >
-                              <Unlink className="w-3 h-3" />
-                              Unmatch
-                            </Button>
-                          )}
-                          {row.matchStatus === 'unmatched' && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-2 text-xs gap-1 text-muted-foreground"
-                              onClick={() => {
-                                setIgnoringRow(row);
-                                setIgnoreRemarks(row.remarks || '');
-                              }}
-                            >
-                              <Ban className="w-3 h-3" />
-                              Ignore
-                            </Button>
-                          )}
-                        </div>
-                      </td>
+                      {canWrite && (
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {row.matchStatus !== 'matched' && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-xs gap-1"
+                                onClick={() => openMatchDialog(row)}
+                              >
+                                <Link2 className="w-3 h-3" />
+                                Match
+                              </Button>
+                            )}
+                            {row.matchStatus === 'matched' && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-xs gap-1"
+                                onClick={() => handleUnmatch(row)}
+                              >
+                                <Unlink className="w-3 h-3" />
+                                Unmatch
+                              </Button>
+                            )}
+                            {row.matchStatus === 'unmatched' && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs gap-1 text-muted-foreground"
+                                onClick={() => {
+                                  setIgnoringRow(row);
+                                  setIgnoreRemarks(row.remarks || '');
+                                }}
+                              >
+                                <Ban className="w-3 h-3" />
+                                Ignore
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

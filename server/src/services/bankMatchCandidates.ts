@@ -104,14 +104,16 @@ export async function findCandidates(
   if (isCredit) {
     const [topUps, receipts, payments] = await Promise.all([
       prisma.walletTopUp.findMany({
-        where: {
-          organizationId,
-          status: 'approved',
-          OR: [
-            { verifiedAt: { gte: windowStart, lte: windowEnd } },
-            { createdAt: { gte: windowStart, lte: windowEnd } },
-          ],
-        },
+        where: q
+          ? { organizationId, status: 'approved' }
+          : {
+              organizationId,
+              status: 'approved',
+              OR: [
+                { verifiedAt: { gte: windowStart, lte: windowEnd } },
+                { createdAt: { gte: windowStart, lte: windowEnd } },
+              ],
+            },
         select: {
           id: true,
           amount: true,
@@ -122,10 +124,12 @@ export async function findCandidates(
         },
       }),
       prisma.studentFeeReceipt.findMany({
-        where: {
-          organizationId,
-          receiptDate: { gte: windowStart, lte: windowEnd },
-        },
+        where: q
+          ? { organizationId }
+          : {
+              organizationId,
+              receiptDate: { gte: windowStart, lte: windowEnd },
+            },
         select: {
           id: true,
           amount: true,
@@ -135,10 +139,12 @@ export async function findCandidates(
         },
       }),
       prisma.paymentEntry.findMany({
-        where: {
-          organizationId,
-          receivedAt: { gte: windowStart, lte: windowEnd },
-        },
+        where: q
+          ? { organizationId }
+          : {
+              organizationId,
+              receivedAt: { gte: windowStart, lte: windowEnd },
+            },
         select: {
           id: true,
           amount: true,
@@ -193,11 +199,13 @@ export async function findCandidates(
   } else {
     const [uniFees, expenses] = await Promise.all([
       prisma.universityFeePayment.findMany({
-        where: {
-          organizationId,
-          status: 'paid',
-          paidAt: { gte: windowStart, lte: windowEnd },
-        },
+        where: q
+          ? { organizationId, status: 'paid', paidAt: { not: null } }
+          : {
+              organizationId,
+              status: 'paid',
+              paidAt: { gte: windowStart, lte: windowEnd },
+            },
         select: {
           id: true,
           amount: true,
@@ -206,11 +214,17 @@ export async function findCandidates(
         },
       }),
       prisma.expenseClaim.findMany({
-        where: {
-          organizationId,
-          status: { in: ['reimbursed', 'approved'] as any },
-          reimbursedAt: { gte: windowStart, lte: windowEnd },
-        },
+        where: q
+          ? {
+              organizationId,
+              status: { in: ['reimbursed', 'approved'] as any },
+              reimbursedAt: { not: null },
+            }
+          : {
+              organizationId,
+              status: { in: ['reimbursed', 'approved'] as any },
+              reimbursedAt: { gte: windowStart, lte: windowEnd },
+            },
         select: {
           id: true,
           amount: true,
