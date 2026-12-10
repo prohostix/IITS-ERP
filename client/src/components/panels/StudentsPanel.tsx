@@ -40,6 +40,7 @@ export const STUDENT_DISPLAY_FIELDS: StudentDisplayField[] = [
   { key: 'mother_name', label: 'Mother Name' },
   { key: 'sex', label: 'Sex' },
   { key: 'dob', label: 'Date of Birth' },
+  { key: 'currently_working', label: 'Currently Working' },
   { key: 'aadhaar_number', label: 'Aadhaar Number', isDefault: true },
   { key: 'mobile', label: 'Mobile', isDefault: true },
   { key: 'email', label: 'Email', isDefault: true },
@@ -66,11 +67,13 @@ export const STUDENT_DISPLAY_FIELDS: StudentDisplayField[] = [
 export const DEFAULT_DISPLAY_FIELD_KEYS = STUDENT_DISPLAY_FIELDS.filter(f => f.isDefault).map(f => f.key);
 export const ALL_DISPLAY_FIELD_KEYS = STUDENT_DISPLAY_FIELDS.map(f => f.key);
 
-const formatDateVal = (val: any): string => {
-  if (!val) return '-';
-  const d = new Date(val);
-  if (isNaN(d.getTime())) return String(val);
-  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+const displayEmployment = (val: any): string => {
+  const s = String(val ?? '').trim();
+  if (!s) return 'N/A';
+  const lower = s.toLowerCase();
+  if (lower === 'yes') return 'Yes';
+  if (lower === 'no') return 'No';
+  return s;
 };
 
 export const getStudentDisplayFieldValue = (student: any, index: number, fieldKey: string): string => {
@@ -259,6 +262,8 @@ export const getStudentDisplayFieldValue = (student: any, index: number, fieldKe
       return student?.gender || enrollment?.gender || '-';
     case 'dob':
       return formatDateDMY(student?.dob || enrollment?.dob) || '-';
+    case 'currently_working':
+      return displayEmployment(student?.currentlyWorking || enrollment?.currentlyWorking);
     case 'aadhaar_number':
       return student?.aadhaarNumber || enrollment?.aadhaarNumber || '-';
     case 'mobile':
@@ -301,9 +306,9 @@ export const getStudentDisplayFieldValue = (student: any, index: number, fieldKe
     case 'place_subcenter':
       return center?.name ? `${center.name}${center.city ? ` (${center.city})` : ''}` : '-';
     case 'date_of_join':
-      return formatDateVal(joinRaw);
+      return formatDateDMY(joinRaw) || '-';
     case 'valid_upto':
-      return validUptoDate ? formatDateVal(validUptoDate) : '-';
+      return validUptoDate ? formatDateDMY(validUptoDate) || '-' : '-';
     case 'center_status':
       return center?.status ? String(center.status).replace(/_/g, ' ').toUpperCase() : 'ACTIVE';
     case 'status':
@@ -1083,7 +1088,7 @@ export function StudentsPanel() {
                     </div>
                     <div>
                       <Label>Currently Working</Label>
-                      <Select value={formData.currentlyWorking || '__none__'} onValueChange={(value) => setFormData({ ...formData, currentlyWorking: value === '__none__' ? '' : value })}>
+                      <Select value={/^yes$/i.test(formData.currentlyWorking || '') ? 'Yes' : /^no$/i.test(formData.currentlyWorking || '') ? 'No' : '__none__'} onValueChange={(value) => setFormData({ ...formData, currentlyWorking: value === '__none__' ? '' : value })}>
                         <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="__none__">Not Specified</SelectItem>
@@ -2241,7 +2246,7 @@ export function StudentsPanel() {
                       </p>
                       {selectedStudent.universityRejection?.rejectedByName && (
                         <p className="text-[11px] text-muted-foreground">
-                          Processed by {selectedStudent.universityRejection.rejectedByName} on {formatDateVal(selectedStudent.universityRejection.rejectedAt)}
+                          Processed by {selectedStudent.universityRejection.rejectedByName} on {formatDateDMY(selectedStudent.universityRejection.rejectedAt)}
                         </p>
                       )}
                     </div>
@@ -2345,7 +2350,7 @@ export function StudentsPanel() {
                             <span className="text-muted-foreground font-medium flex items-center gap-1">
                               <Calendar className="w-3 h-3 text-primary/70 shrink-0" /> Date of Birth
                             </span>
-                            <p className="font-semibold text-foreground mt-0.5">{formatDateVal(selectedStudent.dob || enrollment.dob)}</p>
+                            <p className="font-semibold text-foreground mt-0.5">{formatDateDMY(selectedStudent.dob || enrollment.dob) || '-'}</p>
                           </div>
                           <div>
                             <span className="text-muted-foreground font-medium block">Gender</span>
@@ -2354,6 +2359,10 @@ export function StudentsPanel() {
                           <div>
                             <span className="text-muted-foreground font-medium block">Aadhaar Number</span>
                             <p className="font-semibold font-mono text-foreground mt-0.5">{selectedStudent.aadhaarNumber || enrollment.aadhaarNumber || 'N/A'}</p>
+                          </div>
+                          <div>
+                            <span className="text-muted-foreground font-medium block">Currently Working</span>
+                            <p className="font-semibold text-foreground mt-0.5">{displayEmployment(selectedStudent.currentlyWorking || enrollment.currentlyWorking)}</p>
                           </div>
                           {(fatherName || motherName) && (
                             <>
@@ -2492,7 +2501,7 @@ export function StudentsPanel() {
                               <div>
                                 <span className="font-bold text-foreground block">{inst.name}</span>
                                 <span className="text-[11px] text-muted-foreground">
-                                  Due: {formatDateVal(inst.dueDate)}
+                                  Due: {formatDateDMY(inst.dueDate)}
                                 </span>
                               </div>
                               <div className="flex items-center gap-2.5">
