@@ -3,6 +3,14 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { excludeTestAccounts } from '../utils/testAccounts.js';
+import {
+  PerformanceGroupKey,
+  groupFor,
+  evaluateTemplate,
+} from '../utils/performanceScoring.js';
+import { computeMetricsForUsers } from '../utils/performanceMetrics.js';
+import { getAllEffectiveTemplates, parseMonth } from '../routes/performanceRoutes.js';
 
 export const getPerformanceMetrics = asyncHandler(async (req: AuthRequest, res: Response) => {
   const [total, completed] = await Promise.all([
@@ -113,7 +121,169 @@ export const assignTask = asyncHandler(async (req: AuthRequest, res: Response) =
 });
 
 export const getKPIKRAReport = asyncHandler(async (req: AuthRequest, res: Response) => {
-  res.json({ success: true, data: [] });
+  const orgId = req.user.organizationId;
+  const month = parseMonth(req.query.month);
+
+  const allCandidates = await prisma.user.findMany({
+    where: {
+      organizationId: orgId,
+      role: { notIn: ['center_admin', 'student', 'superadmin'] },
+      AND: [
+        { OR: [{ status: 'active' }, { status: null }, { status: '' }] },
+      ],
+    },
+    orderBy: [{ name: 'asc' }],
+    select: {
+      id: true,
+      userId: true,
+      name: true,
+      email: true,
+      designation: true,
+      role: true,
+      status: true,
+      departmentId: true,
+      department: { select: { id: true, name: true } },
+    },
+  });
+
+  const realUsers = excludeTestAccounts(allCandidates);
+  const templatesByGroup = await getAllEffectiveTemplates(orgId);
+
+  const neededMetrics = new Set<string>();
+  const userGroups = new Set<PerformanceGroupKey>(realUsers.map((u) => groupFor(u)));
+  for (const g of userGroups) {
+    for (const kra of templatesByGroup[g]) {
+      for (const kpi of kra.kpis) {
+        neededMetrics.add(kpi.metricKey);
+      }
+    }
+  }
+
+  const { valuesByUser, asOfByUser, progress } = await computeMetricsForUsers(
+    orgId,
+    realUsers.map((u) => u.id),
+    month,
+    neededMetrics
+  );
+
+  const mapKpiStatus = (
+    actual: number | null,
+    attainment: number | null
+  ): 'achieved' | 'on_track' | 'at_risk' | 'missed' | 'no_data' => {
+    if (actual === null || attainment === null) return 'no_data';
+    if (attainment >= 100) return 'achieved';
+    if (attainment >= 75) return 'on_track';
+    if (attainment >= 60) return 'at_risk';
+    return 'missed';
+  };
+
+  const reports = realUsers.map((u) => {
+    const group = groupFor(u);
+    const scored = evaluateTemplate(
+      templatesByGroup[group],
+      valuesByUser[u.id] || {},
+      asOfByUser[u.id] || {},
+      { prorationFactor: progress.factor }
+    );
+
+    const kpis: Array<{
+      id: string;
+      title: string;
+      metricKey: string;
+      target: number;
+      fullMonthTarget?: number;
+      targetProrated: boolean;
+      achieved: number | null;
+      unit: string;
+      period: string;
+      attainment: number | null;
+      status: 'achieved' | 'on_track' | 'at_risk' | 'missed' | 'no_data';
+    }> = [];
+
+    scored.kras.forEach((kra, kraIdx) => {
+      kra.kpis.forEach((kpi, kpiIdx) => {
+        kpis.push({
+          id: `${u.id}:${kraIdx}:${kpiIdx}:${kpi.metricKey}`,
+          title: kpi.name,
+          metricKey: kpi.metricKey,
+          target: kpi.target,
+          ...(kpi.targetProrated ? { fullMonthTarget: kpi.fullMonthTarget } : {}),
+          targetProrated: Boolean(kpi.targetProrated),
+          achieved: kpi.actual,
+          unit: kpi.unit,
+          period: month,
+          attainment: kpi.attainment,
+          status: mapKpiStatus(kpi.actual, kpi.attainment),
+        });
+      });
+    });
+
+    const scoredAttainments = kpis
+      .map((k) => k.attainment)
+      .filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
+    const avgPct =
+      scoredAttainments.length > 0
+        ? Math.round(scoredAttainments.reduce((s, v) => s + v, 0) / scoredAttainments.length)
+        : 0;
+
+    const kpiSummary = {
+      total: kpis.length,
+      achieved: kpis.filter((k) => k.status === 'achieved').length,
+      atRisk: kpis.filter((k) => k.status === 'at_risk').length,
+      missed: kpis.filter((k) => k.status === 'missed').length,
+      noData: kpis.filter((k) => k.status === 'no_data').length,
+      avgPct,
+    };
+
+    const kras = scored.kras.map((kra, idx) => ({
+      id: `${u.id}:kra:${idx}`,
+      area: kra.name,
+      description: kra.description,
+      weightage: kra.weight,
+      score: kra.score,
+      rating: kra.score !== null ? Math.round(Math.max(0.1, kra.score / 20) * 10) / 10 : undefined,
+    }));
+
+    const totalWeightage = kras.reduce((s, k) => s + (Number(k.weightage) || 0), 0);
+    const overallRating =
+      scored.overallScore !== null
+        ? Math.round(Math.max(0.1, scored.overallScore / 20) * 10) / 10
+        : undefined;
+
+    const kraSummary = {
+      total: kras.length,
+      avgRating:
+        scored.overallScore !== null
+          ? Math.max(0.1, scored.overallScore / 20).toFixed(1)
+          : null,
+      totalWeightage,
+    };
+
+    return {
+      userId: u.id,
+      name: u.name,
+      email: u.email,
+      designation: u.designation || undefined,
+      role: u.role,
+      department: u.department?.name || 'Unassigned',
+      status: u.status || 'active',
+      group,
+      overallScore: scored.overallScore,
+      band: scored.band,
+      overallRating,
+      kpis,
+      kpiSummary,
+      kras,
+      kraSummary,
+    };
+  });
+
+  res.json({
+    success: true,
+    month,
+    proration: progress,
+    data: reports,
+  });
 });
 
 export const getCenterOnboardingOverview = asyncHandler(async (req: AuthRequest, res: Response) => {
