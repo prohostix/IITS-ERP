@@ -513,40 +513,45 @@ export function BankReconciliationPanel() {
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="border-b bg-muted/40 text-left text-muted-foreground">
-                    <th className="py-2.5 px-3 font-semibold">Date</th>
-                    <th className="py-2.5 px-3 font-semibold">Description</th>
-                    <th className="py-2.5 px-3 font-semibold">Reference</th>
-                    <th className="py-2.5 px-3 font-semibold text-right">Debit</th>
-                    <th className="py-2.5 px-3 font-semibold text-right">Credit</th>
-                    <th className="py-2.5 px-3 font-semibold">Status</th>
-                    <th className="py-2.5 px-3 font-semibold">Matched ERP</th>
-                    <th className="py-2.5 px-3 font-semibold">Remarks</th>
-                    {canWrite && <th className="py-2.5 px-3 font-semibold text-right">Actions</th>}
+                    <th className="py-2.5 px-2 font-semibold">Date</th>
+                    <th className="py-2.5 px-2 font-semibold">Description</th>
+                    <th className="py-2.5 px-2 font-semibold">Reference</th>
+                    <th className="py-2.5 px-2 font-semibold text-right">Debit</th>
+                    <th className="py-2.5 px-2 font-semibold text-right">Credit</th>
+                    <th className="py-2.5 px-2 font-semibold">Status</th>
+                    <th className="py-2.5 px-2 font-semibold">Matched ERP</th>
+                    <th className="py-2.5 px-2 font-semibold">Remarks</th>
+                    {canWrite && (
+                      <th className="py-2.5 px-2 font-semibold text-right sticky right-0 z-10 bg-card shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]">
+                        <span aria-hidden className="pointer-events-none absolute inset-0 bg-muted/40" />
+                        <span className="relative">Actions</span>
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <tr key={row.id} className="border-b last:border-b-0 hover:bg-muted/30">
-                      <td className="py-2.5 px-3 whitespace-nowrap">{formatDateDMY(row.txnDate)}</td>
-                      <td className="py-2.5 px-3 max-w-[260px]">
+                    <tr key={row.id} className="group border-b last:border-b-0 hover:bg-muted/30">
+                      <td className="py-2.5 px-2 whitespace-nowrap">{formatDateDMY(row.txnDate)}</td>
+                      <td className="py-2.5 px-2 max-w-[260px]">
                         <div className="font-medium break-words">{row.description}</div>
                         {row.bankAccountLabel && (
                           <div className="text-[10px] text-muted-foreground">{row.bankAccountLabel}</div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-[11px]">{row.reference || '—'}</td>
-                      <td className="py-2.5 px-3 text-right font-medium text-rose-700 whitespace-nowrap">
+                      <td className="py-2.5 px-2 font-mono text-[11px]">{row.reference || '—'}</td>
+                      <td className="py-2.5 px-2 text-right font-medium text-rose-700 whitespace-nowrap">
                         {row.debit > 0 ? formatMoney(row.debit) : '—'}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-medium text-emerald-700 whitespace-nowrap">
+                      <td className="py-2.5 px-2 text-right font-medium text-emerald-700 whitespace-nowrap">
                         {row.credit > 0 ? formatMoney(row.credit) : '—'}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-2.5 px-2">
                         <Badge variant="outline" className={cn('text-[10px] capitalize', statusBadgeClass(row.matchStatus))}>
                           {row.matchStatus}
                         </Badge>
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-2.5 px-2">
                         {row.matchStatus === 'matched' ? (
                           <div>
                             <div className="font-medium">{erpTypeLabel(row.erpType)}</div>
@@ -558,12 +563,13 @@ export function BankReconciliationPanel() {
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 max-w-[180px] break-words text-muted-foreground">
+                      <td className="py-2.5 px-2 max-w-[180px] break-words text-muted-foreground">
                         {row.remarks || '—'}
                       </td>
                       {canWrite && (
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
+                        <td className="py-2.5 px-2 text-right whitespace-nowrap sticky right-0 z-[1] bg-card shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]">
+                          <span aria-hidden className="pointer-events-none absolute inset-0 bg-muted/30 opacity-0 group-hover:opacity-100" />
+                          <div className="relative inline-flex items-center gap-1">
                             {row.matchStatus !== 'matched' && (
                               <Button
                                 variant="outline"
