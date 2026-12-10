@@ -15,8 +15,8 @@ import api from '@/lib/api';
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface KPI {
   id: string; title: string; description?: string;
-  target: number; achieved: number; unit: string;
-  period: string; status: 'on_track' | 'at_risk' | 'achieved' | 'missed';
+  target: number; achieved: number | null; unit: string;
+  period: string; status: 'on_track' | 'at_risk' | 'achieved' | 'missed' | 'no_data';
 }
 interface KRA {
   id: string; area: string; description?: string;
@@ -36,6 +36,7 @@ const KPI_STATUS: Record<string, { label: string; cls: string }> = {
   at_risk:  { label: 'At Risk',  cls: 'bg-yellow-100 text-yellow-700' },
   achieved: { label: 'Achieved', cls: 'bg-green-100 text-green-700' },
   missed:   { label: 'Missed',   cls: 'bg-red-100 text-red-700' },
+  no_data:  { label: 'No Data',  cls: 'bg-gray-100 text-gray-600' },
 };
 
 function StarRow({ value }: { value?: number }) {
@@ -49,24 +50,32 @@ function StarRow({ value }: { value?: number }) {
 }
 
 function KpiBar({ kpi }: { kpi: KPI }) {
-  const pct = Math.min(100, Math.round((kpi.achieved / kpi.target) * 100));
-  const st = KPI_STATUS[kpi.status];
+  const isNoData = kpi.status === 'no_data' || kpi.achieved === null || kpi.achieved === undefined;
+  const pct = isNoData || kpi.target <= 0 ? 0 : Math.min(100, Math.round((kpi.achieved / kpi.target) * 100));
+  const st = KPI_STATUS[kpi.status] || KPI_STATUS.no_data;
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-xs">
         <span className="font-medium truncate max-w-[180px]">{kpi.title}</span>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-muted-foreground">{kpi.achieved}/{kpi.target} {kpi.unit}</span>
+          <span className="text-muted-foreground">
+            {isNoData ? `—/${kpi.target}` : `${kpi.achieved}/${kpi.target}`} {kpi.unit}
+          </span>
           <Badge className={cn('text-[9px] py-0 px-1.5', st.cls)}>{st.label}</Badge>
         </div>
       </div>
       <div className="h-1.5 bg-muted rounded-full overflow-hidden">
         <div
-          className={cn('h-full rounded-full transition-all', pct >= 100 ? 'bg-green-500' : pct >= 60 ? 'bg-blue-500' : 'bg-yellow-500')}
+          className={cn(
+            'h-full rounded-full transition-all',
+            isNoData ? 'bg-gray-300' : pct >= 100 ? 'bg-green-500' : pct >= 60 ? 'bg-blue-500' : 'bg-yellow-500'
+          )}
           style={{ width: `${pct}%` }}
         />
       </div>
-      <p className="text-[10px] text-muted-foreground">Period: {kpi.period} · {pct}% complete</p>
+      <p className="text-[10px] text-muted-foreground">
+        Period: {kpi.period} · {isNoData ? 'No data yet' : `${pct}% complete`}
+      </p>
     </div>
   );
 }
@@ -222,7 +231,7 @@ export function CEOKPIReportPanel() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-2xl font-bold">KPI & KRA Report</h2>
-          <p className="text-sm text-muted-foreground mt-1">Organisation-wide performance indicators and key result areas.</p>
+          <p className="text-sm text-muted-foreground mt-1">Organisation-wide KRA/KPI scores — same scores as People &gt; Employee Performance.</p>
         </div>
         <Button variant="outline" size="sm" onClick={fetchReport} disabled={loading}>
           <RefreshCw className={cn('w-4 h-4 mr-1', loading && 'animate-spin')} /> Refresh
@@ -271,7 +280,7 @@ export function CEOKPIReportPanel() {
           ) : filtered.length === 0 ? (
             <Card><CardContent className="py-16 text-center text-muted-foreground">
               <Building2 className="w-10 h-10 mx-auto mb-3 opacity-30" />
-              <p>{data.length === 0 ? 'No KPI/KRA data found. HR needs to add them via employee profiles.' : 'No employees match this filter.'}</p>
+              <p>{data.length === 0 ? 'No performance data for this month yet.' : 'No employees match this filter.'}</p>
             </CardContent></Card>
           ) : (
             <div className="space-y-3">

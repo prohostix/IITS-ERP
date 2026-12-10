@@ -39,7 +39,7 @@ router.use(protect, requirePerformanceRole);
 
 const PERIOD_RE = /^\d{4}-\d{2}$/;
 
-function parseMonth(raw: unknown): string {
+export function parseMonth(raw: unknown): string {
   const s = typeof raw === 'string' ? raw.trim() : '';
   return PERIOD_RE.test(s) ? s : getCurrentIstMonth();
 }
@@ -49,7 +49,7 @@ function parseGroup(raw: unknown): PerformanceGroupKey {
   return VALID_GROUPS.includes(s) ? s : 'general';
 }
 
-async function getEffectiveTemplate(
+export async function getEffectiveTemplate(
   orgId: string,
   groupKey: PerformanceGroupKey
 ): Promise<{ isDefault: boolean; kras: TemplateKraDef[] }> {
@@ -89,7 +89,7 @@ async function getEffectiveTemplate(
   }
 }
 
-async function getAllEffectiveTemplates(
+export async function getAllEffectiveTemplates(
   orgId: string
 ): Promise<Record<PerformanceGroupKey, TemplateKraDef[]>> {
   const entries = await Promise.all(
@@ -173,7 +173,7 @@ router.get(
     }
 
     const pageUserIds = pageUsers.map((u) => u.id);
-    const { valuesByUser, asOfByUser } = await computeMetricsForUsers(
+    const { valuesByUser, asOfByUser, progress } = await computeMetricsForUsers(
       orgId,
       pageUserIds,
       month,
@@ -185,7 +185,8 @@ router.get(
       const scored = evaluateTemplate(
         templatesByGroup[group],
         valuesByUser[u.id] || {},
-        asOfByUser[u.id] || {}
+        asOfByUser[u.id] || {},
+        { prorationFactor: progress.factor }
       );
       return {
         id: u.id,
@@ -215,6 +216,7 @@ router.get(
     res.json({
       success: true,
       month,
+      proration: progress,
       pagination,
       orgAverages: {
         overallScore: orgAverageScore,
@@ -255,7 +257,7 @@ router.get(
       for (const kpi of kra.kpis) neededMetrics.add(kpi.metricKey);
     }
 
-    const [{ valuesByUser, asOfByUser }, workingStyle, snapshots] = await Promise.all([
+    const [{ valuesByUser, asOfByUser, progress }, workingStyle, snapshots] = await Promise.all([
       computeMetricsForUsers(orgId, [emp.id], month, neededMetrics),
       computeWorkingStyleForUser(orgId, emp.id, month),
       (prisma as any).performanceSnapshot
@@ -271,13 +273,15 @@ router.get(
     const scored = evaluateTemplate(
       template,
       valuesByUser[emp.id] || {},
-      asOfByUser[emp.id] || {}
+      asOfByUser[emp.id] || {},
+      { prorationFactor: progress.factor }
     );
 
     res.json({
       success: true,
       data: {
         month,
+        proration: progress,
         employee: {
           id: emp.id,
           name: emp.name,
@@ -460,7 +464,7 @@ router.post(
       for (const kpi of kra.kpis) neededMetrics.add(kpi.metricKey);
     }
 
-    const { valuesByUser, asOfByUser } = await computeMetricsForUsers(
+    const { valuesByUser, asOfByUser, progress } = await computeMetricsForUsers(
       orgId,
       [emp.id],
       month,
@@ -469,7 +473,8 @@ router.post(
     const scored = evaluateTemplate(
       template,
       valuesByUser[emp.id] || {},
-      asOfByUser[emp.id] || {}
+      asOfByUser[emp.id] || {},
+      { prorationFactor: progress.factor }
     );
 
     const saved = await (prisma as any).performanceSnapshot.upsert({
@@ -530,7 +535,7 @@ router.post(
       }
     }
 
-    const { valuesByUser, asOfByUser } = await computeMetricsForUsers(
+    const { valuesByUser, asOfByUser, progress } = await computeMetricsForUsers(
       orgId,
       realUsers.map((u) => u.id),
       month,
@@ -543,7 +548,8 @@ router.post(
       const scored = evaluateTemplate(
         templatesByGroup[group],
         valuesByUser[emp.id] || {},
-        asOfByUser[emp.id] || {}
+        asOfByUser[emp.id] || {},
+        { prorationFactor: progress.factor }
       );
       await (prisma as any).performanceSnapshot.upsert({
         where: { userId_period: { userId: emp.id, period: month } },

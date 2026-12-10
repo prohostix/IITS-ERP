@@ -185,7 +185,7 @@ export function PerformancePanel() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-bold">Performance Analytics</h2>
-          <p className="text-muted-foreground text-sm mt-1">Employee productivity and department efficiency across the organisation.</p>
+          <p className="text-muted-foreground text-sm mt-1">Task completion and department efficiency across the organisation. Individual KRA/KPI scores are on People &gt; Employee Performance.</p>
         </div>
         <Button variant="outline" size="sm" onClick={fetchAnalytics} disabled={loading}>
           <RefreshCw className={cn('w-4 h-4 mr-2', loading && 'animate-spin')} />
@@ -227,7 +227,7 @@ export function PerformancePanel() {
             <div className="p-2.5 rounded-xl bg-yellow-500/10 text-yellow-600"><Trophy className="w-5 h-5" /></div>
             <div>
               <p className="text-lg font-bold truncate max-w-[100px]">{topEmployee?.name?.split(' ')[0] || '—'}</p>
-              <p className="text-xs text-muted-foreground">Top Performer</p>
+              <p className="text-xs text-muted-foreground">Top Task Completion</p>
             </div>
           </CardContent>
         </Card>
@@ -236,7 +236,7 @@ export function PerformancePanel() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="departments">Department Efficiency</TabsTrigger>
-          <TabsTrigger value="employees">Employee Performance</TabsTrigger>
+          <TabsTrigger value="employees">Task Completion</TabsTrigger>
         </TabsList>
 
         {/* Department Efficiency — Gauge Meters */}
@@ -292,14 +292,14 @@ export function PerformancePanel() {
           {loading ? (
             <div className="space-y-3">{[1,2,3,4,5].map(i => <div key={i} className="h-20 bg-muted rounded-xl animate-pulse" />)}</div>
           ) : employees.length === 0 ? (
-            <Card><CardContent className="py-16 text-center text-muted-foreground"><Users className="w-10 h-10 mx-auto mb-3 opacity-30" /><p>No employee task data yet</p></CardContent></Card>
+            <Card><CardContent className="py-16 text-center text-muted-foreground"><Users className="w-10 h-10 mx-auto mb-3 opacity-30" /><p>No tasks are assigned yet. This tab counts task completion only.</p></CardContent></Card>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Radial chart for top 5 */}
               <Card className="border-none shadow-xl bg-card/60 backdrop-blur-xl">
                 <CardHeader>
-                  <CardTitle className="text-base">Top Performers</CardTitle>
-                  <CardDescription>Completion rate — top 5 employees</CardDescription>
+                  <CardTitle className="text-base">Top Task Completion</CardTitle>
+                  <CardDescription>Task completion rate - top 5 employees</CardDescription>
                 </CardHeader>
                 <CardContent className="h-[280px]">
                   <ResponsiveContainer width="100%" height="100%">

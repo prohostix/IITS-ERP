@@ -178,10 +178,51 @@ export function kpiStatusFor(attainment: number | null | undefined): 'green' | '
   return 'red';
 }
 
+export const PRORATABLE_UNITS = new Set([
+  'tasks',
+  'leads',
+  'updates',
+  'days',
+  'active days',
+  'enrollments',
+  'centres',
+  'centers',
+]);
+
+export function computeProrationFactor(
+  elapsedWorkingDays: number,
+  totalWorkingDays: number
+): number {
+  if (!Number.isFinite(totalWorkingDays) || totalWorkingDays <= 0) return 1;
+  if (!Number.isFinite(elapsedWorkingDays) || elapsedWorkingDays <= 0) return 0;
+  const raw = Math.max(0, Math.min(1, elapsedWorkingDays / totalWorkingDays));
+  return Math.round(raw * 10000) / 10000;
+}
+
+export function isProratableUnit(unit: string | null | undefined): boolean {
+  const norm = String(unit || '').trim().toLowerCase();
+  return PRORATABLE_UNITS.has(norm);
+}
+
+export function effectiveTarget(
+  target: number,
+  unit: string | null | undefined,
+  factor: number = 1
+): { target: number; prorated: boolean } {
+  const clamped = Number.isFinite(factor) ? Math.max(0, Math.min(1, factor)) : 1;
+  if (clamped >= 1 || !isProratableUnit(unit) || !Number.isFinite(target) || target <= 0) {
+    return { target, prorated: false };
+  }
+  const scaled = clamped === 0 ? 0 : Math.max(0.1, Math.round(target * clamped * 10) / 10);
+  return { target: scaled, prorated: true };
+}
+
 export interface ScoredKpiResult {
   name: string;
   metricKey: string;
   target: number;
+  fullMonthTarget?: number;
+  targetProrated?: boolean;
   actual: number | null;
   unit: string;
   direction: MetricDirection;
@@ -198,26 +239,42 @@ export interface ScoredKraResult {
   kpis: ScoredKpiResult[];
 }
 
+export interface EvaluateTemplateOptions {
+  prorationFactor?: number;
+}
+
 export function evaluateTemplate(
   template: TemplateKraDef[],
   metricsByKey: Record<string, number | null | undefined>,
-  asOfByKey: Record<string, string | null | undefined> = {}
-): { overallScore: number | null; band: string; kras: ScoredKraResult[] } {
+  asOfByKey: Record<string, string | null | undefined> = {},
+  options: EvaluateTemplateOptions = {}
+): { overallScore: number | null; band: string; kras: ScoredKraResult[]; prorationFactor: number } {
+  const rawFactor = options?.prorationFactor;
+  const prorationFactor =
+    typeof rawFactor === 'number' && Number.isFinite(rawFactor)
+      ? Math.max(0, Math.min(1, rawFactor))
+      : 1;
+
   const kras: ScoredKraResult[] = template.map((kra) => {
     const kpis: ScoredKpiResult[] = kra.kpis.map((kpi) => {
       const actual =
         metricsByKey[kpi.metricKey] === undefined ? null : metricsByKey[kpi.metricKey] ?? null;
-      const attainment = kpiAttainment(actual, kpi.target, kpi.direction);
+      const { target: effTarget, prorated } = effectiveTarget(kpi.target, kpi.unit, prorationFactor);
+      const attainment = kpiAttainment(actual, effTarget, kpi.direction);
       const result: ScoredKpiResult = {
         name: kpi.name,
         metricKey: kpi.metricKey,
-        target: kpi.target,
+        target: effTarget,
         actual: actual !== null ? Math.round(actual * 100) / 100 : null,
         unit: kpi.unit,
         direction: kpi.direction,
         attainment,
         status: kpiStatusFor(attainment),
       };
+      if (prorated) {
+        result.targetProrated = true;
+        result.fullMonthTarget = kpi.target;
+      }
       if (asOfByKey[kpi.metricKey]) {
         result.asOf = asOfByKey[kpi.metricKey];
       }
@@ -238,5 +295,6 @@ export function evaluateTemplate(
     overallScore: overall,
     band: bandFor(overall),
     kras,
+    prorationFactor,
   };
 }

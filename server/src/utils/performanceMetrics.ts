@@ -1,5 +1,5 @@
 import prisma from '../lib/prisma.js';
-import type { MetricDirection } from './performanceScoring.js';
+import { computeProrationFactor, type MetricDirection } from './performanceScoring.js';
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const PRESENT_STATUSES = new Set(['present', 'late', 'half_day']);
@@ -122,9 +122,34 @@ function targetOverlapsMonth(
   return false;
 }
 
+export interface MonthProgress {
+  elapsedWorkingDays: number;
+  totalWorkingDays: number;
+  factor: number;
+}
+
+export function countWorkingDays(
+  year: number,
+  month: number,
+  lastDay: number,
+  holidayKeys: Set<string> = new Set()
+): number {
+  let count = 0;
+  const mm = String(month).padStart(2, '0');
+  for (let d = 1; d <= lastDay; d++) {
+    const dow = new Date(Date.UTC(year, month - 1, d)).getUTCDay();
+    const dk = `${year}-${mm}-${String(d).padStart(2, '0')}`;
+    if (dow !== 0 && !holidayKeys.has(dk)) {
+      count++;
+    }
+  }
+  return count;
+}
+
 export interface ComputedMetricsBatch {
   valuesByUser: Record<string, Record<string, number | null>>;
   asOfByUser: Record<string, Record<string, string | null>>;
+  progress: MonthProgress;
 }
 
 export async function computeMetricsForUsers(
@@ -139,7 +164,6 @@ export async function computeMetricsForUsers(
     valuesByUser[uid] = {};
     asOfByUser[uid] = {};
   }
-  if (userIds.length === 0) return { valuesByUser, asOfByUser };
 
   const need = (key: string) => !neededMetrics || neededMetrics.has(key);
   const { year, month, startUtc, endUtc, daysInMonth } = getIstMonthRange(period);
@@ -157,6 +181,29 @@ export async function computeMetricsForUsers(
     lastCountedDay = currentDay;
   }
 
+  // Attendance dates are stored as UTC midnight for the IST calendar date; pad by 6h
+  const attStart = new Date(startUtc.getTime() - 6 * 60 * 60 * 1000);
+  const attEnd = new Date(endUtc.getTime() + 6 * 60 * 60 * 1000);
+
+  // Always load org holidays for the month so working-day progress is accurate even when userIds is empty
+  const holidays = await prisma.holiday
+    .findMany({
+      where: { organizationId: orgId, date: { gte: attStart, lte: attEnd } },
+      select: { date: true },
+    })
+    .catch(() => []);
+
+  const holidayKeys = new Set<string>(holidays.map((h: any) => toIstDateKey(new Date(h.date))));
+  const totalWorkingDays = countWorkingDays(year, month, daysInMonth, holidayKeys);
+  const elapsedWorkingDays = countWorkingDays(year, month, lastCountedDay, holidayKeys);
+  const progress: MonthProgress = {
+    elapsedWorkingDays,
+    totalWorkingDays,
+    factor: computeProrationFactor(elapsedWorkingDays, totalWorkingDays),
+  };
+
+  if (userIds.length === 0) return { valuesByUser, asOfByUser, progress };
+
   const needAttendance = need('attendance_present_pct') || need('punctuality_pct') || need('avg_working_hours');
   const needTasks = need('tasks_on_time_pct') || need('tasks_completed');
   const needLeads = need('leads_created') || need('lead_conversion_pct');
@@ -166,12 +213,7 @@ export async function computeMetricsForUsers(
   const needUsage = need('usage_active_days') || need('usage_avg_active_minutes');
   const needActivity = need('action_count') || need('lead_updates');
 
-  // Attendance dates are stored as UTC midnight for the IST calendar date; pad by 6h
-  const attStart = new Date(startUtc.getTime() - 6 * 60 * 60 * 1000);
-  const attEnd = new Date(endUtc.getTime() + 6 * 60 * 60 * 1000);
-
   const [
-    holidays,
     attendances,
     tasks,
     leads,
@@ -181,12 +223,6 @@ export async function computeMetricsForUsers(
     usageSessions,
     activityLogs,
   ] = await Promise.all([
-    needAttendance
-      ? prisma.holiday.findMany({
-          where: { organizationId: orgId, date: { gte: attStart, lte: attEnd } },
-          select: { date: true },
-        }).catch(() => [])
-      : Promise.resolve([]),
     needAttendance
       ? prisma.attendance.findMany({
           where: { organizationId: orgId, userId: { in: userIds }, date: { gte: attStart, lte: attEnd } },
@@ -212,10 +248,7 @@ export async function computeMetricsForUsers(
           where: {
             organizationId: orgId,
             referredBy: { in: userIds },
-            OR: [
-              { createdAt: { gte: startUtc, lte: endUtc } },
-              { convertedAt: { gte: startUtc, lte: endUtc } },
-            ],
+            createdAt: { gte: startUtc, lte: endUtc },
           },
           select: { referredBy: true, status: true, createdAt: true, convertedAt: true },
         }).catch(() => [])
@@ -265,16 +298,7 @@ export async function computeMetricsForUsers(
 
   // 1. Attendance metrics
   if (needAttendance) {
-    const holidayKeys = new Set<string>(holidays.map((h: any) => toIstDateKey(new Date(h.date))));
-    let workingDaysSoFar = 0;
-    const mm = String(month).padStart(2, '0');
-    for (let d = 1; d <= lastCountedDay; d++) {
-      const dow = new Date(Date.UTC(year, month - 1, d)).getUTCDay();
-      const dk = `${year}-${mm}-${String(d).padStart(2, '0')}`;
-      if (dow !== 0 && !holidayKeys.has(dk)) {
-        workingDaysSoFar++;
-      }
-    }
+    const workingDaysSoFar = progress.elapsedWorkingDays;
 
     const attByUser = new Map<string, any[]>();
     for (const a of attendances) {
@@ -313,6 +337,7 @@ export async function computeMetricsForUsers(
   if (needTasks) {
     const startMs = startUtc.getTime();
     const endMs = endUtc.getTime();
+    const dueCutoffMs = Math.min(endMs, Date.now());
     const tasksByUser = new Map<string, any[]>();
     for (const t of tasks) {
       if (!tasksByUser.has(t.assignedTo)) tasksByUser.set(t.assignedTo, []);
@@ -321,18 +346,19 @@ export async function computeMetricsForUsers(
     for (const uid of userIds) {
       const rows = tasksByUser.get(uid) || [];
       if (need('tasks_on_time_pct')) {
-        const withDeadlineInMonth = rows.filter((t) => {
+        // Only count tasks whose deadline has already passed (a task due in the future is not late)
+        const withPassedDeadlineInMonth = rows.filter((t) => {
           const dl = t.deadline ? new Date(t.deadline).getTime() : NaN;
-          return !Number.isNaN(dl) && dl >= startMs && dl <= endMs;
+          return !Number.isNaN(dl) && dl >= startMs && dl <= dueCutoffMs;
         });
-        if (withDeadlineInMonth.length === 0) {
+        if (withPassedDeadlineInMonth.length === 0) {
           valuesByUser[uid].tasks_on_time_pct = null;
         } else {
-          const onTime = withDeadlineInMonth.filter((t) => {
+          const onTime = withPassedDeadlineInMonth.filter((t) => {
             if (!t.completedAt) return false;
             return new Date(t.completedAt).getTime() <= new Date(t.deadline).getTime();
           }).length;
-          valuesByUser[uid].tasks_on_time_pct = Math.round((onTime / withDeadlineInMonth.length) * 1000) / 10;
+          valuesByUser[uid].tasks_on_time_pct = Math.round((onTime / withPassedDeadlineInMonth.length) * 1000) / 10;
         }
       }
       if (need('tasks_completed')) {
@@ -366,7 +392,8 @@ export async function computeMetricsForUsers(
         const c = new Date(l.createdAt).getTime();
         return c >= startMs && c <= endMs;
       });
-      const convertedInMonth = rows.filter((l) => {
+      // Compare conversions only among leads created in this same month
+      const convertedFromPeriod = createdInMonth.filter((l) => {
         if (String(l.status || '').toLowerCase() === 'converted') return true;
         if (l.convertedAt) {
           const cv = new Date(l.convertedAt).getTime();
@@ -380,7 +407,7 @@ export async function computeMetricsForUsers(
       if (need('lead_conversion_pct')) {
         valuesByUser[uid].lead_conversion_pct =
           createdInMonth.length > 0
-            ? Math.min(100, Math.round((convertedInMonth.length / createdInMonth.length) * 1000) / 10)
+            ? Math.min(100, Math.round((convertedFromPeriod.length / createdInMonth.length) * 1000) / 10)
             : null;
       }
     }
@@ -486,7 +513,7 @@ export async function computeMetricsForUsers(
     }
   }
 
-  return { valuesByUser, asOfByUser };
+  return { valuesByUser, asOfByUser, progress };
 }
 
 export interface WorkingStyleSummary {
