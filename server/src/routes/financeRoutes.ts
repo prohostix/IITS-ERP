@@ -81,6 +81,22 @@ import {
   approveSalaryConfig,
 } from '../controllers/salaryController.js';
 import {
+  importStatement,
+  listStatements,
+  listTransactions,
+  candidates as getBankMatchCandidates,
+  matchTransaction,
+  unmatchTransaction,
+  ignoreTransaction,
+  reportSummary as getBankReconciliationSummary,
+  exportReport as exportBankReconciliationReport,
+} from '../controllers/bankReconciliationController.js';
+import {
+  importBodySchema,
+  matchBodySchema,
+  remarksBodySchema,
+} from '../validation/bankReconciliationSchemas.js';
+import {
   getPayrollBatches,
   getPayrollBatch,
   financeApprovePayrollBatch,
@@ -267,5 +283,57 @@ router.get('/sales-users-report', authorize('finance_admin', 'finance_sub_admin'
 // ─── Refund Report ────────────────────────────────────────────────────────────
 router.get('/reports/refunds', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo', 'ops_admin', 'ops_sub_admin', 'center_admin', 'project_manager'), getRefundReport);
 router.get('/refunds-report', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo', 'ops_admin', 'ops_sub_admin', 'center_admin', 'project_manager'), getRefundReport);
+
+// ─── Bank Reconciliation ──────────────────────────────────────────────────────
+router.post(
+  '/bank-reconciliation/import',
+  authorize('finance_admin', 'finance', 'superadmin', 'org_admin'),
+  upload.single('file'),
+  validateBody(importBodySchema),
+  importStatement
+);
+router.get(
+  '/bank-reconciliation/statements',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  listStatements
+);
+router.get(
+  '/bank-reconciliation/transactions',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  listTransactions
+);
+router.get(
+  '/bank-reconciliation/transactions/:id/candidates',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  getBankMatchCandidates
+);
+router.post(
+  '/bank-reconciliation/transactions/:id/match',
+  authorize('finance_admin', 'finance', 'superadmin', 'org_admin'),
+  validateBody(matchBodySchema),
+  matchTransaction
+);
+router.post(
+  '/bank-reconciliation/transactions/:id/unmatch',
+  authorize('finance_admin', 'finance', 'superadmin', 'org_admin'),
+  validateBody(remarksBodySchema),
+  unmatchTransaction
+);
+router.post(
+  '/bank-reconciliation/transactions/:id/ignore',
+  authorize('finance_admin', 'finance', 'superadmin', 'org_admin'),
+  validateBody(remarksBodySchema),
+  ignoreTransaction
+);
+router.get(
+  '/bank-reconciliation/report/summary',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  getBankReconciliationSummary
+);
+router.get(
+  '/bank-reconciliation/report/export',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  exportBankReconciliationReport
+);
 
 export default router;

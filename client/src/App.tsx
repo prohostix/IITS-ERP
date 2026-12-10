@@ -84,6 +84,7 @@ const TABLE_TO_TAB: Record<string, string> = {
   // Finance
   invoices: 'invoices',
   payments: 'payments',
+  bank_reconciliation: 'bank_reconciliation',
   university_fees: 'university_fees',
   expenses: 'expenses',
   tada_management: 'tada_management',
@@ -137,6 +138,7 @@ const TABLE_TO_TAB: Record<string, string> = {
   'sales-targets': 'sales_targets',
   'no-wallet-report': 'no_wallet_report',
   'my-team': 'my_team',
+  'bank-reconciliation': 'bank_reconciliation',
   'university-fees': 'university_fees',
   'fee-structures': 'fees',
   'program-fees': 'program_fees',
