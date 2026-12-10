@@ -36,6 +36,9 @@ import api from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 
+// Static file in client/public/templates. Versioned so browsers do not serve a stale copy.
+const TEMPLATE_URL = `${import.meta.env.BASE_URL}templates/bank-statement-template-v1.xlsx`;
+
 interface BankTransactionRow {
   id: string;
   statementId: string;
@@ -391,6 +394,12 @@ export function BankReconciliationPanel() {
                 <Download className="w-4 h-4" />
                 Export CSV
               </Button>
+              <Button variant="outline" size="sm" className="gap-1.5" asChild>
+                <a href={TEMPLATE_URL} download>
+                  <FileSpreadsheet className="w-4 h-4" />
+                  Download Template
+                </a>
+              </Button>
               {canWrite && (
                 <Button size="sm" onClick={() => setUploadOpen(true)} className="gap-1.5">
                   <Upload className="w-4 h-4" />
@@ -659,7 +668,16 @@ export function BankReconciliationPanel() {
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">Statement File (.xlsx, .xls, .csv)</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs">Statement File (.xlsx, .xls, .csv)</Label>
+                  <a
+                    href={TEMPLATE_URL}
+                    download
+                    className="text-[11px] text-primary hover:underline"
+                  >
+                    Need the format? Download template
+                  </a>
+                </div>
                 <Input
                   type="file"
                   accept=".xlsx,.xls,.csv"
