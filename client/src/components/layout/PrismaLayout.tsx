@@ -108,11 +108,21 @@ export function PrismaLayout({
     (t) => !t.isSection && t.group && isTableActive(t)
   )?.group;
 
-  const readStoredGroups = (key: string, activeGrp?: string): Set<string> => {
+  const firstGroupName = normalizedTables.find(
+    (t) => !t.isSection && t.group
+  )?.group;
+
+  const readStoredGroups = (
+    key: string,
+    activeGrp?: string,
+    defaultFirstGrp?: string
+  ): { groups: Set<string>; hasStoredKey: boolean } => {
     const next = new Set<string>();
+    let hasStoredKey = false;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) {
+      if (raw !== null) {
+        hasStoredKey = true;
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
           for (const g of parsed) {
@@ -123,18 +133,39 @@ export function PrismaLayout({
     } catch {
       // ignore malformed localStorage
     }
-    if (activeGrp) next.add(activeGrp);
-    return next;
+    if (activeGrp) {
+      next.add(activeGrp);
+    } else if (!hasStoredKey && defaultFirstGrp) {
+      next.add(defaultFirstGrp);
+    }
+    return { groups: next, hasStoredKey };
   };
 
   const [openGroups, setOpenGroups] = useState<Set<string>>(() =>
-    readStoredGroups(storageKey, activeGroupName)
+    readStoredGroups(storageKey, activeGroupName, firstGroupName).groups
   );
 
   useEffect(() => {
-    setOpenGroups(readStoredGroups(storageKey, activeGroupName));
+    setOpenGroups(readStoredGroups(storageKey, activeGroupName, firstGroupName).groups);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey]);
+
+  useEffect(() => {
+    if (!firstGroupName || activeGroupName) return;
+    let hasStoredKey = false;
+    try {
+      hasStoredKey = localStorage.getItem(storageKey) !== null;
+    } catch {
+      // ignore storage errors
+    }
+    if (hasStoredKey) return;
+    setOpenGroups((prev) => {
+      if (prev.has(firstGroupName)) return prev;
+      const next = new Set(prev);
+      next.add(firstGroupName);
+      return next;
+    });
+  }, [firstGroupName, activeGroupName, storageKey]);
 
   useEffect(() => {
     if (!activeGroupName) return;
@@ -297,7 +328,7 @@ export function PrismaLayout({
 
       {/* Premium Sidebar */}
       <aside className={cn(
-        "fixed inset-y-0 left-0 w-64 flex flex-col z-50 transition-transform duration-300 lg:relative lg:translate-x-0 shadow-2xl",
+        "fixed inset-y-0 left-0 w-72 flex flex-col z-50 transition-transform duration-300 lg:relative lg:translate-x-0 shadow-2xl",
         "bg-sidebar/95 backdrop-blur-xl border-r border-white/10 text-sidebar-foreground",
         isSidebarOpen ? "translate-x-0" : "-translate-x-full"
       )}>
