@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'wouter';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { ChevronRight, LogOut, Search, Sun, Moon, LayoutDashboard, Users, CheckCircle2, Building2, GraduationCap, FileText, TrendingUp, UserCircle, Settings, ShieldCheck, Calendar, MessageSquare, Wallet, Clock, Menu, GitBranch, Bell, Camera, Upload } from 'lucide-react';
+import { ChevronRight, ChevronDown, LogOut, Search, Sun, Moon, LayoutDashboard, Users, CheckCircle2, Building2, GraduationCap, FileText, TrendingUp, UserCircle, Settings, ShieldCheck, Calendar, MessageSquare, Wallet, Clock, Menu, GitBranch, Bell, Camera, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
@@ -23,6 +23,7 @@ interface TableItem {
   label: string;
   icon?: React.ReactNode;
   isSection?: boolean;
+  group?: string;
 }
 
 interface PrismaLayoutProps {
@@ -98,11 +99,133 @@ export function PrismaLayout({
     };
   });
 
+  const isTableActive = (table: TableItem) =>
+    activeTable === table.id || activeTable === toCanonicalSlug(table.id);
+
+  const storageKey = `erp:sidebar:groups:${userId || 'anon'}`;
+
+  const activeGroupName = normalizedTables.find(
+    (t) => !t.isSection && t.group && isTableActive(t)
+  )?.group;
+
+  const firstGroupName = normalizedTables.find(
+    (t) => !t.isSection && t.group
+  )?.group;
+
+  const readStoredGroups = (
+    key: string,
+    activeGrp?: string,
+    defaultFirstGrp?: string
+  ): { groups: Set<string>; hasStoredKey: boolean } => {
+    const next = new Set<string>();
+    let hasStoredKey = false;
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw !== null) {
+        hasStoredKey = true;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const g of parsed) {
+            if (typeof g === 'string') next.add(g);
+          }
+        }
+      }
+    } catch {
+      // ignore malformed localStorage
+    }
+    if (activeGrp) {
+      next.add(activeGrp);
+    } else if (!hasStoredKey && defaultFirstGrp) {
+      next.add(defaultFirstGrp);
+    }
+    return { groups: next, hasStoredKey };
+  };
+
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() =>
+    readStoredGroups(storageKey, activeGroupName, firstGroupName).groups
+  );
+
+  useEffect(() => {
+    setOpenGroups(readStoredGroups(storageKey, activeGroupName, firstGroupName).groups);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!firstGroupName || activeGroupName) return;
+    let hasStoredKey = false;
+    try {
+      hasStoredKey = localStorage.getItem(storageKey) !== null;
+    } catch {
+      // ignore storage errors
+    }
+    if (hasStoredKey) return;
+    setOpenGroups((prev) => {
+      if (prev.has(firstGroupName)) return prev;
+      const next = new Set(prev);
+      next.add(firstGroupName);
+      return next;
+    });
+  }, [firstGroupName, activeGroupName, storageKey]);
+
+  useEffect(() => {
+    if (!activeGroupName) return;
+    setOpenGroups((prev) => {
+      if (prev.has(activeGroupName)) return prev;
+      const next = new Set(prev);
+      next.add(activeGroupName);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(Array.from(next)));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, [activeGroupName, storageKey]);
+
+  const toggleGroup = (groupName: string) => {
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupName)) {
+        next.delete(groupName);
+      } else {
+        next.add(groupName);
+      }
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(Array.from(next)));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const isSearching = searchQuery.trim().length > 0;
+
   const filteredTables = normalizedTables.filter(table =>
     table.isSection ||
     table.label.toLowerCase().includes(searchQuery.toLowerCase()) ||
     table.id.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  type SidebarEntry =
+    | { kind: 'item'; item: TableItem }
+    | { kind: 'group'; name: string; icon: React.ReactNode; items: TableItem[] };
+
+  const sidebarEntries: SidebarEntry[] = [];
+  const groupMap = new Map<string, { kind: 'group'; name: string; icon: React.ReactNode; items: TableItem[] }>();
+  for (const table of filteredTables) {
+    if (!table.isSection && table.group) {
+      let grp = groupMap.get(table.group);
+      if (!grp) {
+        grp = { kind: 'group', name: table.group, icon: table.icon, items: [] };
+        groupMap.set(table.group, grp);
+        sidebarEntries.push(grp);
+      }
+      grp.items.push(table);
+    } else {
+      sidebarEntries.push({ kind: 'item', item: table });
+    }
+  }
 
   function getLucideIcon(tableId: string): React.ReactNode {
     const iconClass = "w-4 h-4";
@@ -205,7 +328,7 @@ export function PrismaLayout({
 
       {/* Premium Sidebar */}
       <aside className={cn(
-        "fixed inset-y-0 left-0 w-64 flex flex-col z-50 transition-transform duration-300 lg:relative lg:translate-x-0 shadow-2xl",
+        "fixed inset-y-0 left-0 w-72 flex flex-col z-50 transition-transform duration-300 lg:relative lg:translate-x-0 shadow-2xl",
         "bg-sidebar/95 backdrop-blur-xl border-r border-white/10 text-sidebar-foreground",
         isSidebarOpen ? "translate-x-0" : "-translate-x-full"
       )}>
@@ -244,45 +367,123 @@ export function PrismaLayout({
         </div>
 
         <nav className="flex-1 overflow-y-auto px-2 space-y-1 pb-4">
-          <div className="px-3 mb-2">
-            <span className="text-[10px] font-bold text-sidebar-foreground/40 uppercase tracking-widest">Main Navigation</span>
-          </div>
-          {filteredTables.map((table) => {
-            if (table.isSection) {
+          {sidebarEntries.map((entry) => {
+            if (entry.kind === 'item') {
+              const table = entry.item;
+              if (table.isSection) {
+                return (
+                  <div key={table.id} className="px-3 pt-4 pb-1">
+                    <span className="text-[10px] font-bold text-sidebar-foreground/40 uppercase tracking-widest">{table.label}</span>
+                  </div>
+                );
+              }
+              const isActive = isTableActive(table);
               return (
-                <div key={table.id} className="px-3 pt-4 pb-1">
-                  <span className="text-[10px] font-bold text-sidebar-foreground/40 uppercase tracking-widest">{table.label}</span>
-                </div>
+                <Link
+                  key={table.id}
+                  href={`/${toCanonicalSlug(table.id)}`}
+                  onClick={() => {
+                    if (window.innerWidth < 1024) setIsSidebarOpen(false);
+                  }}
+                  className={cn(
+                    'w-full px-4 py-2.5 rounded-lg text-left text-sm transition-all duration-200 flex items-center gap-3 group',
+                    isActive
+                      ? 'bg-sidebar-primary/20 text-sidebar-primary font-semibold shadow-sm'
+                      : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground'
+                  )}
+                >
+                  <div className={cn(
+                    "p-1.5 rounded-md transition-colors shrink-0",
+                    isActive
+                      ? "bg-sidebar-primary text-white"
+                      : "bg-sidebar-accent text-sidebar-foreground/60 group-hover:text-sidebar-foreground"
+                  )}>
+                    {table.icon}
+                  </div>
+                  <span className="truncate">{table.label}</span>
+                  {isActive && (
+                    <div className="ml-auto w-1.5 h-1.5 rounded-full bg-sidebar-primary shrink-0" />
+                  )}
+                </Link>
               );
             }
-            const isActive = activeTable === table.id || activeTable === toCanonicalSlug(table.id);
+
+            const isOpen = isSearching || openGroups.has(entry.name);
+            const hasActiveChild = entry.items.some(isTableActive);
+
             return (
-              <Link
-                key={table.id}
-                href={`/${toCanonicalSlug(table.id)}`}
-                onClick={() => {
-                  if (window.innerWidth < 1024) setIsSidebarOpen(false);
-                }}
-                className={cn(
-                  'w-full px-4 py-2.5 rounded-lg text-left text-sm transition-all duration-200 flex items-center gap-3 group',
-                  isActive
-                    ? 'bg-sidebar-primary/20 text-sidebar-primary font-semibold shadow-sm'
-                    : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground'
+              <div key={`group-${entry.name}`} className="space-y-0.5">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleGroup(entry.name)}
+                  className={cn(
+                    'w-full px-4 py-2 rounded-lg text-left text-sm transition-all duration-200 flex items-center gap-3 group cursor-pointer',
+                    hasActiveChild && !isOpen
+                      ? 'bg-sidebar-primary/10 text-sidebar-primary font-semibold'
+                      : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground font-medium'
+                  )}
+                >
+                  <div className={cn(
+                    "p-1.5 rounded-md transition-colors shrink-0",
+                    hasActiveChild && !isOpen
+                      ? "bg-sidebar-primary/20 text-sidebar-primary"
+                      : "bg-sidebar-accent text-sidebar-foreground/60 group-hover:text-sidebar-foreground"
+                  )}>
+                    {entry.icon}
+                  </div>
+                  <span className="truncate flex-1">{entry.name}</span>
+                  {!isOpen && (
+                    hasActiveChild ? (
+                      <div className="w-2 h-2 rounded-full bg-sidebar-primary shrink-0" />
+                    ) : (
+                      <span className="text-[10px] font-semibold text-sidebar-foreground/50 bg-sidebar-accent px-1.5 py-0.5 rounded-full shrink-0">
+                        {entry.items.length}
+                      </span>
+                    )
+                  )}
+                  {isOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-sidebar-foreground/50 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-sidebar-foreground/50 shrink-0" />
+                  )}
+                </button>
+                {isOpen && (
+                  <div className="ml-5 pl-3 border-l border-sidebar-border/60 space-y-0.5 py-0.5">
+                    {entry.items.map((table) => {
+                      const isActive = isTableActive(table);
+                      return (
+                        <Link
+                          key={table.id}
+                          href={`/${toCanonicalSlug(table.id)}`}
+                          onClick={() => {
+                            if (window.innerWidth < 1024) setIsSidebarOpen(false);
+                          }}
+                          className={cn(
+                            'w-full px-3 py-2 rounded-lg text-left text-sm transition-all duration-200 flex items-center gap-2.5 group',
+                            isActive
+                              ? 'bg-sidebar-primary/20 text-sidebar-primary font-semibold shadow-sm'
+                              : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground'
+                          )}
+                        >
+                          <div className={cn(
+                            "p-1 rounded-md transition-colors shrink-0",
+                            isActive
+                              ? "bg-sidebar-primary text-white"
+                              : "bg-sidebar-accent/70 text-sidebar-foreground/60 group-hover:text-sidebar-foreground"
+                          )}>
+                            {table.icon}
+                          </div>
+                          <span className="truncate">{table.label}</span>
+                          {isActive && (
+                            <div className="ml-auto w-1.5 h-1.5 rounded-full bg-sidebar-primary shrink-0" />
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
                 )}
-              >
-                <div className={cn(
-                  "p-1.5 rounded-md transition-colors shrink-0",
-                  isActive
-                    ? "bg-sidebar-primary text-white"
-                    : "bg-sidebar-accent text-sidebar-foreground/60 group-hover:text-sidebar-foreground"
-                )}>
-                  {table.icon}
-                </div>
-                <span className="truncate">{table.label}</span>
-                {isActive && (
-                  <div className="ml-auto w-1.5 h-1.5 rounded-full bg-sidebar-primary shrink-0" />
-                )}
-              </Link>
+              </div>
             );
           })}
         </nav>
