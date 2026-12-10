@@ -22,6 +22,7 @@ import { PaymentsPanel } from '@/components/panels/PaymentsPanel';
 import { ExpensesPanel } from '@/components/panels/ExpensesPanel';
 import { TargetsPanel } from '@/components/panels/TargetsPanel';
 import { TasksPanel } from '@/components/panels/TasksPanel';
+import { ReferPanel } from '@/components/panels/ReferPanel';
 import { PayrollPanel } from '@/components/panels/PayrollPanel';
 import { PayrollBatchesPanel } from '@/components/panels/PayrollBatchesPanel';
 import { StudentsPanel } from '@/components/panels/StudentsPanel';
@@ -192,6 +193,7 @@ export function ModernFinanceDashboard({ initialTab, onNavigate: _onNavigate }: 
       case 'leave_approvals':
       case 'leave-approvals': return <LeaveApprovalsPanel />;
       case 'tasks': return <TasksPanel />;
+      case 'refer': return <ReferPanel />;
       case 'escalations': return <FinanceEscalationsPanel />;
       case 'my_leaves': return <LeavesPanel isPersonalView />;
       case 'my_attendance': return <AttendancePanel isPersonalView />;

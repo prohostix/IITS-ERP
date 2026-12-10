@@ -93,6 +93,8 @@ model Organization {
   teamPermissions       TeamPermission[]
   bankStatements        BankStatement[]
   bankTransactions      BankTransaction[]
+  products              Product[]
+  clientReferrals       ClientReferral[]
 
   @@index([status])
 }
@@ -269,6 +271,7 @@ model User {
   bankTransactionsMatched       BankTransaction[]      @relation("BankTransactionMatchedBy")
   teamPermissionsManaged        TeamPermission[]       @relation("TeamPermissionAdmin")
   teamPermissionsAssigned       TeamPermission[]       @relation("TeamPermissionSubAdmin")
+  clientReferralsMade           ClientReferral[]       @relation("ClientReferredBy")
   @@index([organizationId, role])
   @@index([departmentId])
   @@index([organizationId, status])
@@ -2312,4 +2315,57 @@ model BankTransaction {
   @@index([organizationId, txnDate])
   @@index([statementId])
   @@index([organizationId, matchStatus])
+}
+
+// ---------------------------------------------------------------- referrals
+// Sister-brand product referrals. Standalone: nothing here touches students,
+// enrollments or any existing ERP workflow.
+
+model Product {
+  id             String           @id @default(uuid())
+  organizationId String
+  name           String
+  code           String?
+  description    String?
+  isActive       Boolean          @default(true)
+  createdBy      String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  referrals      ClientReferral[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, isActive])
+  @@map("products")
+}
+
+model ClientReferral {
+  id               String       @id @default(uuid())
+  organizationId   String
+  productId        String
+  referredByUserId String
+  clientName       String
+  clientEmail      String?
+  clientPhone      String?
+  clientEmailNorm  String?
+  clientPhoneNorm  String?
+  status           String       @default("new")
+  notes            String       @default("")
+  branchId         String?
+  statusUpdatedBy  String?
+  statusUpdatedAt  DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  product          Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  referredBy       User         @relation("ClientReferredBy", fields: [referredByUserId], references: [id])
+
+  // The duplicate rule: one client per product per organisation. These two
+  // indexes are what enforce it; the controller check only produces the
+  // friendly message.
+  @@unique([organizationId, productId, clientEmailNorm])
+  @@unique([organizationId, productId, clientPhoneNorm])
+  @@index([organizationId, referredByUserId])
+  @@index([organizationId, productId, status])
+  @@map("client_referrals")
 }

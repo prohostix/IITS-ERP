@@ -21,6 +21,8 @@ import { SalaryConfigPanel } from '@/components/panels/SalaryConfigPanel';
 import { useAuth } from '@/hooks/useAuth';
 import { canAccessPayroll } from '@/lib/payrollAccess';
 import { LeadsPanel } from '@/components/panels/LeadsPanel';
+import { ReferPanel } from '@/components/panels/ReferPanel';
+import { ProductsPanel } from '@/components/panels/ProductsPanel';
 import { OrgHierarchyPanel } from '@/components/panels/OrgHierarchyPanel';
 import { BranchesPanel } from '@/components/panels/BranchesPanel';
 import { SubDepartmentsPanel } from '@/components/panels/SubDepartmentsPanel';
@@ -273,6 +275,8 @@ import { cn } from '@/lib/utils';export function ModernOrgAdminDashboard({ initi
         {hasPayrollAccess && <TabsContent value="payroll-batches"><PayrollBatchesPanel /></TabsContent>}
         {hasPayrollAccess && <TabsContent value="salary-config"><SalaryConfigPanel /></TabsContent>}
         <TabsContent value="leads"><LeadsPanel /></TabsContent>
+        <TabsContent value="refer"><ReferPanel /></TabsContent>
+        <TabsContent value="products"><ProductsPanel /></TabsContent>
         <TabsContent value="center_admissions"><CentersAdmissionsPanel /></TabsContent>
         <TabsContent value="sales_admission_report"><SalesStaffAdmissionReportPanel /></TabsContent>
         <TabsContent value="sales_users_report"><FinanceSalesUsersReportPanel /></TabsContent>

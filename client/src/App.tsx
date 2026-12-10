@@ -57,6 +57,8 @@ const TABLE_TO_TAB: Record<string, string> = {
   users: 'users',
   departments: 'departments',
   tasks: 'tasks',
+  refer: 'refer',
+  products: 'products',
   // HR
   employees: 'employees',
   'resigned-staff': 'resigned-staff',
@@ -396,6 +398,7 @@ function App() {
         // Business
         { id: 'performance', label: 'Performance', group: 'Business' },
         { id: 'kpi-kra', label: 'KPI / KRA', group: 'Business' },
+        { id: 'products', label: 'Products', group: 'Business' },
         { id: 'departments', label: 'Departments', group: 'Business' },
         { id: 'users', label: 'Users', group: 'Business' },
         // People
@@ -453,6 +456,7 @@ function App() {
         { id: 'students', label: 'Students', group: 'Academics' },
         { id: 'universities', label: 'Universities', group: 'Academics' },
         { id: 'programs', label: 'Programs', group: 'Academics' },
+        { id: 'products', label: 'Products', group: 'Business' },
         { id: 'study_centers', label: 'Study Centers', group: 'Academics' },
         { id: 'center_admissions', label: 'Centers Admissions', group: 'Academics' },
         // Finance
@@ -549,7 +553,27 @@ function App() {
     return baseTables;
   };
 
-  const tables = useMemo(() => isRegisterPage ? [] : getAvailableTables(), [isRegisterPage, user?.role, user?.email, (user as any)?.userId, (user as any)?.subDepartmentId, (user as any)?.branchId, (user as any)?.managedBranch, deptType]);
+  const tables = useMemo(() => {
+    if (isRegisterPage) return [];
+    const list = [...getAvailableTables()];
+    if (
+      !user ||
+      user.role === 'student' ||
+      user.role === 'center_admin' ||
+      user.role === 'front_office_admin' ||
+      user.role === 'superadmin'
+    ) {
+      return list;
+    }
+    if (!list.some((item: any) => item.id === 'refer')) {
+      const dashIdx = list.findIndex(
+        (item: any) => item.id === 'dashboard' || item.id === 'overview'
+      );
+      const insertAt = dashIdx >= 0 ? dashIdx + 1 : 0;
+      list.splice(insertAt, 0, { id: 'refer', label: 'Refer' });
+    }
+    return list;
+  }, [isRegisterPage, user?.role, user?.email, (user as any)?.userId, (user as any)?.subDepartmentId, (user as any)?.branchId, (user as any)?.managedBranch, deptType]);
 
   // Fetch data for active table — only when in table view mode
   useEffect(() => {
