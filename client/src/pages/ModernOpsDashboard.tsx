@@ -43,6 +43,7 @@ import { SubOpsPortalPanel } from '@/components/panels/SubOpsPortalPanel';
 import { LeavesPanel } from '@/components/panels/LeavesPanel';
 import { AttendancePanel } from '@/components/panels/AttendancePanel';
 import { HolidaysPanel } from '@/components/panels/HolidaysPanel';
+import { TeamPermissionsPanel } from '@/components/panels/TeamPermissionsPanel';
 import { NoticeBoardPanel } from '@/components/panels/NoticeBoardPanel';
 import { PollsPanel } from '@/components/panels/PollsPanel';
 import { PayrollPanel } from '@/components/panels/PayrollPanel';
@@ -133,6 +134,7 @@ export function ModernOpsDashboard({ initialTab, onNavigate: _onNavigate }: { in
       case 'holidays': return <HolidaysPanel />;
       case 'notice-board': return <NoticeBoardPanel />;
       case 'polls': return <PollsPanel />;
+      case 'team-permissions': return <TeamPermissionsPanel />;
       default: return <NotFoundPanel onGoHome={() => setActiveTab('overview')} />;
     }
   };
@@ -144,7 +146,7 @@ export function ModernOpsDashboard({ initialTab, onNavigate: _onNavigate }: { in
   );
 }
 
-export function getOpsNavItems(isSubDeptManager: boolean, isManager: boolean = true) {
+export function getOpsNavItems(isSubDeptManager: boolean, isManager: boolean = true, user?: any) {
   return [
     { id: 'overview', label: 'Overview' },
     // Academics
@@ -183,6 +185,7 @@ export function getOpsNavItems(isSubDeptManager: boolean, isManager: boolean = t
     { id: 'holidays', label: 'Holidays', group: 'My Space' },
     { id: 'notice-board', label: 'Notice Board', group: 'My Space' },
     { id: 'polls', label: 'Polls', group: 'My Space' },
+    ...(user?.role === 'ops_admin' ? [{ id: 'team-permissions', label: 'Team Permissions', group: 'My Space' }] : []),
   ];
 }
 

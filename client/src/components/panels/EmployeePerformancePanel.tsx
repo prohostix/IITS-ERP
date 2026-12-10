@@ -51,6 +51,7 @@ interface ReportRow {
   group: string;
   overallScore: number | null;
   band: string;
+  medianReviewHours?: number | null;
   kras: KraSummary[];
 }
 
@@ -95,6 +96,7 @@ interface SnapshotRow {
 
 interface EmployeeDetailData {
   month: string;
+  medianReviewHours?: number | null;
   employee: {
     id: string;
     name: string;
@@ -574,11 +576,18 @@ export function EmployeePerformancePanel() {
                     {detailData.band}
                   </Badge>
                 </div>
-                {detailData.isDefaultTemplate && (
-                  <span className="text-xs text-muted-foreground">
-                    Using default {detailData.employee.group} template
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {detailData.medianReviewHours !== null && detailData.medianReviewHours !== undefined && (
+                    <Badge variant="outline" className="text-xs font-medium">
+                      Median review turnaround: {detailData.medianReviewHours} working hrs
+                    </Badge>
+                  )}
+                  {detailData.isDefaultTemplate && (
+                    <span className="text-xs text-muted-foreground">
+                      Using default {detailData.employee.group} template
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* KRA Cards — single full-width column */}

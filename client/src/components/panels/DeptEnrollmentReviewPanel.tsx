@@ -79,16 +79,21 @@ export function DeptEnrollmentReviewPanel() {
   const [universityFilter, setUniversityFilter] = useState('all');
   const [centerFilter, setCenterFilter] = useState('all');
   const [programFilter, setProgramFilter] = useState('all');
+  const [unassignedCount, setUnassignedCount] = useState<number>(0);
 
   const fetch = async () => {
     setLoading(true);
     try {
-      const [res, bRes] = await Promise.all([
+      const [res, bRes, unassignedRes] = await Promise.all([
         api.get(`/enrollment/review?history=${activeTab === 'history'}`),
         api.get('/org/branches').catch(() => ({ data: { data: [] } })),
+        user?.role === 'ops_admin'
+          ? api.get('/enrollment/review/unassigned-count').catch(() => ({ data: { data: { count: 0 } } }))
+          : Promise.resolve({ data: { data: { count: 0 } } }),
       ]);
       setEnrollments(res.data.data || []);
       setBranches(bRes.data.data || []);
+      setUnassignedCount(Number(unassignedRes?.data?.data?.count || 0));
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Failed to load');
     } finally {
@@ -216,6 +221,15 @@ export function DeptEnrollmentReviewPanel() {
           <RefreshCw className={cn('w-4 h-4 mr-2', loading && 'animate-spin')} />Refresh
         </Button>
       </div>
+
+      {user?.role === 'ops_admin' && unassignedCount > 0 && (
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-200 text-sm">
+          <ShieldAlert className="w-4 h-4 shrink-0" />
+          <span className="font-medium">
+            {unassignedCount} {unassignedCount === 1 ? 'document' : 'documents'} not in anyone&apos;s queue
+          </span>
+        </div>
+      )}
 
       <Tabs defaultValue="pending" value={activeTab} onValueChange={(val) => setActiveTab(val as 'pending' | 'history')} className="space-y-6">
         <TabsList>

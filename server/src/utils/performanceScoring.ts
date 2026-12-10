@@ -16,7 +16,7 @@ export interface TemplateKraDef {
   kpis: TemplateKpiDef[];
 }
 
-const GENERAL_TEMPLATE: TemplateKraDef[] = [
+const HR_TEMPLATE: TemplateKraDef[] = [
   {
     name: 'Attendance & discipline',
     description: 'Presence and punctuality across working days',
@@ -42,6 +42,44 @@ const GENERAL_TEMPLATE: TemplateKraDef[] = [
     kpis: [
       { name: 'Active days', metricKey: 'usage_active_days', target: 18, direction: 'higher', unit: 'days' },
       { name: 'Avg active minutes/day', metricKey: 'usage_avg_active_minutes', target: 240, direction: 'higher', unit: 'min' },
+    ],
+  },
+];
+
+const GENERAL_TEMPLATE: TemplateKraDef[] = [
+  {
+    name: 'Attendance & discipline',
+    description: 'Presence and punctuality across working days',
+    weight: 30,
+    kpis: [
+      { name: 'Attendance rate', metricKey: 'attendance_present_pct', target: 95, direction: 'higher', unit: '%' },
+      { name: 'Punctuality rate', metricKey: 'punctuality_pct', target: 90, direction: 'higher', unit: '%' },
+    ],
+  },
+  {
+    name: 'Task delivery',
+    description: 'On-time delivery and completed tasks',
+    weight: 40,
+    kpis: [
+      { name: 'Tasks on time', metricKey: 'tasks_on_time_pct', target: 85, direction: 'higher', unit: '%' },
+      { name: 'Tasks completed', metricKey: 'tasks_completed', target: 10, direction: 'higher', unit: 'tasks' },
+    ],
+  },
+  {
+    name: 'ERP engagement',
+    description: 'Working-style engagement in the ERP',
+    weight: 20,
+    kpis: [
+      { name: 'Active days', metricKey: 'usage_active_days', target: 18, direction: 'higher', unit: 'days' },
+      { name: 'Avg active minutes/day', metricKey: 'usage_avg_active_minutes', target: 240, direction: 'higher', unit: 'min' },
+    ],
+  },
+  {
+    name: 'Document review turnaround',
+    description: 'Share of document and finance reviews cleared within 24 working hours',
+    weight: 10,
+    kpis: [
+      { name: 'Document review within 24h', metricKey: 'doc_review_within_24h_pct', target: 80, direction: 'higher', unit: '%' },
     ],
   },
 ];
@@ -90,7 +128,7 @@ export const VALID_GROUPS: PerformanceGroupKey[] = ['general', 'sales', 'hr', 'f
 export const DEFAULT_TEMPLATES: Record<PerformanceGroupKey, TemplateKraDef[]> = {
   general: GENERAL_TEMPLATE,
   sales: SALES_TEMPLATE,
-  hr: GENERAL_TEMPLATE,
+  hr: HR_TEMPLATE,
   finance: GENERAL_TEMPLATE,
   operations: GENERAL_TEMPLATE,
 };

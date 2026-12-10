@@ -9,11 +9,53 @@ import {
   normalizeJsonStringList,
 } from '../utils/teamPermissions.js';
 
-function getTeamForAdmin(role: string): { team: 'hr' | 'finance'; subAdminRole: 'hr_sub_admin' | 'finance_sub_admin' } | null {
+function getTeamForAdmin(
+  role: string
+): { team: 'hr' | 'finance' | 'ops'; subAdminRole: 'hr_sub_admin' | 'finance_sub_admin' | 'ops_sub_admin' } | null {
   if (role === 'hr_admin') return { team: 'hr', subAdminRole: 'hr_sub_admin' };
   if (role === 'finance_admin') return { team: 'finance', subAdminRole: 'finance_sub_admin' };
+  if (role === 'ops_admin') return { team: 'ops', subAdminRole: 'ops_sub_admin' };
   return null;
 }
+
+async function fetchOpsAssignmentOptions(orgId: string) {
+  const [universities, centerReferrers] = await Promise.all([
+    prisma.university.findMany({
+      where: { organizationId: orgId },
+      select: { id: true, name: true, code: true },
+      orderBy: { name: 'asc' },
+    }),
+    prisma.studyCenter.findMany({
+      where: { organizationId: orgId, referredBy: { not: null } },
+      select: { referredBy: true },
+    }),
+  ]);
+  const referrerIds = Array.from(
+    new Set((centerReferrers || []).map((c: any) => c.referredBy).filter((id: any): id is string => typeof id === 'string' && id.length > 0))
+  );
+  const salesUsers =
+    referrerIds.length > 0
+      ? await prisma.user.findMany({
+          where: { organizationId: orgId, id: { in: referrerIds } },
+          select: { id: true, name: true, email: true, role: true },
+          orderBy: { name: 'asc' },
+        })
+      : [];
+  return { universities, salesUsers };
+}
+
+/**
+ * GET /api/v1/team-permissions/ops-meta
+ * Reachable ONLY by ops_admin. Returns the two option lists: universities and users who refer study centres.
+ */
+export const getOpsAssignmentMeta = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role !== 'ops_admin') {
+    res.status(403).json({ success: false, message: 'Only Ops Admin can load ops assignment options' });
+    return;
+  }
+  const options = await fetchOpsAssignmentOptions(req.user.organizationId);
+  res.json({ success: true, data: options });
+});
 
 /**
  * GET /api/v1/team-permissions/meta
@@ -72,9 +114,17 @@ export const getTeamPermissionsMeta = asyncHandler(async (req: AuthRequest, res:
       adminUserId: row.adminUserId,
       allowedBranchIds: normalizeJsonStringList(row.allowedBranchIds),
       allowedSections: normalizeJsonStringList(row.allowedSections),
+      ...(ctx.team === 'ops'
+        ? {
+            allowedUniversityIds: normalizeJsonStringList((row as any).allowedUniversityIds),
+            allowedSalesUserIds: normalizeJsonStringList((row as any).allowedSalesUserIds),
+          }
+        : {}),
       updatedAt: row.updatedAt,
     };
   }
+
+  const opsOptions = ctx.team === 'ops' ? await fetchOpsAssignmentOptions(orgId) : null;
 
   res.json({
     success: true,
@@ -83,7 +133,8 @@ export const getTeamPermissionsMeta = asyncHandler(async (req: AuthRequest, res:
       subAdminRole: ctx.subAdminRole,
       subAdmins,
       branches: allBranches,
-      sections: TEAM_SECTIONS[ctx.team],
+      sections: ctx.team === 'ops' ? [] : TEAM_SECTIONS[ctx.team],
+      ...(opsOptions ? { universities: opsOptions.universities, salesUsers: opsOptions.salesUsers } : {}),
       permissions: permissionsBySubAdmin,
     },
   });
@@ -120,6 +171,94 @@ export const upsertTeamPermission = asyncHandler(async (req: AuthRequest, res: R
     res.status(403).json({
       success: false,
       message: `You can only configure permissions for ${ctx.subAdminRole} users on your own team`,
+    });
+    return;
+  }
+
+  // Ops Admin path: save allowedUniversityIds & allowedSalesUserIds only (leave hr/finance branch/section columns null)
+  if (ctx.team === 'ops') {
+    let allowedUniversityIds: string[] | null = null;
+    if (req.body.allowedUniversityIds !== undefined && req.body.allowedUniversityIds !== null) {
+      if (!Array.isArray(req.body.allowedUniversityIds)) {
+        res.status(400).json({ success: false, message: 'allowedUniversityIds must be an array of university IDs or null' });
+        return;
+      }
+      const requested: string[] = Array.from(
+        new Set(req.body.allowedUniversityIds.map((v: any) => String(v).trim()).filter(Boolean))
+      ) as string[];
+      if (requested.length > 0) {
+        const validUnis = await prisma.university.findMany({
+          where: { organizationId: orgId, id: { in: requested } },
+          select: { id: true },
+        });
+        const validSet = new Set(validUnis.map((u) => u.id));
+        const invalid = requested.filter((id) => !validSet.has(id));
+        if (invalid.length > 0) {
+          res.status(400).json({ success: false, message: 'One or more university IDs are invalid for this organization' });
+          return;
+        }
+      }
+      allowedUniversityIds = requested;
+    }
+
+    let allowedSalesUserIds: string[] | null = null;
+    if (req.body.allowedSalesUserIds !== undefined && req.body.allowedSalesUserIds !== null) {
+      if (!Array.isArray(req.body.allowedSalesUserIds)) {
+        res.status(400).json({ success: false, message: 'allowedSalesUserIds must be an array of user IDs or null' });
+        return;
+      }
+      const requested: string[] = Array.from(
+        new Set(req.body.allowedSalesUserIds.map((v: any) => String(v).trim()).filter(Boolean))
+      ) as string[];
+      if (requested.length > 0) {
+        const validUsers = await prisma.user.findMany({
+          where: { organizationId: orgId, id: { in: requested } },
+          select: { id: true },
+        });
+        const validSet = new Set(validUsers.map((u) => u.id));
+        const invalid = requested.filter((id) => !validSet.has(id));
+        if (invalid.length > 0) {
+          res.status(400).json({ success: false, message: 'One or more sales user IDs are invalid for this organization' });
+          return;
+        }
+      }
+      allowedSalesUserIds = requested;
+    }
+
+    const saved = await prisma.teamPermission.upsert({
+      where: {
+        orgId_subAdminUserId: {
+          orgId,
+          subAdminUserId: target.id,
+        },
+      },
+      create: {
+        orgId,
+        adminUserId: req.user.id,
+        subAdminUserId: target.id,
+        allowedBranchIds: null as any,
+        allowedSections: null as any,
+        allowedUniversityIds: allowedUniversityIds as any,
+        allowedSalesUserIds: allowedSalesUserIds as any,
+      },
+      update: {
+        adminUserId: req.user.id,
+        allowedUniversityIds: allowedUniversityIds as any,
+        allowedSalesUserIds: allowedSalesUserIds as any,
+      },
+    });
+
+    res.json({
+      success: true,
+      data: {
+        id: saved.id,
+        orgId: saved.orgId,
+        adminUserId: saved.adminUserId,
+        subAdminUserId: saved.subAdminUserId,
+        allowedUniversityIds: normalizeJsonStringList((saved as any).allowedUniversityIds),
+        allowedSalesUserIds: normalizeJsonStringList((saved as any).allowedSalesUserIds),
+        updatedAt: saved.updatedAt,
+      },
     });
     return;
   }

@@ -173,7 +173,7 @@ router.get(
     }
 
     const pageUserIds = pageUsers.map((u) => u.id);
-    const { valuesByUser, asOfByUser, progress } = await computeMetricsForUsers(
+    const { valuesByUser, asOfByUser, progress, medianReviewHoursByUser } = await computeMetricsForUsers(
       orgId,
       pageUserIds,
       month,
@@ -196,6 +196,7 @@ router.get(
         group,
         overallScore: scored.overallScore,
         band: scored.band,
+        medianReviewHours: medianReviewHoursByUser[u.id] ?? null,
         kras: scored.kras.map((k) => ({
           name: k.name,
           weight: k.weight,
@@ -257,7 +258,7 @@ router.get(
       for (const kpi of kra.kpis) neededMetrics.add(kpi.metricKey);
     }
 
-    const [{ valuesByUser, asOfByUser, progress }, workingStyle, snapshots] = await Promise.all([
+    const [{ valuesByUser, asOfByUser, progress, medianReviewHoursByUser }, workingStyle, snapshots] = await Promise.all([
       computeMetricsForUsers(orgId, [emp.id], month, neededMetrics),
       computeWorkingStyleForUser(orgId, emp.id, month),
       (prisma as any).performanceSnapshot
@@ -282,6 +283,7 @@ router.get(
       data: {
         month,
         proration: progress,
+        medianReviewHours: medianReviewHoursByUser[emp.id] ?? null,
         employee: {
           id: emp.id,
           name: emp.name,
