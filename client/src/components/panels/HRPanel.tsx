@@ -24,6 +24,7 @@ import {
   Pie,
   Cell,
 } from 'recharts';
+import { fetchAllUsers } from '@/lib/userDirectory';
 
 interface HRPanelProps {
   activeModule: string;
@@ -62,11 +63,11 @@ export function HRPanel({ activeModule }: HRPanelProps) {
     try {
       const [metricsRes, usersRes, leaveRes] = await Promise.all([
         api.get('/dashboard/metrics'),
-        api.get('/users'),
+        fetchAllUsers(),
         api.get('/hr/leaves').catch(() => ({ data: { data: [] } })),
       ]);
       setMetrics(metricsRes.data.data || {});
-      setEmployeeList(usersRes.data.data?.filter((u: any) => !['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'].includes(u.role)) || []);
+      setEmployeeList(usersRes.users?.filter((u: any) => !['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'].includes(u.role)) || []);
       setLeaveList(leaveRes.data.data || []);
       // Vacancies and complaints endpoints might not be fully implemented, use safe defaults
       setVacancyList([]);

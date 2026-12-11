@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/select';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { fetchAllUsers } from '@/lib/userDirectory';
 
 interface Department {
   id: string;
@@ -74,11 +75,11 @@ export function DepartmentsPanel() {
       const [deptsRes, orgsRes, usersRes] = await Promise.all([
         api.get('/departments'),
         api.get('/organizations'),
-        api.get('/users'),
+        fetchAllUsers(),
       ]);
       setDepartments(deptsRes.data.data || []);
       setOrganizations(orgsRes.data.data || []);
-      setUsers(usersRes.data.data?.filter((u: any) => !['ceo', 'superadmin', 'org_admin', 'center_admin', 'student'].includes(u.role)) || []);
+      setUsers(usersRes.users?.filter((u: any) => !['ceo', 'superadmin', 'org_admin', 'center_admin', 'student'].includes(u.role)) || []);
     } catch (error: any) {
       toast.error('Failed to fetch data');
     } finally {

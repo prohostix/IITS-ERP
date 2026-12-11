@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Plus, Edit, Trash2, User, Building2, Shield, Upload, Download, AlertTriangle, CheckCircle2, Search, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
@@ -25,6 +25,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import * as XLSX from 'xlsx';
 import { EmployeeProfilePanel } from '@/components/panels/EmployeeProfilePanel';
+import { fetchAllUsers, searchUsers, useDebouncedValue } from '@/lib/userDirectory';
 
 interface User {
   id: string;
@@ -54,12 +55,37 @@ interface Department {
 export function UsersPanel() {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [truncated, setTruncated] = useState(false);
+  const [serverHits, setServerHits] = useState<User[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  // Typing also asks the server, so a person is still found if the organisation
+  // ever grows past what we loaded. The local filter below keeps it instant.
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
+  useEffect(() => {
+    const q = debouncedSearch.trim();
+    if (q.length < 2) {
+      setServerHits([]);
+      return;
+    }
+    let cancelled = false;
+    searchUsers(q)
+      .then((hits) => { if (!cancelled) setServerHits(hits as User[]); })
+      .catch(() => { if (!cancelled) setServerHits([]); });
+    return () => { cancelled = true; };
+  }, [debouncedSearch]);
+
+  const directory = useMemo(() => {
+    if (serverHits.length === 0) return users;
+    const seen = new Set(users.map((u) => u.id));
+    const extra = serverHits.filter((u) => !seen.has(u.id));
+    return extra.length ? [...users, ...extra] : users;
+  }, [users, serverHits]);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [deletingUser, setDeletingUser] = useState<User | null>(null);
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
@@ -100,11 +126,13 @@ export function UsersPanel() {
     try {
       setLoading(true);
       const [usersRes, orgsRes, deptsRes] = await Promise.all([
-        api.get('/users'),
+        fetchAllUsers(),
         api.get('/organizations'),
         api.get('/departments'),
       ]);
-      setUsers(usersRes.data.data || []);
+      setUsers((usersRes.users || []) as User[]);
+      setTotalUsers(usersRes.total || 0);
+      setTruncated(!!usersRes.truncated);
       setOrganizations(orgsRes.data.data || []);
       setDepartments(deptsRes.data.data || []);
     } catch (error: any) {
@@ -336,7 +364,7 @@ export function UsersPanel() {
     );
   }
 
-  const filteredUsers = users.filter((u) => {
+  const filteredUsers = directory.filter((u) => {
     const q = searchQuery.toLowerCase();
     return (
       !q ||
@@ -351,7 +379,12 @@ export function UsersPanel() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">Users</h2>
+          <h2 className="text-2xl font-bold tracking-tight">
+            Users
+            <span className="ml-2 text-base font-normal text-muted-foreground">
+              {truncated ? `${users.length} of ${totalUsers}` : totalUsers} total
+            </span>
+          </h2>
           <p className="text-muted-foreground text-sm">
             Manage all users across organizations
           </p>

@@ -18,6 +18,7 @@ import { useLocation, Router } from 'wouter';
 import { TaskExplanationModal } from '@/components/TaskExplanationModal';
 import { toCanonicalSlug } from '@/lib/routes';
 import { useUsageBeacon } from '@/hooks/useUsageBeacon';
+import { fetchAllUsers } from '@/lib/userDirectory';
 
 type ViewMode = 'dashboard' | 'table';
 
@@ -604,7 +605,7 @@ function App() {
 
       switch (activeTable) {
         case 'users':
-          response = await api.get('/users');
+          response = { data: { data: (await fetchAllUsers()).users } };
           break;
         case 'tasks':
           response = await api.get('/tasks');
@@ -679,7 +680,7 @@ function App() {
           response = await api.get('/operations/announcements');
           break;
         case 'audit_logs':
-          response = await api.get('/users'); // Placeholder
+          response = { data: { data: (await fetchAllUsers()).users } }; // Placeholder
           break;
         case 'payroll':
           response = canAccessPayroll(user) ? await api.get('/payroll') : { data: { data: [] } };

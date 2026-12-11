@@ -10,6 +10,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Plus, RefreshCw, Edit2, Trash2, UserPlus, MapPin, Building2, TrendingUp, Settings, Layers } from 'lucide-react';
 import api from '@/lib/api';
 import { toast } from 'sonner';
+import { fetchAllUsers } from '@/lib/userDirectory';
 
 interface Dept { id: string; name: string; type: string; }
 
@@ -66,11 +67,11 @@ export function BranchesPanel() {
     try {
       const [branchRes, userRes, deptRes] = await Promise.all([
         api.get('/org/branches'),
-        api.get('/users'),
+        fetchAllUsers(),
         api.get('/departments'),
       ]);
       setBranches(branchRes.data.data || []);
-      setAllUsers(userRes.data.data?.filter((u: any) => !['ceo', 'superadmin', 'org_admin', 'center_admin', 'student'].includes(u.role)) || []);
+      setAllUsers(userRes.users?.filter((u: any) => !['ceo', 'superadmin', 'org_admin', 'center_admin', 'student'].includes(u.role)) || []);
       setAllDepts(deptRes.data.data || []);
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Failed to load branches');

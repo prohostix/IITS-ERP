@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import api from '@/lib/api';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { fetchAllUsers } from '@/lib/userDirectory';
 
 interface SubDepartment {
   id?: string;
@@ -61,14 +62,14 @@ export function SubDepartmentsPanel() {
       const [sdRes, deptRes, userRes, uniRes, progRes, centerRes] = await Promise.all([
         api.get('/sub-departments'),
         api.get('/departments'),
-        api.get('/users'),
+        fetchAllUsers(),
         api.get('/operations/universities').catch(() => ({ data: { data: [] } })),
         api.get('/operations/programs').catch(() => ({ data: { data: [] } })),
         api.get('/operations/centers/options').catch(() => ({ data: { data: [] } })),
       ]);
       setSubDepartments(sdRes.data.data || []);
       const depts = deptRes.data.data || [];
-      setUsers(userRes.data.data?.filter((u: any) => !['ceo', 'superadmin', 'org_admin', 'center_admin', 'student'].includes(u.role)) || []);
+      setUsers(userRes.users?.filter((u: any) => !['ceo', 'superadmin', 'org_admin', 'center_admin', 'student'].includes(u.role)) || []);
       setDepartments(depts);
       setUniversities(uniRes.data.data || []);
       setPrograms(progRes.data.data || []);

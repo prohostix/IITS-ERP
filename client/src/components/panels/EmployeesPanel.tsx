@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Plus, Edit, Trash2, Mail, Phone, UserCircle, Search, FileText } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { EmployeeProfilePanel } from '@/components/panels/EmployeeProfilePanel';
 import api from '@/lib/api';
+import { fetchAllUsers, searchUsers, useDebouncedValue } from '@/lib/userDirectory';
 
 export function EmployeesPanel() {
   const [employees, setEmployees] = useState<any[]>([]);
@@ -23,9 +24,35 @@ export function EmployeesPanel() {
 
   // Search & Filter States
   const [searchQuery, setSearchQuery] = useState('');
+  const [serverHits, setServerHits] = useState<any[]>([]);
+
+  // Same as the Users tab: typing also asks the server, and the local filter
+  // keeps matching instantly over the full list.
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
+  useEffect(() => {
+    const q = debouncedSearch.trim();
+    if (q.length < 2) {
+      setServerHits([]);
+      return;
+    }
+    let cancelled = false;
+    searchUsers(q)
+      .then((hits) => { if (!cancelled) setServerHits(hits); })
+      .catch(() => { if (!cancelled) setServerHits([]); });
+  return () => { cancelled = true; };
+  }, [debouncedSearch]);
   const [deptFilter, setDeptFilter] = useState('all');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+
+  // The full directory, plus anything the server search finds that we did not
+  // already have. Everything below filters over this, not over a single page.
+  const directory = useMemo(() => {
+    if (serverHits.length === 0) return employees;
+    const seen = new Set(employees.map((e: any) => e.id));
+    const extra = serverHits.filter((e: any) => !seen.has(e.id));
+    return extra.length ? [...employees, ...extra] : employees;
+  }, [employees, serverHits]);
 
   const [formData, setFormData] = useState<{
     name: string;
@@ -71,9 +98,9 @@ export function EmployeesPanel() {
   const fetchEmployees = async () => {
     setLoading(true);
     try {
-      const response = await api.get('/users');
+      const response = await fetchAllUsers();
       // Filter out admin roles - HR should only see regular employees
-      const allUsers = response.data.data || [];
+      const allUsers = response.users || [];
       // Only exclude ceo and org_admin — all other roles (including *_admin) are employees
       const employeesOnly = allUsers.filter((user: any) => {
         const role = user.role?.toLowerCase() || '';
@@ -202,7 +229,10 @@ export function EmployeesPanel() {
       />
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold">Employee Management</h2>
+          <h2 className="text-2xl font-bold">
+            Employee Management
+            <span className="ml-2 text-base font-normal text-muted-foreground">{employees.length} employees</span>
+          </h2>
           <p className="text-muted-foreground">Manage employee records and information</p>
         </div>
         <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) resetForm(); }}>
@@ -489,7 +519,7 @@ export function EmployeesPanel() {
           ) : employees.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">No employees found</div>
           ) : (() => {
-            const filteredEmployees = employees.filter(emp => {
+            const filteredEmployees = directory.filter(emp => {
               if (!emp || (!emp.id && !emp._id)) return false;
               if (roleFilter !== 'all' && emp.role !== roleFilter) return false;
               if (deptFilter !== 'all') {
