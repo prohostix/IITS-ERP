@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { fetchAllUsers } from '@/lib/userDirectory';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Dept { id: string; name: string; type: string; }
@@ -199,11 +200,11 @@ export function HROrgChartPanel() {
     try {
       const [nodesRes, usersRes, branchRes] = await Promise.all([
         api.get('/org/designations'),
-        api.get('/users'),
+        fetchAllUsers(),
         api.get('/org/branches'),
       ]);
       setNodes(nodesRes.data.data || []);
-      setAllUsers(usersRes.data.data?.filter((u: any) => !['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'].includes(u.role)) || []);
+      setAllUsers(usersRes.users?.filter((u: any) => !['ceo', 'org_admin', 'superadmin', 'center_admin', 'student'].includes(u.role)) || []);
       setAllBranches(branchRes.data.data || []);
     } catch {
       toast.error('Failed to load org chart');

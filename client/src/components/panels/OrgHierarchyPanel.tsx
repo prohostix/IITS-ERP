@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { fetchAllUsers } from '@/lib/userDirectory';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Dept { id: string; name: string; type: string; }
@@ -593,13 +594,13 @@ export function OrgHierarchyPanel() {
     try {
       const [nodesRes, usersRes, deptsRes, subDeptsRes, branchRes] = await Promise.all([
         api.get('/org/designations'),
-        api.get('/users'),
+        fetchAllUsers(),
         api.get('/departments'),
         api.get('/sub-departments'),
         api.get('/org/branches'),
       ]);
       setNodes(nodesRes.data.data || []);
-      setAllUsers(usersRes.data.data?.filter((u: any) => !['ceo', 'superadmin', 'org_admin', 'center_admin', 'student'].includes(u.role)) || []);
+      setAllUsers(usersRes.users?.filter((u: any) => !['ceo', 'superadmin', 'org_admin', 'center_admin', 'student'].includes(u.role)) || []);
       setAllDepts(deptsRes.data.data || []);
       setAllSubDepts(subDeptsRes.data.data || []);
       setAllBranches(branchRes.data.data || []);

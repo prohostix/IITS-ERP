@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { fetchAllUsers } from '@/lib/userDirectory';
 
 interface User {
   id: string;
@@ -84,12 +85,12 @@ export function ManagerAssignmentPanel() {
       const [deptsRes, subDeptsRes, usersRes] = await Promise.all([
         api.get('/departments'),
         api.get('/sub-departments'),
-        api.get('/users'),
+        fetchAllUsers(),
       ]);
 
       const depts: Department[] = deptsRes.data.data || [];
       const subs: SubDepartment[] = subDeptsRes.data.data || [];
-      const allUsers: User[] = usersRes.data.data || [];
+      const allUsers: User[] = usersRes.users || [];
 
       // Attach sub-departments to their parent departments
       const deptsWithSubs = depts.map((dept) => ({

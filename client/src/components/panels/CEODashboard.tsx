@@ -35,6 +35,7 @@ import {
 } from 'recharts';
 import api from '@/lib/api';
 import { toast } from 'sonner';
+import { fetchAllUsers } from '@/lib/userDirectory';
 
 interface CEODashboardProps {
   activeModule: string;
@@ -89,12 +90,12 @@ export function CEODashboard({ activeModule }: CEODashboardProps) {
       const [metricsRes, escRes, empRes, centerRes] = await Promise.all([
         api.get('/dashboard/metrics'),
         api.get('/escalation'),
-        api.get('/users'),
+        fetchAllUsers(),
         api.get('/operations/centers')
       ]);
       setMetrics(metricsRes.data.data || {});
       setEscalations(escRes.data.data || []);
-      setEmployees(empRes.data.data?.filter((u: any) => u.role !== 'student') || []);
+      setEmployees(empRes.users?.filter((u: any) => u.role !== 'student') || []);
       setStudyCenters(centerRes.data.data || []);
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to fetch dashboard data');
