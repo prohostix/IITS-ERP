@@ -3,6 +3,26 @@ import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
+// Roles that can never be a visitor host or an office host picker entry:
+// students and superadmins never host visitors, and a study-centre login
+// (center_admin) is a centre's account, not a person sitting in the office.
+const INVALID_HOST_ROLES = ['student', 'superadmin', 'center_admin'];
+
+// Same rule as the office-hosts picker, applied to a host id coming from a request.
+const isValidOfficeHost = async (userId: string, organizationId: string | null) => {
+  if (!organizationId) return false;
+  const host = await prisma.user.findFirst({
+    where: {
+      id: userId,
+      organizationId,
+      status: 'active',
+      role: { notIn: INVALID_HOST_ROLES },
+    },
+    select: { id: true },
+  });
+  return !!host;
+};
+
 // Helper to parse time strings like "10:30", "10:30 AM", "14:00" into minutes from midnight
 function timeToMinutes(timeStr: string): number {
   if (!timeStr) return 0;
@@ -187,6 +207,11 @@ export const createVisitor = asyncHandler(async (req: AuthRequest, res: Response
     return;
   }
 
+  if (hostUserId && !(await isValidOfficeHost(hostUserId, orgId))) {
+    res.status(400).json({ success: false, message: 'The selected host is not a valid staff member' });
+    return;
+  }
+
   const vDate = visitDate ? new Date(visitDate) : new Date();
   const cInTime = checkInTime?.trim() || getCurrentFormattedTime();
 
@@ -280,6 +305,11 @@ export const updateVisitor = asyncHandler(async (req: AuthRequest, res: Response
     remarks,
     status,
   } = req.body;
+
+  if (hostUserId && hostUserId !== existing.hostUserId && !(await isValidOfficeHost(hostUserId, orgId))) {
+    res.status(400).json({ success: false, message: 'The selected host is not a valid staff member' });
+    return;
+  }
 
   const data: any = {};
   if (name !== undefined) data.name = name.trim();
@@ -967,7 +997,7 @@ export const getOfficeHosts = asyncHandler(async (req: AuthRequest, res: Respons
     where: {
       organizationId: orgId,
       status: 'active',
-      role: { notIn: ['student', 'superadmin'] },
+      role: { notIn: INVALID_HOST_ROLES },
     },
     select: {
       id: true,
