@@ -249,6 +249,7 @@ export function PrismaLayout({
       case 'performance': return <TrendingUp className={iconClass} />;
       case 'refer': return <UserPlus className={iconClass} />;
       case 'products': return <Package className={iconClass} />;
+      case 'referrals': return <UserPlus className={iconClass} />;
       case 'employees': return <UserCircle className={iconClass} />;
       case 'departments':
       case 'universities':
