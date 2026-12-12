@@ -60,6 +60,7 @@ const TABLE_TO_TAB: Record<string, string> = {
   tasks: 'tasks',
   refer: 'refer',
   products: 'products',
+  referrals: 'referrals',
   // HR
   employees: 'employees',
   'resigned-staff': 'resigned-staff',
@@ -400,6 +401,7 @@ function App() {
         { id: 'performance', label: 'Performance', group: 'Business' },
         { id: 'kpi-kra', label: 'KPI / KRA', group: 'Business' },
         { id: 'products', label: 'Products', group: 'Business' },
+        { id: 'referrals', label: 'Referrals', group: 'Business' },
         { id: 'departments', label: 'Departments', group: 'Business' },
         { id: 'users', label: 'Users', group: 'Business' },
         // People
@@ -458,6 +460,7 @@ function App() {
         { id: 'universities', label: 'Universities', group: 'Academics' },
         { id: 'programs', label: 'Programs', group: 'Academics' },
         { id: 'products', label: 'Products', group: 'Business' },
+        { id: 'referrals', label: 'Referrals', group: 'Business' },
         { id: 'study_centers', label: 'Study Centers', group: 'Academics' },
         { id: 'center_admissions', label: 'Centers Admissions', group: 'Academics' },
         // Finance

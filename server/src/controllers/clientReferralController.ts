@@ -216,8 +216,27 @@ export const listReferrals = asyncHandler(async (req: AuthRequest, res: Response
   if (req.query.productId) where.productId = String(req.query.productId);
   if (req.query.status) where.status = String(req.query.status);
 
+  const rawSearch = str(req.query.search).slice(0, 100);
+  const queryWhere: any = rawSearch
+    ? {
+        AND: [
+          where,
+          {
+            OR: [
+              { clientName: { contains: rawSearch, mode: 'insensitive' } },
+              { clientEmail: { contains: rawSearch, mode: 'insensitive' } },
+              { clientPhone: { contains: rawSearch, mode: 'insensitive' } },
+              { notes: { contains: rawSearch, mode: 'insensitive' } },
+              { product: { is: { name: { contains: rawSearch, mode: 'insensitive' } } } },
+              { referredBy: { is: { name: { contains: rawSearch, mode: 'insensitive' } } } },
+            ],
+          },
+        ],
+      }
+    : where;
+
   const referrals = await prisma.clientReferral.findMany({
-    where,
+    where: queryWhere,
     orderBy: { createdAt: 'desc' },
     take: 500,
     select: REFERRAL_SELECT,
