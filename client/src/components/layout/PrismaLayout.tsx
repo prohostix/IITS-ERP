@@ -233,7 +233,8 @@ export function PrismaLayout({
       case 'dashboard':
       case 'overview': return <LayoutDashboard className={iconClass} />;
       case 'users':
-      case 'managers': return <Users className={iconClass} />;
+      case 'managers':
+      case 'university_accounts_assignment': return <Users className={iconClass} />;
       case 'students':
       case 'enroll_student': return <GraduationCap className={iconClass} />;
       case 'student_payment_log':
@@ -331,13 +332,13 @@ export function PrismaLayout({
 
       {/* Premium Sidebar */}
       <aside className={cn(
-        "fixed inset-y-0 left-0 w-72 flex flex-col z-50 transition-transform duration-300 lg:relative lg:translate-x-0 shadow-2xl",
-        "bg-sidebar/95 backdrop-blur-xl border-r border-white/10 text-sidebar-foreground",
+        "fixed inset-y-0 left-0 w-72 flex flex-col z-50 transition-transform duration-300 lg:relative lg:translate-x-0 shadow-sm dark:shadow-2xl",
+        "bg-sidebar border-r border-sidebar-border text-sidebar-foreground",
         isSidebarOpen ? "translate-x-0" : "-translate-x-full"
       )}>
-        <div className="h-16 flex items-center px-6 gap-3 border-b border-white/10 relative">
-          <div className="w-8 h-8 flex items-center justify-center">
-            <img src="/logo-icon.png" alt="Logo" className="w-8 h-8 object-contain" />
+        <div className="h-16 flex items-center px-6 gap-3 border-b border-sidebar-border relative">
+          <div className="w-8 h-8 rounded-lg bg-primary p-1.5 dark:bg-transparent dark:p-0 flex items-center justify-center shrink-0">
+            <img src="/logo-icon.png" alt="Logo" className="w-full h-full object-contain" />
           </div>
           <div className="flex flex-col">
             <span className="font-bold text-sm tracking-tight text-sidebar-foreground">PYPE ERP</span>
@@ -356,14 +357,14 @@ export function PrismaLayout({
 
         <div className="p-4">
           <div className="relative group">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-sidebar-foreground/30 group-focus-within:text-sidebar-primary transition-colors" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-sidebar-foreground/40 group-focus-within:text-sidebar-primary transition-colors" />
             <input
               placeholder="Search features..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-9 pl-9 pr-11 bg-white/5 border border-white/5 rounded-lg text-xs text-sidebar-foreground outline-none focus:border-sidebar-primary/50 focus:bg-white/10 transition-all placeholder:text-sidebar-foreground/40"
+              className="w-full h-9 pl-9 pr-11 bg-sidebar-accent/70 border border-sidebar-border rounded-lg text-xs text-sidebar-foreground outline-none focus:border-sidebar-primary/60 focus:bg-sidebar transition-all placeholder:text-sidebar-foreground/45"
             />
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-sidebar-foreground/40 bg-white/5 border border-white/10 px-1.5 py-0.5 rounded pointer-events-none">
+            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-sidebar-foreground/50 bg-sidebar border border-sidebar-border px-1.5 py-0.5 rounded pointer-events-none">
               ⌘K
             </span>
           </div>
@@ -391,8 +392,8 @@ export function PrismaLayout({
                   className={cn(
                     'w-full px-4 py-2.5 rounded-lg text-left text-sm transition-all duration-200 flex items-center gap-3 group',
                     isActive
-                      ? 'bg-sidebar-primary/20 text-sidebar-primary font-semibold shadow-sm'
-                      : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground'
+                      ? 'bg-sidebar-primary/12 text-sidebar-primary font-semibold'
+                      : 'text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-foreground'
                   )}
                 >
                   <div className={cn(
@@ -465,8 +466,8 @@ export function PrismaLayout({
                           className={cn(
                             'w-full px-3 py-2 rounded-lg text-left text-sm transition-all duration-200 flex items-center gap-2.5 group',
                             isActive
-                              ? 'bg-sidebar-primary/20 text-sidebar-primary font-semibold shadow-sm'
-                              : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground'
+                              ? 'bg-sidebar-primary/12 text-sidebar-primary font-semibold'
+                              : 'text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-foreground'
                           )}
                         >
                           <div className={cn(
@@ -527,7 +528,7 @@ export function PrismaLayout({
             </button>
             <button
               onClick={onLogout}
-              className="flex items-center justify-center gap-2 h-8 rounded-lg text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-colors text-xs"
+              className="flex items-center justify-center gap-2 h-8 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition-colors text-xs"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -537,7 +538,7 @@ export function PrismaLayout({
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col overflow-hidden relative">
-        <header className="h-16 flex items-center px-3 sm:px-6 lg:px-8 gap-2 sm:gap-4 bg-background/70 backdrop-blur-2xl border-b border-border/50 sticky top-0 z-20 shadow-sm/30">
+        <header className="h-16 flex items-center px-3 sm:px-6 lg:px-8 gap-2 sm:gap-4 bg-card/95 backdrop-blur-md border-b border-border sticky top-0 z-20">
           <Button 
             variant="ghost" 
             size="icon" 
@@ -555,14 +556,50 @@ export function PrismaLayout({
             <span className="text-base sm:text-lg font-bold font-display tracking-tight text-foreground truncate hidden xs:block">{activeTableItem?.label}</span>
           </div>
 
-          <div className="ml-auto flex items-center gap-1 sm:gap-4 shrink-0">
+          <div className="ml-auto flex items-center gap-1 sm:gap-3 shrink-0">
             {userRole !== 'center_admin' && <PunchWidget variant="header" />}
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-muted rounded-lg border border-border">
               <ShieldCheck className="w-3.5 h-3.5 text-primary" />
               <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">{schema}</span>
             </div>
             
-            <div className="h-8 w-px bg-border mx-1" />
+            <div className="h-8 w-px bg-border mx-1 hidden sm:block" />
+
+            {/* Labeled Light / Dark theme switch next to the notification bell */}
+            <div
+              role="group"
+              aria-label="Theme switch"
+              className="inline-flex items-center rounded-full bg-muted p-0.5 border border-border"
+            >
+              <button
+                type="button"
+                aria-pressed={!isDarkMode}
+                onClick={() => setIsDarkMode(false)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold transition-all',
+                  !isDarkMode
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                <span>Light</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={isDarkMode}
+                onClick={() => setIsDarkMode(true)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold transition-all',
+                  isDarkMode
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                <span>Dark</span>
+              </button>
+            </div>
             
             <NotificationBell userId={userId} organizationId={organizationId} onNavigate={onTableChange} />
             

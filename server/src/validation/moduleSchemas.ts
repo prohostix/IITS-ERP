@@ -930,3 +930,11 @@ export const taskCreateSchema = z
   .strict();
 
 export const taskUpdateSchema = taskCreateSchema.partial().extend({ status: optStr }).strict();
+
+export const universityAccountAssignmentSchema = z
+  .object({
+    mode: z.enum(['staff', 'team_label', 'clear']),
+    handlerUserId: optNullableStr,
+    teamLabel: optNullableStr,
+  })
+  .strict();

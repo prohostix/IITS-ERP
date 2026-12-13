@@ -320,7 +320,7 @@ function OverviewContent({ metrics, onNavigate, hasPayrollAccess }: { metrics: a
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Recruitment Pipeline — live vacancies */}
-        <Card className="lg:col-span-3 border-none shadow-xl bg-card/60 backdrop-blur-xl">
+        <Card className="lg:col-span-3 border border-border/80 shadow-sm bg-card">
           <CardHeader className="flex flex-row items-center justify-between">
             <div className="cursor-pointer" onClick={() => onNavigate('vacancies')}>
               <CardTitle className="hover:text-primary transition-colors">Open Vacancies</CardTitle>
@@ -368,7 +368,7 @@ function OverviewContent({ metrics, onNavigate, hasPayrollAccess }: { metrics: a
 
         {/* Right column */}
         <div className="space-y-6">
-          <Card className="border-none shadow-lg bg-card/60 backdrop-blur-xl">
+          <Card className="border border-border/80 shadow-sm bg-card">
             <CardHeader className="pb-3">
               <CardTitle className="text-base cursor-pointer hover:text-primary transition-colors" onClick={() => onNavigate('leaves')}>
                 Leave Summary
@@ -508,7 +508,7 @@ function HRMetricCard({ title, value, icon, subtext, color, onClick }: any) {
   return (
     <Card
       className={cn(
-        "group relative overflow-hidden transition-all duration-300 cursor-pointer rounded-2xl border border-border/70 bg-card/85 backdrop-blur-xl hover:-translate-y-1 hover:shadow-xl",
+        "group relative overflow-hidden transition-all duration-300 cursor-pointer rounded-2xl border border-border/80 bg-card shadow-sm hover:-translate-y-1 hover:shadow-md hover:border-primary/35",
         style.glow,
         style.border
       )}

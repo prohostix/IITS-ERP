@@ -185,7 +185,7 @@ export function ModernSalesDashboard({ initialTab, isSubDeptManager, onNavigate 
       case 'notice-board': return <NoticeBoardPanel />;
       case 'ld-portal':
         return (
-          <Card className="border-none shadow-xl bg-card/60 backdrop-blur-xl">
+          <Card className="border border-border/80 shadow-sm bg-card">
             <CardHeader>
               <CardTitle>Learning &amp; Development Portal</CardTitle>
               <CardDescription>Courses, certifications and growth resources</CardDescription>
@@ -483,7 +483,7 @@ function OverviewContent({ user, metrics, leads, targets, enrollments, centers, 
             key={action.tab}
             type="button"
             onClick={() => onNavigate(action.tab)}
-            className="flex items-center gap-3 p-3.5 rounded-2xl border border-border/60 bg-card/70 hover:bg-card hover:border-primary/40 hover:shadow-md transition-all text-left group"
+            className="flex items-center gap-3 p-3.5 rounded-2xl border border-border/80 bg-card hover:border-primary/40 hover:shadow-md transition-all text-left group"
           >
             <div className="p-2.5 rounded-xl bg-muted/60 group-hover:bg-primary/10 transition-colors shrink-0">
               {action.icon}
@@ -575,7 +575,7 @@ function OverviewContent({ user, metrics, leads, targets, enrollments, centers, 
       {/* 4. Visual Analytics Row: Monthly Admissions Trend + University Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Monthly Admissions & Pipeline Status Breakdown */}
-        <Card className="lg:col-span-2 border border-border/60 shadow-lg bg-card/70 backdrop-blur-xl">
+        <Card className="lg:col-span-2 border border-border/80 shadow-sm bg-card">
           <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3">
             <div>
               <CardTitle className="text-lg">Monthly Admissions &amp; Pipeline Velocity ({new Date().getFullYear()})</CardTitle>
@@ -641,7 +641,7 @@ function OverviewContent({ user, metrics, leads, targets, enrollments, centers, 
         </Card>
 
         {/* University & Program Distribution */}
-        <Card className="border border-border/60 shadow-lg bg-card/70 backdrop-blur-xl">
+        <Card className="border border-border/80 shadow-sm bg-card">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <div>
               <CardTitle className="text-lg">University Share</CardTitle>
@@ -705,7 +705,7 @@ function OverviewContent({ user, metrics, leads, targets, enrollments, centers, 
       {/* 5. Bottom Operational Grid: Team Leaderboard, Top Study Centers & Active Targets */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Team Performance Leaderboard */}
-        <Card className="border border-border/60 shadow-lg bg-card/70 backdrop-blur-xl">
+        <Card className="border border-border/80 shadow-sm bg-card">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
               <CardTitle className="text-lg">Team Leaderboard</CardTitle>
@@ -755,7 +755,7 @@ function OverviewContent({ user, metrics, leads, targets, enrollments, centers, 
         </Card>
 
         {/* Top Performing Study Centers */}
-        <Card className="border border-border/60 shadow-lg bg-card/70 backdrop-blur-xl">
+        <Card className="border border-border/80 shadow-sm bg-card">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
               <CardTitle className="text-lg">Top Study Centers</CardTitle>
@@ -804,7 +804,7 @@ function OverviewContent({ user, metrics, leads, targets, enrollments, centers, 
         </Card>
 
         {/* Sales Targets & Quota Tracker */}
-        <Card className="border border-border/60 shadow-lg bg-card/70 backdrop-blur-xl">
+        <Card className="border border-border/80 shadow-sm bg-card">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
               <CardTitle className="text-lg">Targets &amp; Quotas</CardTitle>
@@ -871,7 +871,7 @@ function OverviewContent({ user, metrics, leads, targets, enrollments, centers, 
       </div>
 
       {/* 6. Recent Student Admissions Table */}
-      <Card className="border border-border/60 shadow-lg bg-card/70 backdrop-blur-xl">
+      <Card className="border border-border/80 shadow-sm bg-card">
         <CardHeader className="flex flex-row items-center justify-between pb-3">
           <div>
             <CardTitle className="text-lg">Recent Student Admissions</CardTitle>
@@ -968,7 +968,7 @@ function SalesMetric({ title, value, subtext, trend, icon, color, onClick }: any
   return (
     <Card
       className={cn(
-        'group relative overflow-hidden transition-all duration-300 rounded-2xl border border-border/70 bg-card/85 backdrop-blur-xl hover:-translate-y-1 hover:shadow-xl',
+        'group relative overflow-hidden transition-all duration-300 rounded-2xl border border-border/80 bg-card shadow-sm hover:-translate-y-1 hover:shadow-md hover:border-primary/35',
         style.glow,
         style.border,
         onClick && 'cursor-pointer'

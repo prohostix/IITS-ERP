@@ -1094,7 +1094,7 @@ function OverviewContent({ metrics, onNavigate }: { metrics: any; onNavigate: (t
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Admission Pipeline */}
-        <Card className="lg:col-span-2 border-none shadow-xl bg-card/60 backdrop-blur-xl cursor-pointer hover:border-primary/30 transition-colors" onClick={() => onNavigate('students')}>
+        <Card className="lg:col-span-2 border border-border/80 shadow-sm bg-card cursor-pointer hover:border-primary/30 transition-colors" onClick={() => onNavigate('students')}>
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
               <CardTitle className="text-base font-bold">Admission Pipeline</CardTitle>
@@ -1160,7 +1160,7 @@ function OverviewContent({ metrics, onNavigate }: { metrics: any; onNavigate: (t
         </Card>
 
         {/* Action Needed */}
-        <Card className="border-none shadow-xl bg-card/60 backdrop-blur-xl">
+        <Card className="border border-border/80 shadow-sm bg-card">
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-bold">Urgent Actions</CardTitle>
             <CardDescription className="text-xs">Operations tasks requiring attention</CardDescription>
@@ -1266,7 +1266,7 @@ function ReportLaunchCard({ title, tag, desc, icon, accentColor, buttonText, onC
     <Card 
       onClick={onClick}
       className={cn(
-        "group relative overflow-hidden border border-slate-200 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer bg-card/60 backdrop-blur-xl flex flex-col justify-between p-4",
+        "group relative overflow-hidden border border-border/80 shadow-sm hover:shadow-md hover:border-primary/35 hover:-translate-y-1 transition-all duration-300 cursor-pointer bg-card flex flex-col justify-between p-4",
         c.border
       )}
     >
@@ -1302,7 +1302,7 @@ function OpsMetricCard({ title, value, icon, subtext, onClick, colorClass = "fro
   return (
     <Card 
       className={cn(
-        "group relative overflow-hidden border shadow-lg bg-card/40 backdrop-blur-xl hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between h-full",
+        "group relative overflow-hidden border border-border/80 shadow-sm bg-card hover:shadow-md hover:border-primary/35 hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between h-full",
         colorClass.split(' ').find((c: string) => c.startsWith('border-')) || "border-border"
       )} 
       onClick={onClick}
@@ -1401,7 +1401,7 @@ function ActionItem({ icon, title, desc, action, onClick }: any) {
 
 function OpsQuickLink({ title, desc, icon, onClick }: any) {
   return (
-    <button onClick={onClick} className="group flex items-center gap-4 p-4 rounded-2xl border border-border/50 bg-card/20 hover:bg-card/80 hover:border-primary/40 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 text-left relative overflow-hidden backdrop-blur-sm">
+    <button onClick={onClick} className="group flex items-center gap-4 p-4 rounded-2xl border border-border/80 bg-card hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 text-left relative overflow-hidden">
       <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]" />
       <div className="p-3 rounded-xl bg-background/80 shadow-inner ring-1 ring-white/10 group-hover:bg-primary group-hover:text-white transition-all duration-300 z-10">
         {icon}

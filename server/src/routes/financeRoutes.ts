@@ -97,6 +97,13 @@ import {
   remarksBodySchema,
 } from '../validation/bankReconciliationSchemas.js';
 import {
+  getUniversityAccountsAssignments,
+  getEligibleUniversityAccountStaff,
+  updateUniversityAccountAssignment,
+  requireFinanceAdminEditor,
+} from '../controllers/universityAccountsAssignmentController.js';
+import { universityAccountAssignmentSchema } from '../validation/moduleSchemas.js';
+import {
   getPayrollBatches,
   getPayrollBatch,
   financeApprovePayrollBatch,
@@ -334,6 +341,24 @@ router.get(
   '/bank-reconciliation/report/export',
   authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
   exportBankReconciliationReport
+);
+
+// ─── University Accounts Assignment ───────────────────────────────────────────
+router.get(
+  '/university-accounts-assignments',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  getUniversityAccountsAssignments
+);
+router.get(
+  '/university-accounts-assignments/staff',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  getEligibleUniversityAccountStaff
+);
+router.put(
+  '/university-accounts-assignments/:universityId',
+  requireFinanceAdminEditor,
+  validateBody(universityAccountAssignmentSchema),
+  updateUniversityAccountAssignment
 );
 
 export default router;

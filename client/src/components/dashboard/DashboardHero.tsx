@@ -80,9 +80,9 @@ export function DashboardHero({
         className
       )}
     >
-      {/* Decorative ambient glowing orbs */}
-      <div className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-info/10 blur-3xl" />
+      {/* Decorative ambient glowing orbs (subtle in Light mode, richer in Dark mode) */}
+      <div className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-primary/6 dark:bg-primary/12 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-primary/5 dark:bg-info/10 blur-3xl" />
 
       <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         {/* Left: Titles & Subtitle */}
@@ -150,7 +150,7 @@ export function DashboardHero({
           {statList.map((s, idx) => (
             <div
               key={idx}
-              className="flex items-center gap-3 p-2.5 rounded-xl bg-background/50 backdrop-blur-md border border-border/40"
+              className="flex items-center gap-3 p-2.5 rounded-xl bg-muted/50 dark:bg-background/50 border border-border/60"
             >
               {s.icon && (
                 <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">

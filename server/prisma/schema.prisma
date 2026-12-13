@@ -253,6 +253,7 @@ model User {
   studyCenter                   StudyCenter?           @relation("CenterAdmin", fields: [studyCenterId], references: [id])
   subDepartment                 SubDepartment?         @relation(fields: [subDepartmentId], references: [id])
   university                    University?            @relation("UniversityAdmin", fields: [universityId], references: [id])
+  handledUniversities           University[]           @relation("UniversityAccountHandler")
   verifiedWalletTopUps          WalletTopUp[]          @relation("TopUpVerifiedBy")
   assistantManagedDepartments   Department[]           @relation("AssistantManagers")
   designationRef                Designation?           @relation("DesignationToUsers", fields: [designationId], references: [id])
@@ -375,23 +376,27 @@ model University {
   country               String?
   coordinatorName       String?
   status                String                 @default("active")
-  category              String                 @default("team_lease") // "team_lease", "direct_iits", "premium"
-  optionalFields        Json?                  @default("{}")
-  admissionSessions     AdmissionSession[]
-  programs              Program[]
-  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  authFees              UniversityAuthFee[]
-  admins                User[]                 @relation("UniversityAdmin")
-  assignedSubDepts      SubDepartment[]        @relation("SubDeptToUniversity")
-  allowedBranches       Branch[]               @relation("UniversityToBranch")
-  studyCenters          StudyCenter[]          @relation("UniversityToStudyCenter")
-  programFeeStructures  ProgramFeeStructure[]
-  universityAllocations UniversityAllocation[]
-  walletLedgers         UniversityWalletLedger[]
-  targets               Target[]
+  category                String                 @default("team_lease") // "team_lease", "direct_iits", "premium"
+  optionalFields          Json?                  @default("{}")
+  accountHandlerId        String?
+  accountHandlerTeamLabel String?
+  accountHandler          User?                  @relation("UniversityAccountHandler", fields: [accountHandlerId], references: [id], onDelete: SetNull)
+  admissionSessions       AdmissionSession[]
+  programs                Program[]
+  organization            Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  authFees                UniversityAuthFee[]
+  admins                  User[]                 @relation("UniversityAdmin")
+  assignedSubDepts        SubDepartment[]        @relation("SubDeptToUniversity")
+  allowedBranches         Branch[]               @relation("UniversityToBranch")
+  studyCenters            StudyCenter[]          @relation("UniversityToStudyCenter")
+  programFeeStructures    ProgramFeeStructure[]
+  universityAllocations   UniversityAllocation[]
+  walletLedgers           UniversityWalletLedger[]
+  targets                 Target[]
 
   @@unique([organizationId, code])
   @@index([organizationId])
+  @@index([accountHandlerId])
 }
 
 model Program {

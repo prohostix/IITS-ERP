@@ -43,6 +43,7 @@ import { ProfitLossPanel } from '@/components/panels/ProfitLossPanel';
 import { FinanceSalaryApprovalPanel } from '@/components/panels/FinanceSalaryApprovalPanel';
 import { FinanceSalesTargetsPanel } from '@/components/panels/FinanceSalesTargetsPanel';
 import { FinanceUniversityFeePanel } from '@/components/panels/FinanceUniversityFeePanel';
+import { UniversityAccountsAssignmentPanel } from '@/components/panels/UniversityAccountsAssignmentPanel';
 import { BankReconciliationPanel } from '@/components/panels/BankReconciliationPanel';
 import { SubDepartmentsPanel } from '@/components/panels/SubDepartmentsPanel';
 import { CentersAdmissionsPanel } from '@/components/panels/CentersAdmissionsPanel';
@@ -151,6 +152,7 @@ export function ModernFinanceDashboard({ initialTab, onNavigate: _onNavigate }: 
       case 'payments': return <PaymentsPanel />;
       case 'bank_reconciliation': return <BankReconciliationPanel />;
       case 'university_fees': return <FinanceUniversityFeePanel />;
+      case 'university_accounts_assignment': return <UniversityAccountsAssignmentPanel />;
       case 'tada_management':
       case 'tada-management': return <TADAClaimsPanel mode="finance" />;
       case 'expenses': return <ExpensesPanel />;
@@ -263,6 +265,7 @@ export function getFinanceNavItems(isManager: boolean = true, user?: any) {
     { id: 'program_fees', label: 'Program Fees', group: 'Money In' },
     // Money Out
     { id: 'university_fees', label: 'University Fees', group: 'Money Out' },
+    { id: 'university_accounts_assignment', label: 'University Accounts Assignment', group: 'Money Out' },
     { id: 'expenses', label: 'Expenses', group: 'Money Out' },
     { id: 'tada_management', label: 'TA/DA Management', group: 'Money Out' },
     { id: 'commissions', label: 'Commissions', group: 'Money Out' },
@@ -502,7 +505,7 @@ function OverviewContent({ stats, metrics, invoices, expenses, payrollBatches, l
         ].map(item => (
           <Card
             key={item.label}
-            className="cursor-pointer transition-all duration-200 hover:border-primary/50 hover:shadow-sm bg-card/70"
+            className="cursor-pointer transition-all duration-200 hover:border-primary/50 hover:shadow-sm bg-card border-border/80"
             onClick={() => onNavigate(item.tab)}
           >
             <CardContent className="p-3.5 flex items-center gap-2.5">
@@ -520,7 +523,7 @@ function OverviewContent({ stats, metrics, invoices, expenses, payrollBatches, l
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Financial Health Overview Chart */}
-        <Card className="lg:col-span-2 border-none shadow-xl bg-card/60 backdrop-blur-xl hover:border-primary/30 transition-colors">
+        <Card className="lg:col-span-2 border border-border/80 shadow-sm bg-card hover:border-primary/30 transition-colors">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <div>
               <CardTitle>Financial Health & Liquidity Overview</CardTitle>
@@ -561,7 +564,7 @@ function OverviewContent({ stats, metrics, invoices, expenses, payrollBatches, l
         </Card>
 
         {/* Fee Collection Status */}
-        <Card className="border-none shadow-xl bg-card/60 backdrop-blur-xl cursor-pointer hover:border-primary/30 transition-colors" onClick={() => onNavigate('student_payment_log')}>
+        <Card className="border border-border/80 shadow-sm bg-card cursor-pointer hover:border-primary/30 transition-colors" onClick={() => onNavigate('student_payment_log')}>
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle>Fee Collection Status</CardTitle>
@@ -710,7 +713,7 @@ function FinanceMetric({ title, value, fullValue, sub, trend, trendType, icon, c
   return (
     <Card
       className={cn(
-        'group relative overflow-hidden transition-all duration-300 rounded-2xl border border-border/70 bg-card/85 backdrop-blur-xl hover:-translate-y-1 hover:shadow-xl',
+        'group relative overflow-hidden transition-all duration-300 rounded-2xl border border-border/80 bg-card shadow-sm hover:-translate-y-1 hover:shadow-md hover:border-primary/35',
         style.glow,
         style.border,
         onClick && 'cursor-pointer'
