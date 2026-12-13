@@ -3,8 +3,27 @@ import prisma from '../lib/prisma.js';
 import type { AuthRequest } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
-// Roles that can never be assigned as a university accounts handler.
-export const INELIGIBLE_HANDLER_ROLES = ['student', 'superadmin', 'center_admin'];
+// Only active Finance Admin / Finance Sub Admin users in the same organization
+// are eligible to be selected as university account handlers.
+export const ELIGIBLE_HANDLER_ROLES = ['finance_admin', 'finance_sub_admin'] as const;
+
+export const buildEligibleHandlerWhere = (organizationId: string) => ({
+  organizationId,
+  status: 'active',
+  role: { in: [...ELIGIBLE_HANDLER_ROLES] },
+});
+
+export const isHandlerEligibleForNewAssignments = (
+  handler: { status?: string | null; role?: string | null; organizationId?: string | null } | null | undefined,
+  organizationId: string
+): boolean => {
+  if (!handler) return false;
+  return (
+    handler.status === 'active' &&
+    (ELIGIBLE_HANDLER_ROLES as readonly string[]).includes(String(handler.role || '')) &&
+    handler.organizationId === organizationId
+  );
+};
 
 const UNIVERSITY_ASSIGNMENT_SELECT = {
   id: true,
@@ -22,9 +41,44 @@ const UNIVERSITY_ASSIGNMENT_SELECT = {
       role: true,
       designation: true,
       status: true,
+      organizationId: true,
     },
   },
 } as const;
+
+const serializeUniversityAssignmentRow = <
+  T extends {
+    accountHandlerId?: string | null;
+    accountHandler?: {
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      designation: string | null;
+      status: string;
+      organizationId?: string | null;
+    } | null;
+  }
+>(
+  row: T,
+  organizationId: string
+) => {
+  const { accountHandler, ...rest } = row;
+  if (!accountHandler) {
+    return {
+      ...rest,
+      accountHandler: null,
+      accountHandlerEligible: null as boolean | null,
+    };
+  }
+  const eligible = isHandlerEligibleForNewAssignments(accountHandler, organizationId);
+  const { organizationId: _orgId, ...publicHandler } = accountHandler;
+  return {
+    ...rest,
+    accountHandler: publicHandler,
+    accountHandlerEligible: row.accountHandlerId ? eligible : null,
+  };
+};
 
 /**
  * Strict server-side edit guard: only Finance Admin may assign, reassign, or clear
@@ -89,13 +143,14 @@ export const getUniversityAccountsAssignments = asyncHandler(
       select: UNIVERSITY_ASSIGNMENT_SELECT,
     });
 
-    const counts = computeCounts(universities);
+    const serialized = universities.map((row) => serializeUniversityAssignmentRow(row, orgId));
+    const counts = computeCounts(serialized);
 
     return res.json({
       success: true,
       canEdit: req.user?.role === 'finance_admin',
       counts,
-      data: universities,
+      data: serialized,
     });
   }
 );
@@ -110,11 +165,7 @@ export const getEligibleUniversityAccountStaff = asyncHandler(
     }
 
     const staff = await prisma.user.findMany({
-      where: {
-        organizationId: orgId,
-        status: 'active',
-        role: { notIn: INELIGIBLE_HANDLER_ROLES },
-      },
+      where: buildEligibleHandlerWhere(orgId),
       orderBy: { name: 'asc' },
       select: {
         id: true,
@@ -183,20 +234,18 @@ export const updateUniversityAccountAssignment = asyncHandler(
         });
       }
 
-      // Recheck on save that the selected staff member is active, eligible, and in the same organization
+      // Recheck on save using the exact same eligibility rule as the staff dropdown
       const eligibleUser = await prisma.user.findFirst({
         where: {
           id: targetUserId,
-          organizationId: orgId,
-          status: 'active',
-          role: { notIn: INELIGIBLE_HANDLER_ROLES },
+          ...buildEligibleHandlerWhere(orgId),
         },
         select: { id: true },
       });
       if (!eligibleUser) {
         return res.status(400).json({
           success: false,
-          message: 'Selected staff member is not an active eligible user in your organization',
+          message: 'Selected staff member is not an active Finance Admin or Finance Sub Admin in your organization',
         });
       }
 
@@ -238,7 +287,7 @@ export const updateUniversityAccountAssignment = asyncHandler(
 
     return res.json({
       success: true,
-      data: updated,
+      data: serializeUniversityAssignmentRow(updated, orgId),
     });
   }
 );
