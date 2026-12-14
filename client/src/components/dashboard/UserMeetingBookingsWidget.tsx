@@ -14,6 +14,7 @@ interface RoomBooking {
   endTime: string;
   attendeesCount?: number;
   status: string;
+  decisionNote?: string | null;
   room?: {
     id: string;
     name: string;
@@ -117,6 +118,21 @@ export function UserMeetingBookingsWidget() {
                             {booking.room.code}
                           </Badge>
                         )}
+                        {booking.status === 'pending' && (
+                          <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] px-1.5 py-0 font-semibold">
+                            Awaiting Approval
+                          </Badge>
+                        )}
+                        {booking.status === 'rejected' && (
+                          <Badge variant="outline" className="text-destructive border-destructive/40 text-[10px] px-1.5 py-0 font-semibold">
+                            Declined
+                          </Badge>
+                        )}
+                        {booking.status === 'confirmed' && (
+                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] px-1.5 py-0 font-semibold">
+                            Confirmed
+                          </Badge>
+                        )}
                         {isToday ? (
                           <Badge className="bg-blue-600 text-white text-[10px] px-1.5 py-0 font-semibold">
                             Today
@@ -135,6 +151,11 @@ export function UserMeetingBookingsWidget() {
                       {booking.description && (
                         <p className="text-[11px] text-muted-foreground line-clamp-1">
                           {booking.description}
+                        </p>
+                      )}
+                      {booking.status === 'rejected' && booking.decisionNote && (
+                        <p className="text-[11px] text-destructive mt-0.5">
+                          Declined: {booking.decisionNote}
                         </p>
                       )}
                     </div>

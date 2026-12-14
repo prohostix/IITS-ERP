@@ -262,6 +262,7 @@ model User {
   inductionsCompleted           Candidate[]            @relation("InductionCompletedBy")
   roomBookings                  RoomBooking[]          @relation("UserRoomBookings")
   bookedRooms                   RoomBooking[]          @relation("BookedByRoomBookings")
+  decidedRoomBookings           RoomBooking[]          @relation("DecidedByRoomBookings")
   hostVisitors                  Visitor[]              @relation("HostVisitorLogs")
   createdVisitors               Visitor[]              @relation("CreatedVisitorLogs")
   permissions                   Json?                  @default("[]")
@@ -2098,8 +2099,11 @@ model RoomBooking {
   startDateTime   DateTime?
   endDateTime     DateTime?
   attendeesCount  Int?          @default(2)
-  status          String        @default("confirmed") // "confirmed", "in_progress", "completed", "cancelled"
+  status          String        @default("confirmed") // "pending", "confirmed", "rejected", "cancelled", "in_progress", "completed"
   remarks         String?
+  decidedById     String?
+  decidedAt       DateTime?
+  decisionNote    String?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -2107,9 +2111,11 @@ model RoomBooking {
   room            MeetingRoom   @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user            User          @relation("UserRoomBookings", fields: [userId], references: [id], onDelete: Cascade)
   bookedBy        User?         @relation("BookedByRoomBookings", fields: [bookedById], references: [id], onDelete: SetNull)
+  decidedBy       User?         @relation("DecidedByRoomBookings", fields: [decidedById], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
   @@index([roomId, date])
+  @@index([roomId, date, status])
   @@index([userId])
 }
 

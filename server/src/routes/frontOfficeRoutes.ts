@@ -7,20 +7,39 @@ import {
   checkOutVisitor,
   deleteVisitor,
   getMeetingRooms,
+  getRoomsAvailability,
   createMeetingRoom,
   updateMeetingRoom,
   deleteMeetingRoom,
   getRoomBookings,
   getMyRoomBookings,
   createRoomBooking,
+  requestRoomBooking,
+  approveRoomBooking,
+  declineRoomBooking,
+  cancelRoomBooking,
   updateRoomBooking,
   updateBookingStatus,
   deleteRoomBooking,
   getOfficeHosts,
+  requireRoomApproverRole,
+  requireInternalStaffForRooms,
 } from '../controllers/frontOfficeController.js';
 
 import { validateBody } from '../middleware/validate.js';
-import { visitorCreateSchema, visitorUpdateSchema, meetingRoomCreateSchema, meetingRoomUpdateSchema, roomBookingCreateSchema, roomBookingUpdateSchema, bookingStatusSchema } from '../validation/moduleSchemas.js';
+import {
+  visitorCreateSchema,
+  visitorUpdateSchema,
+  meetingRoomCreateSchema,
+  meetingRoomUpdateSchema,
+  roomBookingCreateSchema,
+  roomBookingUpdateSchema,
+  roomBookingRequestSchema,
+  roomBookingApproveSchema,
+  roomBookingDeclineSchema,
+  roomBookingCancelSchema,
+  bookingStatusSchema,
+} from '../validation/moduleSchemas.js';
 const router = express.Router();
 
 // Apply authentication to all routes
@@ -42,6 +61,8 @@ router.patch(
 );
 
 // 2. Meeting Rooms Routes
+router.get('/rooms/availability', requireInternalStaffForRooms, getRoomsAvailability);
+
 router.route('/rooms')
   .get(getMeetingRooms)
   .post(authorize('superadmin', 'org_admin', 'ceo', 'front_office_admin'), validateBody(meetingRoomCreateSchema), createMeetingRoom);
@@ -52,6 +73,34 @@ router.route('/rooms/:id')
 
 // 3. Room Bookings Routes
 router.get('/my-bookings', getMyRoomBookings);
+
+router.post(
+  '/bookings/request',
+  requireInternalStaffForRooms,
+  validateBody(roomBookingRequestSchema),
+  requestRoomBooking
+);
+
+router.patch(
+  '/bookings/:id/approve',
+  requireRoomApproverRole,
+  validateBody(roomBookingApproveSchema),
+  approveRoomBooking
+);
+
+router.patch(
+  '/bookings/:id/decline',
+  requireRoomApproverRole,
+  validateBody(roomBookingDeclineSchema),
+  declineRoomBooking
+);
+
+router.patch(
+  '/bookings/:id/cancel',
+  requireInternalStaffForRooms,
+  validateBody(roomBookingCancelSchema),
+  cancelRoomBooking
+);
 
 router.route('/bookings')
   .get(authorize('superadmin', 'org_admin', 'ceo', 'front_office_admin', 'hr_admin', 'general_manager', 'project_manager', 'branch_manager'), getRoomBookings)

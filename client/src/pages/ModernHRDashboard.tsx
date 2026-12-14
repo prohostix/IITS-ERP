@@ -51,6 +51,7 @@ import { LeaveApprovalsPanel } from '@/components/panels/hr/LeaveApprovalsPanel'
 import { AttendanceCalendarPanel } from '@/components/panels/hr/AttendanceCalendarPanel';
 import { TADAClaimsPanel } from '@/components/panels/TADAClaimsPanel';
 import { ReferPanel } from '@/components/panels/ReferPanel';
+import { StaffMeetingRoomsPanel } from '@/components/panels/StaffMeetingRoomsPanel';
 import { useAuth } from '@/hooks/useAuth';
 import { canAccessPayroll } from '@/lib/payrollAccess';
 
@@ -100,6 +101,7 @@ export function ModernHRDashboard({ initialTab, onNavigate: _onNavigate }: { ini
       case 'complaints': return <ComplaintsPanel key="complaints" />;
       case 'tasks': return <TasksPanel key="tasks" />;
       case 'refer': return <ReferPanel />;
+      case 'meeting_rooms': return <StaffMeetingRoomsPanel />;
       case 'payroll':
       case 'payroll-batches':
       case 'salary-config':

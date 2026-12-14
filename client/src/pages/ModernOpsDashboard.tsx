@@ -36,6 +36,7 @@ import { AnnouncementsPanel } from '@/components/panels/AnnouncementsPanel';
 import { BroadcastNotificationsPanel } from '@/components/panels/BroadcastNotificationsPanel';
 import { TasksPanel } from '@/components/panels/TasksPanel';
 import { ReferPanel } from '@/components/panels/ReferPanel';
+import { StaffMeetingRoomsPanel } from '@/components/panels/StaffMeetingRoomsPanel';
 import { OpsCenterVerificationPanel } from '@/components/panels/OpsCenterVerificationPanel';
 import { OpsProgramAllocationPanel } from '@/components/panels/OpsProgramAllocationPanel';
 import { StudyCenterDraftsPanel } from '@/components/panels/StudyCenterDraftsPanel';
@@ -122,6 +123,7 @@ export function ModernOpsDashboard({ initialTab, onNavigate: _onNavigate }: { in
       case 'broadcast_notifications': return <BroadcastNotificationsPanel />;
       case 'tasks': return <TasksPanel />;
       case 'refer': return <ReferPanel />;
+      case 'meeting_rooms': return <StaffMeetingRoomsPanel />;
       case 'my_leaves': return <LeavesPanel isPersonalView />;
       case 'leave_approvals':
       case 'leave-approvals': return <LeaveApprovalsPanel />;

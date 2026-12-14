@@ -5,8 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 
@@ -44,11 +46,14 @@ interface RoomBooking {
   startTime: string;
   endTime: string;
   attendeesCount?: number;
-  status: 'confirmed' | 'in_progress' | 'completed' | 'cancelled';
+  status: 'pending' | 'confirmed' | 'rejected' | 'in_progress' | 'completed' | 'cancelled';
   remarks?: string;
+  decidedAt?: string | null;
+  decisionNote?: string | null;
   room?: MeetingRoom;
   user?: HostUser;
   bookedBy?: { id: string; name: string; role: string };
+  decidedBy?: { id: string; name: string; role: string } | null;
   createdAt: string;
 }
 
@@ -60,10 +65,20 @@ const STANDARD_TIMES = [
 ];
 
 export function RoomBookingPanel() {
+  const { user } = useAuth();
+  const canDecide = ['front_office_admin', 'org_admin', 'ceo'].includes(user?.role || '');
+
   const [rooms, setRooms] = useState<MeetingRoom[]>([]);
   const [bookings, setBookings] = useState<RoomBooking[]>([]);
+  const [pendingQueue, setPendingQueue] = useState<RoomBooking[]>([]);
+  const [decidedToday, setDecidedToday] = useState<RoomBooking[]>([]);
+  const [panelTab, setPanelTab] = useState<'approvals' | 'schedule'>('schedule');
+  const [initialTabPicked, setInitialTabPicked] = useState(false);
   const [hosts, setHosts] = useState<HostUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [actingId, setActingId] = useState<string | null>(null);
+  const [declineTarget, setDeclineTarget] = useState<RoomBooking | null>(null);
+  const [declineReason, setDeclineReason] = useState('');
 
   // Filters
   const [selectedRoomFilter, setSelectedRoomFilter] = useState('all');
@@ -89,9 +104,39 @@ export function RoomBookingPanel() {
     remarks: '',
   });
 
+  const fetchApprovalQueue = async () => {
+    try {
+      const [pendingRes, allRes] = await Promise.all([
+        api.get('/front-office/bookings', { params: { status: 'pending' } }),
+        api.get('/front-office/bookings'),
+      ]);
+      const pendingList: RoomBooking[] = pendingRes.data?.data || [];
+      setPendingQueue(pendingList);
+
+      const todayPrefix = new Date().toISOString().slice(0, 10);
+      const decidedList: RoomBooking[] = (allRes.data?.data || []).filter(
+        (b: RoomBooking) =>
+          b.decidedAt &&
+          String(b.decidedAt).startsWith(todayPrefix) &&
+          ['confirmed', 'rejected'].includes(b.status)
+      );
+      setDecidedToday(decidedList);
+
+      if (!initialTabPicked) {
+        setInitialTabPicked(true);
+        if (pendingList.length > 0) {
+          setPanelTab('approvals');
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  };
+
   useEffect(() => {
     fetchRooms();
     fetchHosts();
+    fetchApprovalQueue();
   }, []);
 
   useEffect(() => {
@@ -191,6 +236,41 @@ export function RoomBookingPanel() {
     }
   };
 
+  const handleApproveBooking = async (booking: RoomBooking) => {
+    setActingId(booking.id);
+    try {
+      await api.patch(`/front-office/bookings/${booking.id}/approve`, {});
+      toast.success(`Approved "${booking.title}"`);
+      await Promise.all([fetchApprovalQueue(), fetchBookings(), fetchRooms()]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to approve booking');
+    } finally {
+      setActingId(null);
+    }
+  };
+
+  const handleDeclineSubmit = async () => {
+    if (!declineTarget) return;
+    if (declineReason.trim().length < 5) {
+      toast.error('Please enter a decline reason of at least 5 characters');
+      return;
+    }
+    setActingId(declineTarget.id);
+    try {
+      await api.patch(`/front-office/bookings/${declineTarget.id}/decline`, {
+        reason: declineReason.trim(),
+      });
+      toast.success(`Declined "${declineTarget.title}"`);
+      setDeclineTarget(null);
+      setDeclineReason('');
+      await Promise.all([fetchApprovalQueue(), fetchBookings(), fetchRooms()]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to decline booking');
+    } finally {
+      setActingId(null);
+    }
+  };
+
   const handleUpdateStatus = async (id: string, status: string) => {
     try {
       await api.patch(`/front-office/bookings/${id}/status`, { status });
@@ -234,7 +314,7 @@ export function RoomBookingPanel() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => { fetchRooms(); fetchBookings(); }}>
+          <Button variant="outline" size="sm" onClick={() => { fetchRooms(); fetchBookings(); fetchApprovalQueue(); }}>
             <RefreshCw className="w-4 h-4 mr-1.5" /> Refresh
           </Button>
           <Button size="sm" onClick={() => openBookDialog()} className="shadow-md">
@@ -243,6 +323,142 @@ export function RoomBookingPanel() {
         </div>
       </div>
 
+      {/* Mode Tabs: Pending Approvals vs Rooms & Schedule */}
+      <Tabs value={panelTab} onValueChange={(v) => setPanelTab(v as 'approvals' | 'schedule')}>
+        <TabsList>
+          <TabsTrigger value="approvals" className="gap-1.5">
+            Pending approvals
+            {pendingQueue.length > 0 && (
+              <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 text-[10px] px-1.5 py-0">
+                {pendingQueue.length}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="schedule">Rooms & Schedule</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="approvals" className="space-y-6 mt-4">
+          <Card className="border shadow-sm">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Waiting for Front Office Decision</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {pendingQueue.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-8 text-center">
+                  No pending room booking requests right now.
+                </p>
+              ) : (
+                pendingQueue.map((reqItem) => (
+                  <div
+                    key={reqItem.id}
+                    className="rounded-xl border border-amber-500/35 bg-amber-500/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-sm text-foreground">{reqItem.title}</span>
+                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[11px]">
+                          Awaiting approval
+                        </Badge>
+                      </div>
+                      <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-3">
+                        <span className="font-medium text-foreground">{reqItem.room?.name || 'Room'}</span>
+                        <span>
+                          {reqItem.date
+                            ? new Date(reqItem.date).toLocaleDateString('en-IN', {
+                                weekday: 'short',
+                                day: 'numeric',
+                                month: 'short',
+                              })
+                            : '—'}
+                        </span>
+                        <span className="font-medium text-primary">
+                          {reqItem.startTime} – {reqItem.endTime}
+                        </span>
+                        <span>Host: {reqItem.user?.name || 'Staff'}</span>
+                        <span>{reqItem.attendeesCount || 2} people</span>
+                      </div>
+                      {reqItem.remarks && (
+                        <p className="text-xs text-muted-foreground">Note: {reqItem.remarks}</p>
+                      )}
+                    </div>
+
+                    {canDecide ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Button
+                          size="sm"
+                          disabled={actingId === reqItem.id}
+                          onClick={() => handleApproveBooking(reqItem)}
+                        >
+                          <Check className="w-3.5 h-3.5 mr-1" />
+                          Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-destructive border-destructive/30 hover:bg-destructive/10"
+                          disabled={actingId === reqItem.id}
+                          onClick={() => {
+                            setDeclineTarget(reqItem);
+                            setDeclineReason('');
+                          }}
+                        >
+                          <XCircle className="w-3.5 h-3.5 mr-1" />
+                          Decline
+                        </Button>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">View only</span>
+                    )}
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="border shadow-sm">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Decided today</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {decidedToday.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-6 text-center">
+                  No requests decided yet today.
+                </p>
+              ) : (
+                decidedToday.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-lg border border-border/70 bg-muted/20 p-3 flex flex-wrap items-start justify-between gap-2"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-foreground">{item.title}</span>
+                        {item.status === 'confirmed' ? (
+                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px]">
+                            Approved
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-destructive border-destructive/40 text-[10px]">
+                            Declined
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {item.room?.name} · {item.startTime} – {item.endTime} · Host: {item.user?.name || 'Staff'}
+                        {item.decidedBy?.name ? ` · Decided by ${item.decidedBy.name}` : ''}
+                      </p>
+                      {item.decisionNote && (
+                        <p className="text-xs text-foreground mt-0.5">Note: {item.decisionNote}</p>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="schedule" className="space-y-6 mt-4">
       {/* Meeting Rooms Live Availability Cards */}
       <div>
         <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
@@ -515,9 +731,19 @@ export function RoomBookingPanel() {
                         </td>
 
                         <td className="py-3 px-4 whitespace-nowrap">
+                          {booking.status === 'pending' && (
+                            <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs">
+                              Awaiting Approval
+                            </Badge>
+                          )}
                           {booking.status === 'confirmed' && (
                             <Badge className="bg-blue-500/10 text-blue-600 border border-blue-500/30 text-xs">
                               Confirmed
+                            </Badge>
+                          )}
+                          {booking.status === 'rejected' && (
+                            <Badge variant="outline" className="text-xs text-destructive border-destructive/40">
+                              Declined
                             </Badge>
                           )}
                           {booking.status === 'in_progress' && (
@@ -572,6 +798,44 @@ export function RoomBookingPanel() {
           )}
         </CardContent>
       </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* Decline Reason Dialog */}
+      <Dialog open={Boolean(declineTarget)} onOpenChange={(open) => !open && setDeclineTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Decline Room Request</DialogTitle>
+            <DialogDescription>
+              {declineTarget
+                ? `${declineTarget.title} · ${declineTarget.room?.name || 'Room'} (${declineTarget.startTime} – ${declineTarget.endTime})`
+                : 'Provide a reason for declining this request.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="decline-room-reason">Decline Reason (at least 5 characters) *</Label>
+            <Input
+              id="decline-room-reason"
+              value={declineReason}
+              onChange={(e) => setDeclineReason(e.target.value)}
+              placeholder="e.g. Boardroom reserved for executive audit"
+              maxLength={300}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeclineTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={declineReason.trim().length < 5 || actingId === declineTarget?.id}
+              onClick={handleDeclineSubmit}
+            >
+              Confirm Decline
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Book Room Modal */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

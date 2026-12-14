@@ -566,6 +566,7 @@ function App() {
       !user ||
       user.role === 'student' ||
       user.role === 'center_admin' ||
+      user.role === 'university_admin' ||
       user.role === 'front_office_admin' ||
       user.role === 'superadmin'
     ) {
@@ -577,6 +578,14 @@ function App() {
       );
       const insertAt = dashIdx >= 0 ? dashIdx + 1 : 0;
       list.splice(insertAt, 0, { id: 'refer', label: 'Refer' });
+    }
+    if (!list.some((item: any) => item.id === 'meeting_rooms')) {
+      const refIdx = list.findIndex((item: any) => item.id === 'refer');
+      const dashIdx = list.findIndex(
+        (item: any) => item.id === 'dashboard' || item.id === 'overview'
+      );
+      const insertAt = refIdx >= 0 ? refIdx + 1 : dashIdx >= 0 ? dashIdx + 1 : 0;
+      list.splice(insertAt, 0, { id: 'meeting_rooms', label: 'Meeting Rooms' });
     }
     return list;
   }, [isRegisterPage, user?.role, user?.email, (user as any)?.userId, (user as any)?.subDepartmentId, (user as any)?.branchId, (user as any)?.managedBranch, deptType]);

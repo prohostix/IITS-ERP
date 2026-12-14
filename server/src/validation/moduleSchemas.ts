@@ -320,6 +320,49 @@ export const roomBookingCreateSchema = z
 export const roomBookingUpdateSchema = roomBookingCreateSchema.partial().extend({ status: optStr }).strict();
 export const bookingStatusSchema = z.object({ status: nonEmptyStr }).strict();
 
+// Staff self-service booking request: allows optional ignored fields (hostId/userId/status)
+// so controller can explicitly ignore them and force host=req.user.id, status='pending'.
+export const roomBookingRequestSchema = z
+  .object({
+    roomId: idStr,
+    title: nonEmptyStr,
+    description: optNullableStr,
+    date: dateVal,
+    startTime: nonEmptyStr,
+    endTime: nonEmptyStr,
+    attendeesCount: optNonNegNum,
+    remarks: optNullableStr,
+    hostId: optNullableStr,
+    userId: optNullableStr,
+    status: optNullableStr,
+    decidedById: optNullableStr,
+    decidedAt: optNullableStr,
+    decisionNote: optNullableStr,
+  })
+  .strict();
+
+export const roomBookingApproveSchema = z
+  .object({
+    note: optNullableStr,
+    decisionNote: optNullableStr,
+  })
+  .strict();
+
+export const roomBookingDeclineSchema = z
+  .object({
+    reason: optNullableStr,
+    decisionNote: optNullableStr,
+  })
+  .strict();
+
+export const roomBookingCancelSchema = z
+  .object({
+    note: optNullableStr,
+    reason: optNullableStr,
+    decisionNote: optNullableStr,
+  })
+  .strict();
+
 // ============================================================================
 // GST, HIRING, HR, INCENTIVES, LICENSES
 // ============================================================================

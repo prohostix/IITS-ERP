@@ -13,6 +13,7 @@ import { LeavesPanel } from '@/components/panels/LeavesPanel';
 import { AttendancePanel } from '@/components/panels/AttendancePanel';
 import { TasksPanel } from '@/components/panels/TasksPanel';
 import { ReferPanel } from '@/components/panels/ReferPanel';
+import { StaffMeetingRoomsPanel } from '@/components/panels/StaffMeetingRoomsPanel';
 import { HolidaysPanel } from '@/components/panels/HolidaysPanel';
 import { AnnouncementsPanel } from '@/components/panels/AnnouncementsPanel';
 import { TeamPerformancePanel } from '@/components/panels/TeamPerformancePanel';
@@ -136,6 +137,7 @@ export function ModernEmployeeDashboard({ initialTab, onNavigate }: { initialTab
         <TabsList className="flex-wrap h-auto gap-1">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="refer">Refer</TabsTrigger>
+          <TabsTrigger value="meeting_rooms">Meeting Rooms</TabsTrigger>
           <TabsTrigger value="tasks">My Tasks</TabsTrigger>
           <TabsTrigger value="leaves">My Leaves</TabsTrigger>
           <TabsTrigger value="attendance">Attendance</TabsTrigger>
@@ -309,6 +311,10 @@ export function ModernEmployeeDashboard({ initialTab, onNavigate }: { initialTab
 
         <TabsContent value="refer">
           <ReferPanel />
+        </TabsContent>
+
+        <TabsContent value="meeting_rooms">
+          <StaffMeetingRoomsPanel />
         </TabsContent>
 
         <TabsContent value="tasks">
