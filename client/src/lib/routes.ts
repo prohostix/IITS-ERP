@@ -50,6 +50,7 @@ export const LEGACY_SLUG_REDIRECTS: Record<string, string> = {
   center_enrollments: 'center-enrollments',
   center_programs: 'center-programs',
   meeting_rooms: 'meeting-rooms',
+  office_expenses: 'office-expenses',
   university_fees: 'university-fees',
   university_accounts_assignment: 'university-accounts-assignment',
   fee_structures: 'fee-structures',

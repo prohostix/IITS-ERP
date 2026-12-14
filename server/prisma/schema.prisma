@@ -1010,6 +1010,9 @@ model ExpenseClaim {
   distanceKm       Float?
   category         String
   description      String
+  vendor           String?
+  billDate         DateTime?
+  billNumber       String?
   receipts         Json          @default("[]")
   status           ExpenseStatus @default(pending)
   hrApprovedBy     String?
@@ -1030,6 +1033,7 @@ model ExpenseClaim {
   organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, status])
+  @@index([organizationId, claimType, status])
   @@index([employeeId])
 }
 

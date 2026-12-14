@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
 import { VisitorManagementPanel } from '@/components/panels/VisitorManagementPanel';
 import { RoomBookingPanel } from '@/components/panels/RoomBookingPanel';
+import { OfficeExpensesPanel } from '@/components/panels/OfficeExpensesPanel';
 import { LeavesPanel } from '@/components/panels/LeavesPanel';
 import { AttendancePanel } from '@/components/panels/AttendancePanel';
 import { HolidaysPanel } from '@/components/panels/HolidaysPanel';
@@ -387,6 +388,9 @@ export function ModernFrontOfficeDashboard({
             </TabsTrigger>
             <TabsTrigger value="meeting_rooms" className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary rounded-lg font-medium">
               Meeting Room Bookings
+            </TabsTrigger>
+            <TabsTrigger value="office_expenses" className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary rounded-lg font-medium">
+              Office Expenses
             </TabsTrigger>
             <TabsTrigger value="attendance" className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary rounded-lg font-medium">
               My Attendance
@@ -824,6 +828,10 @@ export function ModernFrontOfficeDashboard({
 
         <TabsContent value="meeting_rooms">
           <RoomBookingPanel />
+        </TabsContent>
+
+        <TabsContent value="office_expenses">
+          <OfficeExpensesPanel mode="front_desk" />
         </TabsContent>
 
         <TabsContent value="attendance">

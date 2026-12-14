@@ -306,6 +306,55 @@ export const reimburseExpenseSchema = z
   })
   .strict();
 
+export const officeExpenseCreateSchema = z
+  .object({
+    vendor: optNullableStr,
+    category: optStr,
+    billDate: dateVal,
+    billNumber: optNullableStr,
+    amount: z.coerce.number(),
+    description: optNullableStr,
+    receipts: z.array(z.string()).optional(),
+    // Ignored by controller (server forces employeeId=req.user.id, claimType='office', status='pending')
+    employeeId: optNullableStr,
+    claimType: optNullableStr,
+    status: optNullableStr,
+    remarks: optNullableStr,
+  })
+  .strict();
+
+export const officeExpenseUpdateSchema = z
+  .object({
+    vendor: optNullableStr,
+    category: optStr,
+    billDate: dateVal,
+    billNumber: optNullableStr,
+    amount: z.coerce.number().optional(),
+    description: optNullableStr,
+    receipts: z.array(z.string()).optional(),
+    remarks: optNullableStr,
+    employeeId: optNullableStr,
+    claimType: optNullableStr,
+    status: optNullableStr,
+  })
+  .strict();
+
+export const officeExpenseDecideSchema = z
+  .object({
+    action: nonEmptyStr,
+    remarks: optNullableStr,
+    reason: optNullableStr,
+  })
+  .strict();
+
+export const officeExpensePaySchema = z
+  .object({
+    paymentMethod: nonEmptyStr,
+    paymentReference: optNullableStr,
+    remarks: optNullableStr,
+  })
+  .strict();
+
 export const targetCreateSchema = z
   .object({
     employeeId: optId,

@@ -45,6 +45,7 @@ import { FinanceSalaryApprovalPanel } from '@/components/panels/FinanceSalaryApp
 import { FinanceSalesTargetsPanel } from '@/components/panels/FinanceSalesTargetsPanel';
 import { FinanceUniversityFeePanel } from '@/components/panels/FinanceUniversityFeePanel';
 import { UniversityAccountsAssignmentPanel } from '@/components/panels/UniversityAccountsAssignmentPanel';
+import { OfficeExpensesPanel } from '@/components/panels/OfficeExpensesPanel';
 import { BankReconciliationPanel } from '@/components/panels/BankReconciliationPanel';
 import { SubDepartmentsPanel } from '@/components/panels/SubDepartmentsPanel';
 import { CentersAdmissionsPanel } from '@/components/panels/CentersAdmissionsPanel';
@@ -154,6 +155,7 @@ export function ModernFinanceDashboard({ initialTab, onNavigate: _onNavigate }: 
       case 'bank_reconciliation': return <BankReconciliationPanel />;
       case 'university_fees': return <FinanceUniversityFeePanel />;
       case 'university_accounts_assignment': return <UniversityAccountsAssignmentPanel />;
+      case 'office_expenses': return <OfficeExpensesPanel mode="finance" />;
       case 'tada_management':
       case 'tada-management': return <TADAClaimsPanel mode="finance" />;
       case 'expenses': return <ExpensesPanel />;
@@ -268,6 +270,7 @@ export function getFinanceNavItems(isManager: boolean = true, user?: any) {
     // Money Out
     { id: 'university_fees', label: 'University Fees', group: 'Money Out' },
     { id: 'university_accounts_assignment', label: 'University Accounts Assignment', group: 'Money Out' },
+    { id: 'office_expenses', label: 'Office Expenses', group: 'Money Out' },
     { id: 'expenses', label: 'Expenses', group: 'Money Out' },
     { id: 'tada_management', label: 'TA/DA Management', group: 'Money Out' },
     { id: 'commissions', label: 'Commissions', group: 'Money Out' },

@@ -19,6 +19,12 @@ import {
   deleteExpense,
   approveExpense,
   reimburseExpense,
+  getOfficeExpenses,
+  getOfficeExpensesSummary,
+  createOfficeExpense,
+  updateOfficeExpense,
+  decideOfficeExpense,
+  payOfficeExpense,
   getTargets,
   getTarget,
   createTarget,
@@ -133,6 +139,10 @@ import {
   actionRemarksSchema,
   remarksOnlySchema,
   reimburseExpenseSchema,
+  officeExpenseCreateSchema,
+  officeExpenseUpdateSchema,
+  officeExpenseDecideSchema,
+  officeExpensePaySchema,
   targetCreateSchema,
   targetUpdateSchema,
   feeStructureCreateSchema,
@@ -180,6 +190,15 @@ router.route('/expenses/:id')
   .delete(deleteExpense);
 router.put('/expenses/:id/approve', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin'), validateBody(actionRemarksSchema), approveExpense);
 router.put('/expenses/:id/reimburse', authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin'), validateBody(reimburseExpenseSchema), reimburseExpense);
+
+// Office Expense Claims (Receipts + Direct Finance Approval; strict role checks in controller)
+router.get('/office-expenses/summary', getOfficeExpensesSummary);
+router.route('/office-expenses')
+  .get(getOfficeExpenses)
+  .post(validateBody(officeExpenseCreateSchema), createOfficeExpense);
+router.put('/office-expenses/:id', validateBody(officeExpenseUpdateSchema), updateOfficeExpense);
+router.put('/office-expenses/:id/decide', validateBody(officeExpenseDecideSchema), decideOfficeExpense);
+router.put('/office-expenses/:id/pay', validateBody(officeExpensePaySchema), payOfficeExpense);
 
 // Targets
 router.route('/targets').get(getTargets).post(authorize('finance_admin', 'finance', 'superadmin', 'org_admin'), validateBody(targetCreateSchema), createTarget);

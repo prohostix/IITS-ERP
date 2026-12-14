@@ -12,6 +12,41 @@ import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPe
 import { isIdInBranch } from '../utils/branchScope.js';
 import { emitToUser } from '../config/socket.js';
 
+export const OFFICE_EXPENSE_CATEGORY_LABELS: Record<string, string> = {
+  refreshments: 'Refreshments',
+  stationery: 'Stationery',
+  housekeeping: 'Housekeeping',
+  courier: 'Courier',
+  equipment: 'Equipment',
+  maintenance: 'Maintenance',
+  other: 'Other',
+};
+
+export const OFFICE_EXPENSE_CATEGORIES = Object.keys(OFFICE_EXPENSE_CATEGORY_LABELS);
+
+const OFFICE_EXPENSE_VIEW_ROLES = new Set([
+  'front_office_admin',
+  'finance_admin',
+  'finance_sub_admin',
+  'finance',
+  'org_admin',
+  'superadmin',
+  'ceo',
+]);
+const OFFICE_EXPENSE_SUBMIT_ROLES = new Set([
+  'front_office_admin',
+  'finance_admin',
+  'org_admin',
+  'superadmin',
+]);
+const OFFICE_EXPENSE_DECIDE_ROLES = new Set([
+  'finance_admin',
+  'finance_sub_admin',
+  'finance',
+  'org_admin',
+  'superadmin',
+]);
+
 async function sendExpenseNotification(
   organizationId: string,
   userIds: string[],
@@ -271,8 +306,11 @@ export const getExpenses = asyncHandler(async (req: AuthRequest, res: Response) 
   if (status && status !== 'all') {
     where.status = status;
   }
-  if (claimType && claimType !== 'all') {
+  // Keep office expense claims out of TA/DA claim lists
+  if (claimType && claimType !== 'all' && claimType !== 'office') {
     where.claimType = claimType;
+  } else {
+    where.claimType = { not: 'office' };
   }
 
   const expenses = await prisma.expenseClaim.findMany({
@@ -298,8 +336,11 @@ export const getHRTadaClaims = asyncHandler(async (req: AuthRequest, res: Respon
   if (status && status !== 'all') {
     where.status = status;
   }
-  if (claimType && claimType !== 'all') {
+  // Office claims never enter the HR TA/DA queue
+  if (claimType && claimType !== 'all' && claimType !== 'office') {
     where.claimType = claimType;
+  } else {
+    where.claimType = { not: 'office' };
   }
 
   const claims = await prisma.expenseClaim.findMany({
@@ -522,6 +563,13 @@ export const hrVerifyExpense = asyncHandler(async (req: AuthRequest, res: Respon
   });
   if (!exists) {
     res.status(404).json({ success: false, message: 'TA/DA claim not found' });
+    return;
+  }
+  if (exists.claimType === 'office') {
+    res.status(403).json({
+      success: false,
+      message: 'HR cannot verify or approve office expense claims; office purchases go directly to Finance',
+    });
     return;
   }
   if (['approved', 'reimbursed'].includes(exists.status)) {
@@ -1324,14 +1372,17 @@ export const getIncomeExpenditureReport = asyncHandler(async (req: AuthRequest, 
   }
 
   const categoryMap = new Map<string, number>();
+  const categoryCountMap = new Map<string, number>();
   for (const exp of expenses) {
-    const cat = exp.category || 'Other';
-    categoryMap.set(cat, (categoryMap.get(cat) || 0) + exp.amount);
+    const rawCat = String(exp.category || 'Other');
+    const label = OFFICE_EXPENSE_CATEGORY_LABELS[rawCat] || rawCat;
+    categoryMap.set(label, (categoryMap.get(label) || 0) + exp.amount);
+    categoryCountMap.set(label, (categoryCountMap.get(label) || 0) + 1);
   }
   const byCategory = Array.from(categoryMap.entries()).map(([id, amount]) => ({
     id,
     amount,
-    count: expenses.filter(e => e.category === id).length
+    count: categoryCountMap.get(id) || 0
   }));
 
   const netProfit = totalIncome - totalExpenditure;
@@ -1359,6 +1410,604 @@ export const getIncomeExpenditureReport = asyncHandler(async (req: AuthRequest, 
         byCategory
       }
     }
+  });
+});
+
+// ============================================================================
+// OFFICE EXPENSE CLAIMS (Receipts + Direct Finance Approval, No HR Queue)
+// ============================================================================
+
+function mapOfficeExpenseRecord(exp: any) {
+  const receipts = Array.isArray(exp.receipts) ? exp.receipts : [];
+  const rawCategory = String(exp.category || 'other');
+  return {
+    id: exp.id,
+    organizationId: exp.organizationId,
+    claimType: exp.claimType,
+    vendor: exp.vendor || '',
+    billDate: exp.billDate,
+    billNumber: exp.billNumber || null,
+    amount: exp.amount,
+    category: rawCategory,
+    categoryLabel: OFFICE_EXPENSE_CATEGORY_LABELS[rawCategory] || rawCategory,
+    description: exp.description,
+    receipts,
+    status: exp.status,
+    submittedAt: exp.submittedAt,
+    createdAt: exp.createdAt,
+    updatedAt: exp.updatedAt,
+    buyerId: exp.employeeId,
+    buyerName: exp.user?.name || 'Staff',
+    buyerEmail: exp.user?.email || '',
+    buyerRole: exp.user?.role || '',
+    decidedById: exp.approvedBy || null,
+    decidedByName: exp.approver?.name || null,
+    decidedAt: exp.approvedAt || null,
+    remarks: exp.remarks || null,
+    paymentMethod: exp.paymentMethod || null,
+    paymentReference: exp.paymentReference || null,
+    reimbursedAt: exp.reimbursedAt || null,
+  };
+}
+
+function validateOfficeExpensePayload(body: any): { error?: string; parsed?: any } {
+  const vendor = String(body?.vendor || '').trim();
+  if (!vendor) return { error: 'Vendor name is required' };
+
+  const category = String(body?.category || '').trim().toLowerCase();
+  if (!OFFICE_EXPENSE_CATEGORIES.includes(category)) {
+    return { error: `Category must be one of: ${OFFICE_EXPENSE_CATEGORIES.join(', ')}` };
+  }
+
+  const rawBillDate = body?.billDate;
+  if (!rawBillDate) return { error: 'Bill date is required' };
+  const billDate =
+    typeof rawBillDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawBillDate.trim())
+      ? new Date(`${rawBillDate.trim()}T00:00:00`)
+      : new Date(rawBillDate);
+  if (Number.isNaN(billDate.getTime())) return { error: 'Invalid bill date' };
+
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
+  if (billDate > endOfToday) {
+    return { error: 'Bill date cannot be in the future' };
+  }
+
+  const amount = Number(body?.amount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { error: 'Amount must be greater than 0' };
+  }
+
+  const description = String(body?.description || '').trim();
+  if (!description) return { error: 'Description of what was bought is required' };
+
+  const receipts = Array.isArray(body?.receipts)
+    ? body.receipts.map((r: any) => String(r || '').trim()).filter(Boolean)
+    : [];
+  if (receipts.length < 1 || receipts.length > 5) {
+    return { error: 'At least 1 receipt and no more than 5 receipts are required' };
+  }
+
+  const billNumber = body?.billNumber ? String(body.billNumber).trim() : null;
+  return {
+    parsed: {
+      vendor,
+      category,
+      billDate,
+      billNumber,
+      amount,
+      description,
+      receipts,
+    },
+  };
+}
+
+async function notifyFinanceTeamForOfficeExpense(
+  organizationId: string,
+  excludeUserId: string,
+  title: string,
+  message: string
+) {
+  try {
+    const financeUsers = await prisma.user.findMany({
+      where: {
+        organizationId,
+        status: 'active',
+        role: { in: ['finance_admin', 'finance_sub_admin', 'finance'] },
+      },
+      select: { id: true },
+    });
+    const recipientIds = financeUsers.map((u) => u.id).filter((id) => id !== excludeUserId);
+    await sendExpenseNotification(organizationId, recipientIds, title, message, '/office-expenses');
+  } catch (e) {
+    console.warn('Failed to notify finance roles for office expense:', e);
+  }
+}
+
+export const getOfficeExpenses = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const orgId = req.user?.organizationId;
+  const role = String(req.user?.role || '');
+  if (!orgId) {
+    res.status(403).json({ success: false, message: 'Organization context required' });
+    return;
+  }
+  if (!OFFICE_EXPENSE_VIEW_ROLES.has(role)) {
+    res.status(403).json({ success: false, message: 'Access denied' });
+    return;
+  }
+  if (role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'expenses'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+
+  const { status, category, from, to } = req.query as Record<string, string>;
+  const where: any = {
+    organizationId: orgId,
+    claimType: 'office',
+  };
+  if (role === 'front_office_admin') {
+    where.employeeId = req.user.id;
+  }
+  if (status && status !== 'all') {
+    where.status = status;
+  }
+  if (category && category !== 'all') {
+    where.category = category;
+  }
+  if (from || to) {
+    const dateRange: any = {};
+    if (from) {
+      const f = new Date(from);
+      f.setHours(0, 0, 0, 0);
+      dateRange.gte = f;
+    }
+    if (to) {
+      const t = new Date(to);
+      t.setHours(23, 59, 59, 999);
+      dateRange.lte = t;
+    }
+    where.OR = [{ billDate: dateRange }, { billDate: null, submittedAt: dateRange }];
+  }
+
+  const rows = await prisma.expenseClaim.findMany({
+    where,
+    include: EXPENSE_INCLUDE,
+    orderBy: [{ submittedAt: 'desc' }],
+  });
+
+  const data = rows.map(mapOfficeExpenseRecord);
+  res.json({ success: true, count: data.length, data });
+});
+
+export const getOfficeExpensesSummary = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const orgId = req.user?.organizationId;
+  const role = String(req.user?.role || '');
+  if (!orgId) {
+    res.status(403).json({ success: false, message: 'Organization context required' });
+    return;
+  }
+  if (!OFFICE_EXPENSE_VIEW_ROLES.has(role)) {
+    res.status(403).json({ success: false, message: 'Access denied' });
+    return;
+  }
+  if (role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'expenses'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+
+  const now = new Date();
+  const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const monthStr = typeof req.query.month === 'string' && /^\d{4}-\d{2}$/.test(req.query.month.trim())
+    ? req.query.month.trim()
+    : defaultMonth;
+
+  const [yr, mo] = monthStr.split('-').map(Number);
+  const monthStart = new Date(yr, mo - 1, 1, 0, 0, 0, 0);
+  const monthEnd = new Date(yr, mo, 0, 23, 59, 59, 999);
+
+  const where: any = {
+    organizationId: orgId,
+    claimType: 'office',
+  };
+  if (role === 'front_office_admin') {
+    where.employeeId = req.user.id;
+  }
+
+  const claims = await prisma.expenseClaim.findMany({
+    where,
+    select: {
+      id: true,
+      amount: true,
+      category: true,
+      status: true,
+      billDate: true,
+      submittedAt: true,
+      approvedAt: true,
+      reimbursedAt: true,
+    },
+  });
+
+  const inMonth = (d?: Date | string | null) => {
+    if (!d) return false;
+    const dt = new Date(d);
+    return dt >= monthStart && dt <= monthEnd;
+  };
+
+  let waitingCount = 0;
+  let waitingAmount = 0;
+  let approvedUnpaidCount = 0;
+  let approvedUnpaidAmount = 0;
+  let approvedThisMonthCount = 0;
+  let approvedThisMonthAmount = 0;
+  let paidThisMonthCount = 0;
+  let paidThisMonthAmount = 0;
+
+  const catTotals = new Map<string, { amount: number; count: number }>();
+
+  for (const c of claims) {
+    const amt = Number(c.amount) || 0;
+    const effectiveDate = c.billDate || c.submittedAt;
+
+    if (c.status === 'pending') {
+      waitingCount += 1;
+      waitingAmount += amt;
+    } else if (c.status === 'approved') {
+      approvedUnpaidCount += 1;
+      approvedUnpaidAmount += amt;
+    }
+
+    if (['approved', 'reimbursed'].includes(c.status) && inMonth(effectiveDate)) {
+      approvedThisMonthCount += 1;
+      approvedThisMonthAmount += amt;
+      const cat = String(c.category || 'other');
+      const cur = catTotals.get(cat) || { amount: 0, count: 0 };
+      cur.amount += amt;
+      cur.count += 1;
+      catTotals.set(cat, cur);
+    }
+
+    if (c.status === 'reimbursed' && inMonth(c.reimbursedAt || effectiveDate)) {
+      paidThisMonthCount += 1;
+      paidThisMonthAmount += amt;
+    }
+  }
+
+  const byCategory = Array.from(catTotals.entries())
+    .map(([category, v]) => ({
+      category,
+      label: OFFICE_EXPENSE_CATEGORY_LABELS[category] || category,
+      count: v.count,
+      amount: v.amount,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  res.json({
+    success: true,
+    data: {
+      month: monthStr,
+      waitingApproval: { count: waitingCount, amount: waitingAmount },
+      approvedNotPaid: { count: approvedUnpaidCount, amount: approvedUnpaidAmount },
+      approvedThisMonth: { count: approvedThisMonthCount, amount: approvedThisMonthAmount },
+      paidThisMonth: { count: paidThisMonthCount, amount: paidThisMonthAmount },
+      byCategory,
+    },
+  });
+});
+
+export const createOfficeExpense = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const orgId = req.user?.organizationId;
+  const role = String(req.user?.role || '');
+  if (!orgId) {
+    res.status(403).json({ success: false, message: 'Organization context required' });
+    return;
+  }
+  if (!OFFICE_EXPENSE_SUBMIT_ROLES.has(role)) {
+    res.status(403).json({
+      success: false,
+      message: 'Only Front Office Admin, Finance Admin, Org Admin, or Superadmin can submit office expenses',
+    });
+    return;
+  }
+
+  const { error, parsed } = validateOfficeExpensePayload(req.body);
+  if (error || !parsed) {
+    res.status(400).json({ success: false, message: error || 'Invalid office expense payload' });
+    return;
+  }
+
+  // Buyer is always the signed-in user; claimType='office', status='pending', decision/payment cleared
+  const created = await prisma.expenseClaim.create({
+    data: {
+      organizationId: orgId,
+      employeeId: req.user.id,
+      claimType: 'office',
+      vendor: parsed.vendor,
+      billDate: parsed.billDate,
+      billNumber: parsed.billNumber,
+      amount: parsed.amount,
+      category: parsed.category,
+      description: parsed.description,
+      receipts: parsed.receipts,
+      status: 'pending',
+      hrApprovedBy: null,
+      hrApprovedAt: null,
+      hrRemarks: null,
+      approvedBy: null,
+      approvedAt: null,
+      remarks: null,
+      paymentMethod: null,
+      paymentReference: null,
+      reimbursedAt: null,
+    },
+    include: EXPENSE_INCLUDE,
+  });
+
+  await notifyFinanceTeamForOfficeExpense(
+    orgId,
+    req.user.id,
+    'New Office Expense Submitted',
+    `${req.user.name || 'Staff'} submitted an office purchase of ₹${parsed.amount.toLocaleString('en-IN')} (${OFFICE_EXPENSE_CATEGORY_LABELS[parsed.category]} — ${parsed.vendor}) for Finance approval.`
+  );
+
+  res.status(201).json({
+    success: true,
+    data: mapOfficeExpenseRecord(created),
+    message: 'Office expense submitted to Finance for approval',
+  });
+});
+
+export const updateOfficeExpense = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const orgId = req.user?.organizationId;
+  const role = String(req.user?.role || '');
+  if (!orgId) {
+    res.status(403).json({ success: false, message: 'Organization context required' });
+    return;
+  }
+
+  const existing = await prisma.expenseClaim.findFirst({
+    where: { id: req.params.id, organizationId: orgId, claimType: 'office' },
+    include: EXPENSE_INCLUDE,
+  });
+  if (!existing) {
+    res.status(404).json({ success: false, message: 'Office expense claim not found' });
+    return;
+  }
+
+  const isBuyer = existing.employeeId === req.user.id;
+  const isFinanceRole = OFFICE_EXPENSE_DECIDE_ROLES.has(role);
+
+  if (isFinanceRole && role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'expenses'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+
+  // Buyer editing their own pending or rejected claim (fix and resend)
+  if (isBuyer && ['pending', 'rejected'].includes(existing.status)) {
+    const mergedBody = {
+      vendor: req.body.vendor ?? existing.vendor,
+      category: req.body.category ?? existing.category,
+      billDate: req.body.billDate ?? existing.billDate,
+      billNumber: req.body.billNumber !== undefined ? req.body.billNumber : existing.billNumber,
+      amount: req.body.amount ?? existing.amount,
+      description: req.body.description ?? existing.description,
+      receipts: req.body.receipts ?? existing.receipts,
+    };
+    const { error, parsed } = validateOfficeExpensePayload(mergedBody);
+    if (error || !parsed) {
+      res.status(400).json({ success: false, message: error || 'Invalid office expense payload' });
+      return;
+    }
+
+    const wasRejected = existing.status === 'rejected';
+    const updated = await prisma.expenseClaim.update({
+      where: { id: existing.id },
+      data: {
+        vendor: parsed.vendor,
+        category: parsed.category,
+        billDate: parsed.billDate,
+        billNumber: parsed.billNumber,
+        amount: parsed.amount,
+        description: parsed.description,
+        receipts: parsed.receipts,
+        status: 'pending',
+        approvedBy: null,
+        approvedAt: null,
+        remarks: null,
+      },
+      include: EXPENSE_INCLUDE,
+    });
+
+    if (wasRejected) {
+      await notifyFinanceTeamForOfficeExpense(
+        orgId,
+        req.user.id,
+        'Office Expense Resent for Approval',
+        `${req.user.name || 'Staff'} updated and resent the office purchase of ₹${parsed.amount.toLocaleString('en-IN')} (${parsed.vendor}) for Finance approval.`
+      );
+    }
+
+    res.json({
+      success: true,
+      data: mapOfficeExpenseRecord(updated),
+      message: wasRejected ? 'Office expense updated and resent to Finance' : 'Office expense updated',
+    });
+    return;
+  }
+
+  // Finance roles may edit remarks only
+  if (isFinanceRole) {
+    const remarks = req.body.remarks !== undefined ? String(req.body.remarks || '').trim() || null : existing.remarks;
+    const updated = await prisma.expenseClaim.update({
+      where: { id: existing.id },
+      data: { remarks },
+      include: EXPENSE_INCLUDE,
+    });
+    res.json({
+      success: true,
+      data: mapOfficeExpenseRecord(updated),
+      message: 'Remarks updated',
+    });
+    return;
+  }
+
+  if (isBuyer) {
+    res.status(400).json({
+      success: false,
+      message: `Cannot edit an office expense with status "${existing.status}"`,
+    });
+    return;
+  }
+
+  res.status(403).json({ success: false, message: 'Not authorized to edit this office expense' });
+});
+
+export const decideOfficeExpense = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const orgId = req.user?.organizationId;
+  const role = String(req.user?.role || '');
+  if (!orgId) {
+    res.status(403).json({ success: false, message: 'Organization context required' });
+    return;
+  }
+  if (!OFFICE_EXPENSE_DECIDE_ROLES.has(role)) {
+    res.status(403).json({
+      success: false,
+      message: 'Only Finance roles, Org Admin, or Superadmin can approve or reject office expenses',
+    });
+    return;
+  }
+  if (role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'expenses'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+
+  const existing = await prisma.expenseClaim.findFirst({
+    where: { id: req.params.id, organizationId: orgId, claimType: 'office' },
+    include: EXPENSE_INCLUDE,
+  });
+  if (!existing) {
+    res.status(404).json({ success: false, message: 'Office expense claim not found' });
+    return;
+  }
+  if (existing.status !== 'pending') {
+    res.status(400).json({
+      success: false,
+      message: `Only pending office expenses can be decided (current status: ${existing.status})`,
+    });
+    return;
+  }
+
+  const action = String(req.body?.action || '').trim().toLowerCase();
+  const isApprove = action === 'approve' || action === 'approved';
+  const isReject = action === 'reject' || action === 'rejected';
+  if (!isApprove && !isReject) {
+    res.status(400).json({ success: false, message: 'Action must be "approve" or "reject"' });
+    return;
+  }
+
+  const reason = String(req.body?.reason ?? req.body?.remarks ?? '').trim();
+  if (isReject && reason.length < 5) {
+    res.status(400).json({
+      success: false,
+      message: 'Please provide a rejection reason of at least 5 characters',
+    });
+    return;
+  }
+
+  const updated = await prisma.expenseClaim.update({
+    where: { id: existing.id },
+    data: {
+      status: isApprove ? 'approved' : 'rejected',
+      approvedBy: req.user.id,
+      approvedAt: new Date(),
+      remarks: reason || null,
+    },
+    include: EXPENSE_INCLUDE,
+  });
+
+  await sendExpenseNotification(
+    orgId,
+    [existing.employeeId],
+    isApprove ? 'Office Expense Approved' : 'Office Expense Sent Back',
+    isApprove
+      ? `Your office expense of ₹${Number(existing.amount).toLocaleString('en-IN')} (${existing.vendor || existing.category}) was approved by Finance.`
+      : `Your office expense of ₹${Number(existing.amount).toLocaleString('en-IN')} (${existing.vendor || existing.category}) was declined by Finance. Reason: ${reason}`,
+    '/office-expenses'
+  );
+
+  res.json({
+    success: true,
+    data: mapOfficeExpenseRecord(updated),
+    message: isApprove ? 'Office expense approved' : 'Office expense declined',
+  });
+});
+
+export const payOfficeExpense = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const orgId = req.user?.organizationId;
+  const role = String(req.user?.role || '');
+  if (!orgId) {
+    res.status(403).json({ success: false, message: 'Organization context required' });
+    return;
+  }
+  if (!OFFICE_EXPENSE_DECIDE_ROLES.has(role)) {
+    res.status(403).json({
+      success: false,
+      message: 'Only Finance roles, Org Admin, or Superadmin can mark office expenses paid',
+    });
+    return;
+  }
+  if (role === 'finance_sub_admin' && !(await checkSubAdminSection(req.user, 'expenses'))) {
+    res.status(403).json({ success: false, message: 'Access denied: section not permitted by your team admin' });
+    return;
+  }
+
+  const existing = await prisma.expenseClaim.findFirst({
+    where: { id: req.params.id, organizationId: orgId, claimType: 'office' },
+    include: EXPENSE_INCLUDE,
+  });
+  if (!existing) {
+    res.status(404).json({ success: false, message: 'Office expense claim not found' });
+    return;
+  }
+  if (existing.status !== 'approved') {
+    res.status(400).json({
+      success: false,
+      message: `Only approved office expenses can be marked paid (current status: ${existing.status})`,
+    });
+    return;
+  }
+
+  const paymentMethod = String(req.body?.paymentMethod || '').trim();
+  if (!paymentMethod) {
+    res.status(400).json({ success: false, message: 'Payment method is required' });
+    return;
+  }
+  const paymentReference = req.body?.paymentReference ? String(req.body.paymentReference).trim() : null;
+  const remarks = req.body?.remarks ? String(req.body.remarks).trim() : existing.remarks;
+
+  const updated = await prisma.expenseClaim.update({
+    where: { id: existing.id },
+    data: {
+      status: 'reimbursed',
+      paymentMethod,
+      paymentReference,
+      remarks,
+      reimbursedAt: new Date(),
+    },
+    include: EXPENSE_INCLUDE,
+  });
+
+  await sendExpenseNotification(
+    orgId,
+    [existing.employeeId],
+    'Office Expense Paid',
+    `Your office expense of ₹${Number(existing.amount).toLocaleString('en-IN')} (${existing.vendor || existing.category}) has been paid via ${paymentMethod}${paymentReference ? ` (Ref: ${paymentReference})` : ''}.`,
+    '/office-expenses'
+  );
+
+  res.json({
+    success: true,
+    data: mapOfficeExpenseRecord(updated),
+    message: 'Office expense marked as paid',
   });
 });
 

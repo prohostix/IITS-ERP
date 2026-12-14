@@ -24,6 +24,7 @@ import { LeadsPanel } from '@/components/panels/LeadsPanel';
 import { ReferPanel } from '@/components/panels/ReferPanel';
 import { ProductsPanel } from '@/components/panels/ProductsPanel';
 import { ReferralsPanel } from '@/components/panels/ReferralsPanel';
+import { OfficeExpensesPanel } from '@/components/panels/OfficeExpensesPanel';
 import { OrgHierarchyPanel } from '@/components/panels/OrgHierarchyPanel';
 import { BranchesPanel } from '@/components/panels/BranchesPanel';
 import { SubDepartmentsPanel } from '@/components/panels/SubDepartmentsPanel';
@@ -279,6 +280,7 @@ import { cn } from '@/lib/utils';export function ModernOrgAdminDashboard({ initi
         <TabsContent value="refer"><ReferPanel /></TabsContent>
         <TabsContent value="products"><ProductsPanel /></TabsContent>
         <TabsContent value="referrals"><ReferralsPanel /></TabsContent>
+        <TabsContent value="office_expenses"><OfficeExpensesPanel mode="finance" /></TabsContent>
         <TabsContent value="center_admissions"><CentersAdmissionsPanel /></TabsContent>
         <TabsContent value="sales_admission_report"><SalesStaffAdmissionReportPanel /></TabsContent>
         <TabsContent value="sales_users_report"><FinanceSalesUsersReportPanel /></TabsContent>
