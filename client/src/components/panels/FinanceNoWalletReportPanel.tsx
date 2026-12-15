@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { BankLineLinkBox } from '@/components/bank/BankLineLinkBox';
 
 export function FinanceNoWalletReportPanel() {
   const [logs, setLogs] = useState<any[]>([]);
@@ -57,16 +58,26 @@ export function FinanceNoWalletReportPanel() {
     }
   };
 
-  const handleRecordReceipt = async () => {
+  const [selectedBankLineId, setSelectedBankLineId] = useState<string | null>(null);
+  const [submittingReceipt, setSubmittingReceipt] = useState(false);
+
+  const handleRecordReceipt = async (linkBank: boolean) => {
     if (!receiptDialog.enrId) return;
+    setSubmittingReceipt(true);
     try {
-      await api.post(`/finance/student-payments/${receiptDialog.enrId}/receipt`, receiptForm);
-      toast.success('Receipt recorded successfully');
+      const payload = linkBank && selectedBankLineId
+        ? { ...receiptForm, bankTransactionId: selectedBankLineId }
+        : receiptForm;
+      await api.post(`/finance/student-payments/${receiptDialog.enrId}/receipt`, payload);
+      toast.success(linkBank && selectedBankLineId ? 'Receipt recorded and linked to bank statement' : 'Receipt recorded successfully');
       setReceiptDialog({ open: false, enrId: null });
+      setSelectedBankLineId(null);
       setReceiptForm({ amount: '', paymentMode: 'Direct to University', referenceNo: '', remarks: '', receiptDate: new Date().toISOString().split('T')[0] });
       fetchLogs();
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Failed to record receipt');
+    } finally {
+      setSubmittingReceipt(false);
     }
   };
 
@@ -267,8 +278,8 @@ export function FinanceNoWalletReportPanel() {
       </Card>
 
       {/* Record Receipt Dialog */}
-      <Dialog open={receiptDialog.open} onOpenChange={(open) => setReceiptDialog(prev => ({ ...prev, open }))}>
-        <DialogContent>
+      <Dialog open={receiptDialog.open} onOpenChange={(open) => { setReceiptDialog(prev => ({ ...prev, open })); if (!open) setSelectedBankLineId(null); }}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Record Payment Receipt</DialogTitle></DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
@@ -305,10 +316,25 @@ export function FinanceNoWalletReportPanel() {
               <Label>Remarks</Label>
               <Input value={receiptForm.remarks} onChange={e => setReceiptForm(prev => ({ ...prev, remarks: e.target.value }))} />
             </div>
+            <BankLineLinkBox
+              amount={Number(receiptForm.amount) || 0}
+              date={receiptForm.receiptDate}
+              direction="in"
+              selectedId={selectedBankLineId}
+              onSelect={setSelectedBankLineId}
+              disabled={submittingReceipt}
+            />
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setReceiptDialog({ open: false, enrId: null })}>Cancel</Button>
-            <Button onClick={handleRecordReceipt}>Save Receipt</Button>
+          <DialogFooter className="flex-wrap gap-2">
+            <Button variant="outline" onClick={() => { setReceiptDialog({ open: false, enrId: null }); setSelectedBankLineId(null); }} disabled={submittingReceipt}>
+              Cancel
+            </Button>
+            <Button variant="secondary" onClick={() => handleRecordReceipt(false)} disabled={submittingReceipt}>
+              Record without linking
+            </Button>
+            <Button onClick={() => handleRecordReceipt(true)} disabled={submittingReceipt || !selectedBankLineId}>
+              {submittingReceipt ? 'Saving...' : 'Record and link'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -40,6 +40,7 @@ const authUsers = {
 const state = {
   statements: new Map(),
   transactions: new Map(),
+  allocations: new Map(),
   hashSet: new Set(),
   nextId: 1,
 };
@@ -47,6 +48,7 @@ const state = {
 function resetState() {
   state.statements = new Map();
   state.transactions = new Map();
+  state.allocations = new Map();
   state.hashSet = new Set();
   state.nextId = 1;
 }
@@ -150,7 +152,8 @@ function matchesTxnWhere(t, where = {}) {
   if (where.id && typeof where.id === 'string' && t.id !== where.id) return false;
   if (where.id?.not && t.id === where.id.not) return false;
   if (where.statementId && t.statementId !== where.statementId) return false;
-  if (where.matchStatus && t.matchStatus !== where.matchStatus) return false;
+  if (typeof where.matchStatus === 'string' && t.matchStatus !== where.matchStatus) return false;
+  if (where.matchStatus?.in && !where.matchStatus.in.includes(t.matchStatus)) return false;
   if (where.erpType && typeof where.erpType === 'string' && t.erpType !== where.erpType) return false;
   if (where.erpType?.not === null && t.erpType === null) return false;
   if (where.erpId && typeof where.erpId === 'string' && t.erpId !== where.erpId) return false;
@@ -184,18 +187,29 @@ prisma.bankTransaction.createMany = async ({ data, skipDuplicates }) => {
   }
   return { count };
 };
+function allocsForLine(bankTransactionId) {
+  return Array.from(state.allocations.values()).filter((a) => a.bankTransactionId === bankTransactionId);
+}
+
 prisma.bankTransaction.findMany = async ({ where, skip = 0, take } = {}) => {
   const list = Array.from(state.transactions.values())
     .filter((t) => matchesTxnWhere(t, where))
     .map((t) => ({
       ...t,
       statement: state.statements.get(t.statementId) || { bankAccountLabel: '' },
+      allocations: allocsForLine(t.id),
     }));
   return typeof take === 'number' ? list.slice(skip, skip + take) : list;
 };
 prisma.bankTransaction.findFirst = async ({ where } = {}) => {
   for (const t of state.transactions.values()) {
-    if (matchesTxnWhere(t, where)) return { ...t };
+    if (matchesTxnWhere(t, where)) {
+      return {
+        ...t,
+        statement: state.statements.get(t.statementId) || { bankAccountLabel: '' },
+        allocations: allocsForLine(t.id),
+      };
+    }
   }
   return null;
 };
@@ -205,7 +219,81 @@ prisma.bankTransaction.update = async ({ where, data }) => {
   const existing = state.transactions.get(where.id);
   const updated = { ...existing, ...data, updatedAt: new Date() };
   state.transactions.set(where.id, updated);
-  return updated;
+  return { ...updated, allocations: allocsForLine(where.id) };
+};
+
+function matchesAllocWhere(a, where = {}) {
+  if (!where) return true;
+  if (where.id && a.id !== where.id) return false;
+  if (where.organizationId && a.organizationId !== where.organizationId) return false;
+  if (where.bankTransactionId && a.bankTransactionId !== where.bankTransactionId) return false;
+  if (where.erpType && a.erpType !== where.erpType) return false;
+  if (where.erpId && a.erpId !== where.erpId) return false;
+  return true;
+}
+
+prisma.bankTransactionAllocation = prisma.bankTransactionAllocation || {};
+prisma.bankTransactionAllocation.findMany = async ({ where } = {}) =>
+  Array.from(state.allocations.values()).filter((a) => matchesAllocWhere(a, where));
+prisma.bankTransactionAllocation.findFirst = async ({ where } = {}) => {
+  for (const a of state.allocations.values()) {
+    if (matchesAllocWhere(a, where)) return { ...a };
+  }
+  return null;
+};
+prisma.bankTransactionAllocation.count = async ({ where } = {}) =>
+  Array.from(state.allocations.values()).filter((a) => matchesAllocWhere(a, where)).length;
+prisma.bankTransactionAllocation.create = async ({ data }) => {
+  for (const existing of state.allocations.values()) {
+    if (
+      existing.organizationId === data.organizationId &&
+      existing.erpType === data.erpType &&
+      existing.erpId === data.erpId
+    ) {
+      const err = new Error('Unique constraint failed');
+      err.code = 'P2002';
+      throw err;
+    }
+  }
+  const id = `alloc-${state.nextId++}`;
+  const rec = { id, createdAt: new Date(), notes: null, createdBy: null, ...data };
+  state.allocations.set(id, rec);
+  return { ...rec };
+};
+prisma.bankTransactionAllocation.delete = async ({ where }) => {
+  const existing = state.allocations.get(where.id);
+  state.allocations.delete(where.id);
+  return existing;
+};
+prisma.bankTransactionAllocation.deleteMany = async ({ where } = {}) => {
+  let count = 0;
+  for (const [id, a] of state.allocations.entries()) {
+    if (matchesAllocWhere(a, where)) {
+      state.allocations.delete(id);
+      count++;
+    }
+  }
+  return { count };
+};
+
+prisma.$queryRaw = async (strings, ...values) => {
+  const sql = Array.isArray(strings) ? strings.join(' ') : String(strings || '');
+  if (sql.includes('BankTransaction') && sql.includes('FOR UPDATE')) {
+    const [bankTxnId, orgId] = values;
+    const row = state.transactions.get(bankTxnId);
+    if (row && (!orgId || row.organizationId === orgId)) {
+      return [{ id: row.id }];
+    }
+    return [];
+  }
+  return [];
+};
+
+prisma.$transaction = async (arg) => {
+  if (typeof arg === 'function') {
+    return arg(prisma);
+  }
+  return Promise.all(arg);
 };
 
 async function startServer() {
@@ -407,13 +495,14 @@ test('e, f, g, h, i, j. Match link-only spies, direction guard, duplicate ERP li
     });
     assert.equal(mismatchOk.status, 200);
 
-    // (j) Report summary before unmatch: 2 matched, 0 unmatched
+    // (j) Report summary before unmatch: 1 fully matched (25k=25k), 1 partial (24k of 25k), 0 unmatched
     const sum1 = await fetch(`${srv.baseUrl}/api/v1/finance/bank-reconciliation/report/summary?from=2026-12-01&to=2026-12-02`, {
       headers: { Authorization: `Bearer ${finToken()}` },
     });
     assert.equal(sum1.status, 200);
     const s1 = (await sum1.json()).data;
-    assert.equal(s1.totals.matchedCount, 2);
+    assert.equal(s1.totals.matchedCount, 1);
+    assert.equal(s1.totals.partialCount, 1);
     assert.equal(s1.totals.unmatchedCount, 0);
     assert.equal(s1.totals.creditsIn, 50000);
 

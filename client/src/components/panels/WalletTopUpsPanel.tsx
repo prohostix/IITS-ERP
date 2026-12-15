@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
+import { BankLineLinkBox } from '@/components/bank/BankLineLinkBox';
 import { openPrivateUpload } from '@/lib/privateUploads';
 import { toast } from 'sonner';
 
@@ -81,13 +82,28 @@ export function WalletTopUpsPanel() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, selectedCenter]);
 
-  const handleApprove = async (id: string) => {
+  const [approveDialog, setApproveDialog] = useState<{ open: boolean; topUp: TopUp | null }>({ open: false, topUp: null });
+  const [approveBankLineId, setApproveBankLineId] = useState<string | null>(null);
+  const [approving, setApproving] = useState(false);
+
+  const handleConfirmApprove = async (linkBank: boolean) => {
+    if (!approveDialog.topUp) return;
+    setApproving(true);
     try {
-      await api.put(`/finance/wallet-topups/${id}/approve`);
-      toast.success('Top-up approved');
+      const payload = linkBank && approveBankLineId ? { bankTransactionId: approveBankLineId } : {};
+      await api.put(`/finance/wallet-topups/${approveDialog.topUp.id}/approve`, payload);
+      toast.success(
+        linkBank && approveBankLineId
+          ? 'Top-up approved and linked to bank statement'
+          : 'Top-up approved'
+      );
+      setApproveDialog({ open: false, topUp: null });
+      setApproveBankLineId(null);
       fetch();
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Failed to approve');
+    } finally {
+      setApproving(false);
     }
   };
 
@@ -195,7 +211,15 @@ export function WalletTopUpsPanel() {
                   </div>
                   {t.status === 'pending' && (
                     <div className="flex gap-2">
-                      <Button size="sm" variant="outline" className="text-success border-success/30 hover:bg-success/10" onClick={() => handleApprove(t.id)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-success border-success/30 hover:bg-success/10"
+                        onClick={() => {
+                          setApproveDialog({ open: true, topUp: t });
+                          setApproveBankLineId(null);
+                        }}
+                      >
                         <CheckCircle className="w-4 h-4 mr-1" />Approve
                       </Button>
                       <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10" onClick={() => { setRejectDialog({ open: true, id: t.id }); setRemarks(''); }}>
@@ -253,6 +277,58 @@ export function WalletTopUpsPanel() {
           </div>
         </Card>
       )}
+
+      <Dialog open={approveDialog.open} onOpenChange={(open) => { setApproveDialog({ open, topUp: open ? approveDialog.topUp : null }); if (!open) setApproveBankLineId(null); }}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Approve Wallet Top-Up</DialogTitle>
+          </DialogHeader>
+          {approveDialog.topUp && (
+            <div className="space-y-4 py-2">
+              <div className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Study Center:</span>
+                  <span className="font-semibold text-foreground">{getCenterName(approveDialog.topUp)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Amount:</span>
+                  <span className="font-bold text-foreground">₹{approveDialog.topUp.amount.toLocaleString('en-IN')}</span>
+                </div>
+                {approveDialog.topUp.referenceNumber && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Reference:</span>
+                    <span className="font-mono text-foreground">{approveDialog.topUp.referenceNumber}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Requested On:</span>
+                  <span className="text-foreground">{new Date(approveDialog.topUp.createdAt).toLocaleDateString()}</span>
+                </div>
+              </div>
+
+              <BankLineLinkBox
+                amount={Number(approveDialog.topUp.amount) || 0}
+                date={String(approveDialog.topUp.createdAt || '').slice(0, 10)}
+                direction="in"
+                selectedId={approveBankLineId}
+                onSelect={setApproveBankLineId}
+                disabled={approving}
+              />
+            </div>
+          )}
+          <DialogFooter className="flex-wrap gap-2">
+            <Button variant="outline" onClick={() => { setApproveDialog({ open: false, topUp: null }); setApproveBankLineId(null); }} disabled={approving}>
+              Cancel
+            </Button>
+            <Button variant="secondary" onClick={() => handleConfirmApprove(false)} disabled={approving}>
+              Record without linking
+            </Button>
+            <Button onClick={() => handleConfirmApprove(true)} disabled={approving || !approveBankLineId}>
+              {approving ? 'Approving...' : 'Record and link'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={rejectDialog.open} onOpenChange={o => setRejectDialog(d => ({ ...d, open: o }))}>
         <DialogContent>

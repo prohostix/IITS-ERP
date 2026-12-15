@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { BankAllocationError, linkPaymentInTx } from '../services/bankAllocations.js';
 import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPermissions.js';
 
 export const getWalletTopUps = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -39,29 +40,79 @@ export const approveWalletTopUp = asyncHandler(async (req: AuthRequest, res: Res
     where: { id: req.params.id }
   });
 
-  if (!topUp || topUp.status !== 'pending') {
+  if (!topUp || topUp.status !== 'pending' || (req.user.organizationId && topUp.organizationId !== req.user.organizationId)) {
     res.status(404).json({ success: false, message: 'Top-up request invalid or not pending' });
     return;
   }
 
-  // Update wallet and mark top-up as approved in a transaction
-  const [updatedTopUp, wallet] = await prisma.$transaction([
-    prisma.walletTopUp.update({
-      where: { id: topUp.id },
-      data: {
-        status: 'approved',
-        verifiedBy: req.user.id,
-        verifiedAt: new Date(),
-      }
-    }),
-    prisma.studyCenterWallet.upsert({
-      where: { studyCenterId: topUp.studyCenterId },
-      create: { studyCenterId: topUp.studyCenterId, balance: topUp.amount, organizationId: req.user.organizationId as any },
-      update: { balance: { increment: topUp.amount } }
-    })
-  ]);
+  const rawBankId = req.body?.bankTransactionId;
+  const cleanBankId = typeof rawBankId === 'string' && rawBankId.trim() ? rawBankId.trim() : null;
 
-  res.status(200).json({ success: true, data: { topUp: updatedTopUp, wallet } });
+  if (!cleanBankId) {
+    // Update wallet and mark top-up as approved in a transaction
+    const [updatedTopUp, wallet] = await prisma.$transaction([
+      prisma.walletTopUp.update({
+        where: { id: topUp.id },
+        data: {
+          status: 'approved',
+          verifiedBy: req.user.id,
+          verifiedAt: new Date(),
+        }
+      }),
+      prisma.studyCenterWallet.upsert({
+        where: { studyCenterId: topUp.studyCenterId },
+        create: { studyCenterId: topUp.studyCenterId, balance: topUp.amount, organizationId: req.user.organizationId as any },
+        update: { balance: { increment: topUp.amount } }
+      })
+    ]);
+
+    res.status(200).json({ success: true, data: { topUp: updatedTopUp, wallet } });
+    return;
+  }
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedTopUp = await tx.walletTopUp.update({
+        where: { id: topUp.id },
+        data: {
+          status: 'approved',
+          verifiedBy: req.user.id,
+          verifiedAt: new Date(),
+        },
+      });
+      const wallet = await tx.studyCenterWallet.upsert({
+        where: { studyCenterId: topUp.studyCenterId },
+        create: { studyCenterId: topUp.studyCenterId, balance: topUp.amount, organizationId: req.user.organizationId as any },
+        update: { balance: { increment: topUp.amount } },
+      });
+      const linked = await linkPaymentInTx(tx, {
+        organizationId: topUp.organizationId,
+        userId: req.user.id,
+        bankTransactionId: cleanBankId,
+        erpType: 'wallet_topup',
+        erpId: updatedTopUp.id,
+        knownErpRecord: {
+          id: updatedTopUp.id,
+          amount: Number(updatedTopUp.amount),
+          reference: updatedTopUp.referenceNumber || null,
+          direction: 'in',
+        },
+      });
+      return { topUp: updatedTopUp, wallet, bankLineTotals: linked.totals };
+    });
+
+    res.status(200).json({
+      success: true,
+      data: { topUp: result.topUp, wallet: result.wallet },
+      bankLineTotals: result.bankLineTotals,
+    });
+  } catch (err) {
+    if (err instanceof BankAllocationError) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
+    throw err;
+  }
 });
 
 export const rejectWalletTopUp = asyncHandler(async (req: AuthRequest, res: Response) => {

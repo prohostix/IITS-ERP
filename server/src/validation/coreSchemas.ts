@@ -464,6 +464,7 @@ export const recordReceiptSchema = z
     referenceNo: optNullableStr,
     remarks: optNullableStr,
     receiptDate: dateVal,
+    bankTransactionId: optNullableStr,
   })
   .strict();
 

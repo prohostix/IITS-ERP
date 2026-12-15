@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { BankLineLinkBox } from '@/components/bank/BankLineLinkBox';
 
 export function FinanceStudentPaymentLogsPanel({ onViewLedger }: { onViewLedger?: (studentId: string) => void } = {}) {
   const [logs, setLogs] = useState<any[]>([]);
@@ -57,16 +58,74 @@ export function FinanceStudentPaymentLogsPanel({ onViewLedger }: { onViewLedger?
     }
   };
 
-  const handleRecordReceipt = async () => {
-    if (!receiptDialog.enrId) return;
+  const [selectedBankLineId, setSelectedBankLineId] = useState<string | null>(null);
+  const [submittingReceipt, setSubmittingReceipt] = useState(false);
+  const [receiptBankLinks, setReceiptBankLinks] = useState<Record<string, { linked: boolean; reference?: string | null; description?: string | null }>>({});
+  const [linkDialog, setLinkDialog] = useState<{ open: boolean; receipt: any | null }>({ open: false, receipt: null });
+  const [linkSelectedLineId, setLinkSelectedLineId] = useState<string | null>(null);
+  const [linkingExisting, setLinkingExisting] = useState(false);
+
+  const loadReceiptBankLink = async (receiptId: string) => {
     try {
-      await api.post(`/finance/student-payments/${receiptDialog.enrId}/receipt`, receiptForm);
-      toast.success('Receipt recorded successfully');
+      const res = await api.get(`/finance/bank-reconciliation/payments/student_receipt/${receiptId}/line`);
+      const info = res.data?.data;
+      setReceiptBankLinks((prev) => ({
+        ...prev,
+        [receiptId]: info?.linked
+          ? { linked: true, reference: info.reference || info.description || 'Linked', description: info.description }
+          : { linked: false },
+      }));
+    } catch {
+      // non-fatal
+    }
+  };
+
+  useEffect(() => {
+    const receiptIds = logs.flatMap((l: any) => (l.receipts || []).map((r: any) => r.id)).filter(Boolean);
+    const missing = receiptIds.filter((id: string) => !(id in receiptBankLinks));
+    if (missing.length === 0) return;
+    missing.slice(0, 30).forEach((id: string) => {
+      loadReceiptBankLink(id);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [logs]);
+
+  const handleLinkExistingReceipt = async () => {
+    if (!linkDialog.receipt || !linkSelectedLineId) return;
+    setLinkingExisting(true);
+    try {
+      await api.post(`/finance/bank-reconciliation/lines/${linkSelectedLineId}/allocations`, {
+        erpType: 'student_receipt',
+        erpId: linkDialog.receipt.id,
+      });
+      toast.success('Receipt linked to bank statement line');
+      await loadReceiptBankLink(linkDialog.receipt.id);
+      setLinkDialog({ open: false, receipt: null });
+      setLinkSelectedLineId(null);
+    } catch (e: any) {
+      toast.error(e.response?.data?.message || 'Failed to link bank line');
+    } finally {
+      setLinkingExisting(false);
+    }
+  };
+
+  const handleRecordReceipt = async (linkBank = false) => {
+    if (!receiptDialog.enrId) return;
+    setSubmittingReceipt(true);
+    try {
+      const payload = linkBank && selectedBankLineId
+        ? { ...receiptForm, bankTransactionId: selectedBankLineId }
+        : receiptForm;
+      await api.post(`/finance/student-payments/${receiptDialog.enrId}/receipt`, payload);
+      toast.success(linkBank && selectedBankLineId ? 'Receipt recorded and linked to bank statement' : 'Receipt recorded successfully');
       setReceiptDialog({ open: false, enrId: null });
+      setSelectedBankLineId(null);
       setReceiptForm({ amount: '', paymentMode: 'Bank Transfer', referenceNo: '', remarks: '', receiptDate: new Date().toISOString().split('T')[0] });
       fetchLogs();
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Failed to record receipt');
+    } finally {
+      setSubmittingReceipt(false);
     }
   };
 
@@ -289,19 +348,42 @@ export function FinanceStudentPaymentLogsPanel({ onViewLedger }: { onViewLedger?
                           ))}
 
                           {/* Receipts */}
-                          {log.receipts?.map((receipt: any) => (
-                            <div key={receipt.id} className="bg-green-50/50 border border-green-100 rounded-xl p-4 shadow-sm">
+                          {log.receipts?.map((receipt: any) => {
+                            const bankLink = receiptBankLinks[receipt.id];
+                            return (
+                            <div key={receipt.id} className="bg-green-50/50 dark:bg-emerald-950/20 border border-green-100 dark:border-emerald-800/40 rounded-xl p-4 shadow-sm">
                               <div className="flex justify-between items-start mb-3">
-                                <Badge variant="outline" className="bg-white text-green-600 uppercase text-[10px] tracking-wider border-green-200">Receipt</Badge>
-                                <span className="text-[10px] text-slate-400">{new Date(receipt.receiptDate).toLocaleDateString()}</span>
+                                <Badge variant="outline" className="bg-card text-emerald-700 dark:text-emerald-300 uppercase text-[10px] tracking-wider border-emerald-200 dark:border-emerald-800">Receipt</Badge>
+                                <span className="text-[10px] text-muted-foreground">{new Date(receipt.receiptDate).toLocaleDateString()}</span>
                               </div>
                               <div className="space-y-2 text-sm">
-                                <div className="flex justify-between"><span className="text-slate-500">Received:</span><span className="font-semibold text-green-700">₹{receipt.amount?.toLocaleString()}</span></div>
-                                <div className="flex justify-between"><span className="text-slate-500">Mode:</span><span className="text-slate-700 truncate ml-2">{receipt.paymentMode}</span></div>
-                                {receipt.referenceNo && <div className="flex justify-between"><span className="text-slate-500">Ref:</span><span className="text-slate-700 truncate ml-2 text-xs">{receipt.referenceNo}</span></div>}
+                                <div className="flex justify-between"><span className="text-muted-foreground">Received:</span><span className="font-semibold text-emerald-700 dark:text-emerald-300">₹{receipt.amount?.toLocaleString()}</span></div>
+                                <div className="flex justify-between"><span className="text-muted-foreground">Mode:</span><span className="text-foreground truncate ml-2">{receipt.paymentMode}</span></div>
+                                {receipt.referenceNo && <div className="flex justify-between"><span className="text-muted-foreground">Ref:</span><span className="text-foreground truncate ml-2 text-xs">{receipt.referenceNo}</span></div>}
+                                <div className="flex items-center justify-between pt-2 mt-1 border-t border-border/50">
+                                  <span className="text-xs text-muted-foreground">Bank statement:</span>
+                                  {bankLink?.linked ? (
+                                    <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 font-mono max-w-[140px] truncate">
+                                      {bankLink.reference}
+                                    </Badge>
+                                  ) : (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-6 px-2 text-[11px]"
+                                      onClick={() => {
+                                        setLinkDialog({ open: true, receipt });
+                                        setLinkSelectedLineId(null);
+                                      }}
+                                    >
+                                      Link bank line
+                                    </Button>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -314,8 +396,8 @@ export function FinanceStudentPaymentLogsPanel({ onViewLedger }: { onViewLedger?
       </Card>
 
       {/* Record Receipt Dialog */}
-      <Dialog open={receiptDialog.open} onOpenChange={(val) => setReceiptDialog({ ...receiptDialog, open: val })}>
-        <DialogContent>
+      <Dialog open={receiptDialog.open} onOpenChange={(val) => { setReceiptDialog({ ...receiptDialog, open: val }); if (!val) setSelectedBankLineId(null); }}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Record Receipt</DialogTitle>
           </DialogHeader>
@@ -348,10 +430,59 @@ export function FinanceStudentPaymentLogsPanel({ onViewLedger }: { onViewLedger?
               <Label>Remarks</Label>
               <Input value={receiptForm.remarks} onChange={e => setReceiptForm({...receiptForm, remarks: e.target.value})} />
             </div>
+            <BankLineLinkBox
+              amount={Number(receiptForm.amount) || 0}
+              date={receiptForm.receiptDate}
+              direction="in"
+              selectedId={selectedBankLineId}
+              onSelect={setSelectedBankLineId}
+              disabled={submittingReceipt}
+            />
           </div>
+          <DialogFooter className="flex-wrap gap-2">
+            <Button variant="outline" onClick={() => { setReceiptDialog({ open: false, enrId: null }); setSelectedBankLineId(null); }} disabled={submittingReceipt}>
+              Cancel
+            </Button>
+            <Button variant="secondary" onClick={() => handleRecordReceipt(false)} disabled={submittingReceipt}>
+              Record without linking
+            </Button>
+            <Button onClick={() => handleRecordReceipt(true)} disabled={submittingReceipt || !selectedBankLineId}>
+              {submittingReceipt ? 'Saving...' : 'Record and link'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Link Existing Receipt to Bank Line Dialog */}
+      <Dialog open={linkDialog.open} onOpenChange={(val) => { setLinkDialog({ open: val, receipt: val ? linkDialog.receipt : null }); if (!val) setLinkSelectedLineId(null); }}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Link Receipt to Bank Statement Line</DialogTitle>
+          </DialogHeader>
+          {linkDialog.receipt && (
+            <div className="space-y-4 py-2">
+              <div className="rounded-lg border bg-muted/30 p-3 text-xs flex flex-wrap gap-4">
+                <span>Amount: <strong>₹{Number(linkDialog.receipt.amount || 0).toLocaleString('en-IN')}</strong></span>
+                <span>Date: <strong>{new Date(linkDialog.receipt.receiptDate).toLocaleDateString()}</strong></span>
+                {linkDialog.receipt.referenceNo && <span>Ref: <strong className="font-mono">{linkDialog.receipt.referenceNo}</strong></span>}
+              </div>
+              <BankLineLinkBox
+                amount={Number(linkDialog.receipt.amount) || 0}
+                date={String(linkDialog.receipt.receiptDate || '').slice(0, 10)}
+                direction="in"
+                selectedId={linkSelectedLineId}
+                onSelect={setLinkSelectedLineId}
+                disabled={linkingExisting}
+              />
+            </div>
+          )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setReceiptDialog({ open: false, enrId: null })}>Cancel</Button>
-            <Button onClick={handleRecordReceipt}>Save Receipt</Button>
+            <Button variant="outline" onClick={() => setLinkDialog({ open: false, receipt: null })} disabled={linkingExisting}>
+              Cancel
+            </Button>
+            <Button onClick={handleLinkExistingReceipt} disabled={linkingExisting || !linkSelectedLineId}>
+              {linkingExisting ? 'Linking...' : 'Link bank line'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

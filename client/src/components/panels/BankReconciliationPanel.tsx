@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { Fragment, useState, useEffect, useCallback } from 'react';
 import {
   Upload,
   Download,
@@ -10,6 +10,10 @@ import {
   Search,
   FileSpreadsheet,
   Loader2,
+  ChevronDown,
+  ChevronRight,
+  Plus,
+  RotateCcw,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -49,23 +53,69 @@ interface BankTransactionRow {
   debit: number;
   credit: number;
   balanceAfter: number | null;
-  matchStatus: 'unmatched' | 'matched' | 'ignored';
+  matchStatus: 'unmatched' | 'partial' | 'matched' | 'ignored';
   erpType: string | null;
   erpId: string | null;
   erpAmount: number | null;
   matchedReference: string | null;
   matchedAt: string | null;
   remarks: string | null;
+  allocated?: number;
+  remaining?: number;
+  writeOffAmount?: number | null;
+  writeOffReason?: string | null;
+  writeOffAt?: string | null;
+  linkedPaymentsCount?: number;
+}
+
+interface AllocationDetail {
+  id: string;
+  erpType: string;
+  erpId: string;
+  amount: number;
+  typeLabel: string;
+  reference: string | null;
+  paymentFor: string;
+  date: string | null;
+  notes: string | null;
+  isLegacy?: boolean;
+}
+
+interface LineDetailState {
+  allocations: AllocationDetail[];
+  totals: {
+    lineAmount: number;
+    allocated: number;
+    writeOff: number;
+    remaining: number;
+    state: string;
+  };
+  writeOffReason?: string | null;
+}
+
+interface PaymentPickerCandidate {
+  erpType: 'student_receipt' | 'wallet_topup';
+  erpId: string;
+  typeLabel: string;
+  reference: string | null;
+  paymentFor: string;
+  date: string;
+  amount: number;
+  exceedsRemaining: boolean;
+  disabledReason: string | null;
 }
 
 interface Totals {
   credit: number;
   debit: number;
   matchedCount: number;
+  partialCount?: number;
   unmatchedCount: number;
   ignoredCount: number;
   matchedAmount: number;
+  partialAmount?: number;
   unmatchedAmount: number;
+  writtenOffAmount?: number;
 }
 
 interface CandidateItem {
@@ -110,11 +160,13 @@ function formatMoney(n: number | null | undefined): string {
 function statusBadgeClass(status: string): string {
   switch (status) {
     case 'matched':
-      return 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30';
+      return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
+    case 'partial':
+      return 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30';
     case 'ignored':
-      return 'bg-slate-500/15 text-slate-700 border-slate-500/30';
+      return 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30';
     default:
-      return 'bg-amber-500/15 text-amber-700 border-amber-500/30';
+      return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
   }
 }
 
@@ -141,7 +193,7 @@ export function BankReconciliationPanel() {
   const defaults = getDefaultDateRange();
   const [fromDate, setFromDate] = useState(defaults.from);
   const [toDate, setToDate] = useState(defaults.to);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'unmatched' | 'matched' | 'ignored'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'unmatched' | 'partial' | 'matched' | 'ignored'>('all');
   const [page, setPage] = useState(1);
 
   const [rows, setRows] = useState<BankTransactionRow[]>([]);
@@ -149,13 +201,37 @@ export function BankReconciliationPanel() {
     credit: 0,
     debit: 0,
     matchedCount: 0,
+    partialCount: 0,
     unmatchedCount: 0,
     ignoredCount: 0,
     matchedAmount: 0,
+    partialAmount: 0,
     unmatchedAmount: 0,
+    writtenOffAmount: 0,
   });
   const [pagination, setPagination] = useState({ page: 1, limit: 50, total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(false);
+
+  // Expanded row allocations & multi-payment picker state
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+  const [lineDetails, setLineDetails] = useState<Record<string, LineDetailState>>({});
+  const [lineDetailLoading, setLineDetailLoading] = useState<string | null>(null);
+  const [unlinkingKey, setUnlinkingKey] = useState<string | null>(null);
+
+  // Add Payments picker dialog
+  const [addPaymentRow, setAddPaymentRow] = useState<BankTransactionRow | null>(null);
+  const [pickerSearch, setPickerSearch] = useState('');
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const [pickerItems, setPickerItems] = useState<PaymentPickerCandidate[]>([]);
+  const [pickerRemaining, setPickerRemaining] = useState(0);
+  const [pickerSelected, setPickerSelected] = useState<Record<string, PaymentPickerCandidate>>({});
+  const [pickerSubmitting, setPickerSubmitting] = useState(false);
+
+  // Close with difference dialog
+  const [closeDiffRow, setCloseDiffRow] = useState<BankTransactionRow | null>(null);
+  const [closeDiffReason, setCloseDiffReason] = useState('');
+  const [closeDiffSubmitting, setCloseDiffSubmitting] = useState(false);
+  const [reopeningId, setReopeningId] = useState<string | null>(null);
 
   // Upload statement dialog state
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -183,6 +259,135 @@ export function BankReconciliationPanel() {
   // Ignore dialog state
   const [ignoringRow, setIgnoringRow] = useState<BankTransactionRow | null>(null);
   const [ignoreRemarks, setIgnoreRemarks] = useState('');
+
+  const loadLineDetail = useCallback(async (lineId: string) => {
+    setLineDetailLoading(lineId);
+    try {
+      const res = await api.get(`/finance/bank-reconciliation/lines/${lineId}`);
+      const d = res.data?.data;
+      if (d) {
+        setLineDetails((prev) => ({
+          ...prev,
+          [lineId]: {
+            allocations: d.allocations || [],
+            totals: d.totals,
+            writeOffReason: d.line?.writeOffReason || null,
+          },
+        }));
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to load bank line allocations');
+    } finally {
+      setLineDetailLoading(null);
+    }
+  }, []);
+
+  const toggleExpandRow = (rowId: string) => {
+    if (expandedRowId === rowId) {
+      setExpandedRowId(null);
+      return;
+    }
+    setExpandedRowId(rowId);
+    loadLineDetail(rowId);
+  };
+
+  const fetchPickerCandidates = async (lineId: string, q = '') => {
+    setPickerLoading(true);
+    try {
+      const res = await api.get(`/finance/bank-reconciliation/lines/${lineId}/payment-candidates`, {
+        params: q ? { q } : {},
+      });
+      setPickerItems(res.data?.data || []);
+      setPickerRemaining(Number(res.data?.totals?.remaining || 0));
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to load payment candidates');
+    } finally {
+      setPickerLoading(false);
+    }
+  };
+
+  const openAddPaymentsPicker = (row: BankTransactionRow) => {
+    setAddPaymentRow(row);
+    setPickerSearch('');
+    setPickerSelected({});
+    fetchPickerCandidates(row.id, '');
+  };
+
+  const selectedPickerTotal = Object.values(pickerSelected).reduce((s, item) => s + Number(item.amount || 0), 0);
+
+  const handleConfirmAddPayments = async () => {
+    if (!addPaymentRow) return;
+    const chosen = Object.values(pickerSelected);
+    if (chosen.length === 0) return;
+    setPickerSubmitting(true);
+    try {
+      for (const item of chosen) {
+        await api.post(`/finance/bank-reconciliation/lines/${addPaymentRow.id}/allocations`, {
+          erpType: item.erpType,
+          erpId: item.erpId,
+        });
+      }
+      toast.success(`Linked ${chosen.length} payment(s) to bank line`);
+      const targetId = addPaymentRow.id;
+      setAddPaymentRow(null);
+      setPickerSelected({});
+      await Promise.all([fetchTransactions(page), loadLineDetail(targetId)]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to link selected payments');
+    } finally {
+      setPickerSubmitting(false);
+    }
+  };
+
+  const handleUnlinkOne = async (lineId: string, allocationId: string) => {
+    const key = `${lineId}:${allocationId}`;
+    setUnlinkingKey(key);
+    try {
+      await api.post(`/finance/bank-reconciliation/lines/${lineId}/allocations/${allocationId}/unlink`);
+      toast.success('Payment unlinked from bank line');
+      await Promise.all([fetchTransactions(page), loadLineDetail(lineId)]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to unlink payment');
+    } finally {
+      setUnlinkingKey(null);
+    }
+  };
+
+  const handleConfirmCloseDiff = async () => {
+    if (!closeDiffRow) return;
+    if (closeDiffReason.trim().length < 5) {
+      toast.error('Please enter a reason of at least 5 characters');
+      return;
+    }
+    setCloseDiffSubmitting(true);
+    try {
+      await api.post(`/finance/bank-reconciliation/lines/${closeDiffRow.id}/close-with-difference`, {
+        reason: closeDiffReason.trim(),
+      });
+      toast.success('Bank line closed with write-off difference');
+      const id = closeDiffRow.id;
+      setCloseDiffRow(null);
+      setCloseDiffReason('');
+      await Promise.all([fetchTransactions(page), loadLineDetail(id)]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to close line');
+    } finally {
+      setCloseDiffSubmitting(false);
+    }
+  };
+
+  const handleReopenLine = async (row: BankTransactionRow) => {
+    setReopeningId(row.id);
+    try {
+      await api.post(`/finance/bank-reconciliation/lines/${row.id}/reopen`);
+      toast.success('Bank line reopened');
+      await Promise.all([fetchTransactions(page), loadLineDetail(row.id)]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to reopen line');
+    } finally {
+      setReopeningId(null);
+    }
+  };
   const [ignoreSubmitting, setIgnoreSubmitting] = useState(false);
 
   const fetchTransactions = useCallback(
@@ -438,7 +643,7 @@ export function BankReconciliationPanel() {
               <Label className="text-xs">Status</Label>
               <Select
                 value={statusFilter}
-                onValueChange={(v: 'all' | 'unmatched' | 'matched' | 'ignored') => setStatusFilter(v)}
+                onValueChange={(v: 'all' | 'unmatched' | 'partial' | 'matched' | 'ignored') => setStatusFilter(v)}
               >
                 <SelectTrigger className="h-9 w-40 text-xs">
                   <SelectValue />
@@ -446,6 +651,7 @@ export function BankReconciliationPanel() {
                 <SelectContent>
                   <SelectItem value="all">All</SelectItem>
                   <SelectItem value="unmatched">Unmatched</SelectItem>
+                  <SelectItem value="partial">Partial</SelectItem>
                   <SelectItem value="matched">Matched</SelectItem>
                   <SelectItem value="ignored">Ignored</SelectItem>
                 </SelectContent>
@@ -466,17 +672,17 @@ export function BankReconciliationPanel() {
       </Card>
 
       {/* Summary Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground font-medium">Total Credits (In)</p>
-            <p className="text-lg font-bold text-emerald-700 mt-1">{formatMoney(totals.credit)}</p>
+            <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400 mt-1">{formatMoney(totals.credit)}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground font-medium">Total Debits (Out)</p>
-            <p className="text-lg font-bold text-rose-700 mt-1">{formatMoney(totals.debit)}</p>
+            <p className="text-lg font-bold text-rose-700 dark:text-rose-400 mt-1">{formatMoney(totals.debit)}</p>
           </CardContent>
         </Card>
         <Card>
@@ -487,16 +693,44 @@ export function BankReconciliationPanel() {
         </Card>
         <Card>
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground font-medium">Unmatched ({totals.unmatchedCount})</p>
-            <p className="text-lg font-bold text-amber-700 mt-1">{formatMoney(totals.unmatchedAmount)}</p>
+            <p className="text-xs text-muted-foreground font-medium">Partial ({totals.partialCount || 0})</p>
+            <p className="text-lg font-bold text-blue-700 dark:text-blue-400 mt-1">{formatMoney(totals.partialAmount || 0)}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground font-medium">Ignored Lines</p>
-            <p className="text-lg font-bold text-muted-foreground mt-1">{totals.ignoredCount}</p>
+            <p className="text-xs text-muted-foreground font-medium">Unmatched ({totals.unmatchedCount})</p>
+            <p className="text-lg font-bold text-amber-700 dark:text-amber-400 mt-1">{formatMoney(totals.unmatchedAmount)}</p>
           </CardContent>
         </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground font-medium">Written Off / Ignored</p>
+            <p className="text-lg font-bold text-muted-foreground mt-1">{formatMoney(totals.writtenOffAmount || 0)}</p>
+            <p className="text-[11px] text-muted-foreground">{totals.ignoredCount} ignored</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Legend */}
+      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground px-1">
+        <span className="font-medium text-foreground">Status legend:</span>
+        <span className="inline-flex items-center gap-1">
+          <Badge variant="outline" className={cn('text-[10px]', statusBadgeClass('unmatched'))}>Unmatched</Badge>
+          No payments linked
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Badge variant="outline" className={cn('text-[10px]', statusBadgeClass('partial'))}>Partial</Badge>
+          Partly allocated (remaining &gt; 0)
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Badge variant="outline" className={cn('text-[10px]', statusBadgeClass('matched'))}>Matched</Badge>
+          Fully allocated or closed with write-off
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Badge variant="outline" className={cn('text-[10px]', statusBadgeClass('ignored'))}>Ignored</Badge>
+          Non-ERP bank entry
+        </span>
       </div>
 
       {/* Transactions Table */}
@@ -513,13 +747,16 @@ export function BankReconciliationPanel() {
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="border-b bg-muted/40 text-left text-muted-foreground">
+                    <th className="py-2.5 px-2 w-7" />
                     <th className="py-2.5 px-2 font-semibold">Date</th>
                     <th className="py-2.5 px-2 font-semibold">Description</th>
                     <th className="py-2.5 px-2 font-semibold">Reference</th>
                     <th className="py-2.5 px-2 font-semibold text-right">Debit</th>
                     <th className="py-2.5 px-2 font-semibold text-right">Credit</th>
+                    <th className="py-2.5 px-2 font-semibold text-right">Allocated</th>
+                    <th className="py-2.5 px-2 font-semibold text-right">Remaining</th>
                     <th className="py-2.5 px-2 font-semibold">Status</th>
-                    <th className="py-2.5 px-2 font-semibold">Matched ERP</th>
+                    <th className="py-2.5 px-2 font-semibold">Linked payments</th>
                     <th className="py-2.5 px-2 font-semibold">Remarks</th>
                     {canWrite && (
                       <th className="py-2.5 px-2 font-semibold text-right sticky right-0 z-10 bg-card shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]">
@@ -530,21 +767,48 @@ export function BankReconciliationPanel() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.id} className="group border-b last:border-b-0 hover:bg-muted/30">
+                  {rows.map((row) => {
+                    const isExpanded = expandedRowId === row.id;
+                    const detail = lineDetails[row.id];
+                    const lineAmt = row.credit > 0 ? row.credit : row.debit;
+                    const allocated = row.allocated ?? 0;
+                    const remaining = row.remaining ?? Math.max(0, lineAmt - allocated - Number(row.writeOffAmount || 0));
+                    const linkedCount = row.linkedPaymentsCount ?? (row.erpType && row.erpId ? 1 : 0);
+                    const hasWriteOff = Number(row.writeOffAmount || 0) > 0.01;
+                    const colCount = canWrite ? 12 : 11;
+
+                    return (
+                    <Fragment key={row.id}>
+                    <tr className="group border-b last:border-b-0 hover:bg-muted/30">
+                      <td className="py-2.5 px-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandRow(row.id)}
+                          className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+                          title={isExpanded ? 'Collapse allocations' : 'Expand allocations'}
+                        >
+                          {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                        </button>
+                      </td>
                       <td className="py-2.5 px-2 whitespace-nowrap">{formatDateDMY(row.txnDate)}</td>
-                      <td className="py-2.5 px-2 max-w-[260px]">
+                      <td className="py-2.5 px-2 max-w-[240px]">
                         <div className="font-medium break-words">{row.description}</div>
                         {row.bankAccountLabel && (
                           <div className="text-[10px] text-muted-foreground">{row.bankAccountLabel}</div>
                         )}
                       </td>
                       <td className="py-2.5 px-2 font-mono text-[11px]">{row.reference || '—'}</td>
-                      <td className="py-2.5 px-2 text-right font-medium text-rose-700 whitespace-nowrap">
+                      <td className="py-2.5 px-2 text-right font-medium text-rose-700 dark:text-rose-400 whitespace-nowrap">
                         {row.debit > 0 ? formatMoney(row.debit) : '—'}
                       </td>
-                      <td className="py-2.5 px-2 text-right font-medium text-emerald-700 whitespace-nowrap">
+                      <td className="py-2.5 px-2 text-right font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                         {row.credit > 0 ? formatMoney(row.credit) : '—'}
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-medium whitespace-nowrap">
+                        {allocated > 0 ? formatMoney(allocated) : '—'}
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-medium whitespace-nowrap">
+                        {row.matchStatus === 'ignored' ? '—' : formatMoney(remaining)}
                       </td>
                       <td className="py-2.5 px-2">
                         <Badge variant="outline" className={cn('text-[10px] capitalize', statusBadgeClass(row.matchStatus))}>
@@ -552,25 +816,44 @@ export function BankReconciliationPanel() {
                         </Badge>
                       </td>
                       <td className="py-2.5 px-2">
-                        {row.matchStatus === 'matched' ? (
-                          <div>
-                            <div className="font-medium">{erpTypeLabel(row.erpType)}</div>
-                            <div className="text-[10px] text-muted-foreground font-mono">
-                              {row.matchedReference || row.erpId?.slice(0, 8) || '—'}
+                        {linkedCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleExpandRow(row.id)}
+                            className="text-left hover:underline"
+                          >
+                            <div className="font-medium text-primary">
+                              {linkedCount === 1 ? erpTypeLabel(row.erpType) : `${linkedCount} payments`}
                             </div>
-                          </div>
+                            <div className="text-[10px] text-muted-foreground font-mono">
+                              {row.matchedReference || (linkedCount === 1 ? row.erpId?.slice(0, 8) : 'Click to inspect')}
+                            </div>
+                          </button>
+                        ) : hasWriteOff ? (
+                          <span className="text-[11px] text-muted-foreground">Written off ({formatMoney(row.writeOffAmount)})</span>
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className="py-2.5 px-2 max-w-[180px] break-words text-muted-foreground">
-                        {row.remarks || '—'}
+                      <td className="py-2.5 px-2 max-w-[160px] break-words text-muted-foreground">
+                        {row.writeOffReason ? `Write-off: ${row.writeOffReason}` : row.remarks || '—'}
                       </td>
                       {canWrite && (
                         <td className="py-2.5 px-2 text-right whitespace-nowrap sticky right-0 z-[1] bg-card shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]">
                           <span aria-hidden className="pointer-events-none absolute inset-0 bg-muted/30 opacity-0 group-hover:opacity-100" />
                           <div className="relative inline-flex items-center gap-1">
-                            {row.matchStatus !== 'matched' && (
+                            {row.matchStatus !== 'matched' && row.matchStatus !== 'ignored' && row.credit > 0 && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-xs gap-1"
+                                onClick={() => openAddPaymentsPicker(row)}
+                              >
+                                <Plus className="w-3 h-3" />
+                                Add payment
+                              </Button>
+                            )}
+                            {row.matchStatus === 'unmatched' && (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -581,7 +864,19 @@ export function BankReconciliationPanel() {
                                 Match
                               </Button>
                             )}
-                            {row.matchStatus === 'matched' && (
+                            {hasWriteOff && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-xs gap-1"
+                                disabled={reopeningId === row.id}
+                                onClick={() => handleReopenLine(row)}
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                Reopen
+                              </Button>
+                            )}
+                            {(row.matchStatus === 'matched' || row.matchStatus === 'partial') && !hasWriteOff && (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -610,7 +905,135 @@ export function BankReconciliationPanel() {
                         </td>
                       )}
                     </tr>
-                  ))}
+
+                    {isExpanded && (
+                      <tr className="border-b bg-muted/15">
+                        <td colSpan={colCount} className="p-4">
+                          {lineDetailLoading === row.id && !detail ? (
+                            <div className="text-xs text-muted-foreground py-3">Loading allocations...</div>
+                          ) : (
+                            <div className="space-y-3">
+                              {/* Allocation Meter */}
+                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
+                                <div className="flex flex-wrap items-center gap-4 text-xs">
+                                  <span>Bank line: <strong className="text-foreground">{formatMoney(detail?.totals.lineAmount ?? lineAmt)}</strong></span>
+                                  <span>Allocated: <strong className="text-emerald-700 dark:text-emerald-400">{formatMoney(detail?.totals.allocated ?? allocated)}</strong></span>
+                                  {(detail?.totals.writeOff ?? Number(row.writeOffAmount || 0)) > 0.01 && (
+                                    <span>Written off: <strong className="text-amber-700 dark:text-amber-300">{formatMoney(detail?.totals.writeOff ?? Number(row.writeOffAmount || 0))}</strong></span>
+                                  )}
+                                  <span>Remaining: <strong className="text-primary">{formatMoney(detail?.totals.remaining ?? remaining)}</strong></span>
+                                </div>
+                                {canWrite && row.matchStatus !== 'ignored' && (
+                                  <div className="flex items-center gap-2">
+                                    {!hasWriteOff && (detail?.totals.remaining ?? remaining) > 0.01 && row.credit > 0 && (
+                                      <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => openAddPaymentsPicker(row)}>
+                                        <Plus className="w-3 h-3" /> Add payment
+                                      </Button>
+                                    )}
+                                    {!hasWriteOff && (detail?.totals.remaining ?? remaining) > 0.01 && (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 text-xs"
+                                        onClick={() => {
+                                          setCloseDiffRow(row);
+                                          setCloseDiffReason('');
+                                        }}
+                                      >
+                                        Close with difference
+                                      </Button>
+                                    )}
+                                    {hasWriteOff && (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 text-xs gap-1"
+                                        disabled={reopeningId === row.id}
+                                        onClick={() => handleReopenLine(row)}
+                                      >
+                                        <RotateCcw className="w-3 h-3" /> Reopen
+                                      </Button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Progress bar */}
+                              <div className="h-2 rounded-full bg-muted overflow-hidden flex">
+                                <div
+                                  className="h-full bg-emerald-500"
+                                  style={{
+                                    width: `${Math.min(100, Math.round(((detail?.totals.allocated ?? allocated) / Math.max(lineAmt, 1)) * 100))}%`,
+                                  }}
+                                />
+                                {(detail?.totals.writeOff ?? Number(row.writeOffAmount || 0)) > 0.01 && (
+                                  <div
+                                    className="h-full bg-amber-500"
+                                    style={{
+                                      width: `${Math.min(100, Math.round(((detail?.totals.writeOff ?? Number(row.writeOffAmount || 0)) / Math.max(lineAmt, 1)) * 100))}%`,
+                                    }}
+                                  />
+                                )}
+                              </div>
+
+                              {detail?.writeOffReason && (
+                                <p className="text-xs text-amber-700 dark:text-amber-300">
+                                  Closed with write-off reason: <strong>{detail.writeOffReason}</strong>
+                                </p>
+                              )}
+
+                              {/* Allocations Table */}
+                              {(detail?.allocations || []).length === 0 ? (
+                                <p className="text-xs text-muted-foreground">No payments linked to this bank line yet.</p>
+                              ) : (
+                                <div className="rounded-lg border bg-card overflow-x-auto">
+                                  <table className="w-full text-xs">
+                                    <thead>
+                                      <tr className="border-b bg-muted/40 text-left text-muted-foreground">
+                                        <th className="py-2 px-3">Type</th>
+                                        <th className="py-2 px-3">Reference</th>
+                                        <th className="py-2 px-3">Payment for</th>
+                                        <th className="py-2 px-3">Date</th>
+                                        <th className="py-2 px-3 text-right">Amount</th>
+                                        {canWrite && <th className="py-2 px-3 text-right">Action</th>}
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {(detail?.allocations || []).map((a) => (
+                                        <tr key={a.id} className="border-b last:border-b-0">
+                                          <td className="py-2 px-3 font-medium">{a.typeLabel}</td>
+                                          <td className="py-2 px-3 font-mono text-[11px]">{a.reference || '—'}</td>
+                                          <td className="py-2 px-3">{a.paymentFor}</td>
+                                          <td className="py-2 px-3 whitespace-nowrap">{a.date ? formatDateDMY(a.date) : '—'}</td>
+                                          <td className="py-2 px-3 text-right font-semibold">{formatMoney(a.amount)}</td>
+                                          {canWrite && (
+                                            <td className="py-2 px-3 text-right">
+                                              <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-6 px-2 text-xs text-destructive hover:text-destructive"
+                                                disabled={unlinkingKey === `${row.id}:${a.id}`}
+                                                onClick={() => handleUnlinkOne(row.id, a.id)}
+                                              >
+                                                <Unlink className="w-3 h-3 mr-1" />
+                                                Unlink
+                                              </Button>
+                                            </td>
+                                          )}
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -939,6 +1362,167 @@ export function BankReconciliationPanel() {
             <Button size="sm" onClick={handleConfirmIgnore} disabled={ignoreSubmitting}>
               {ignoreSubmitting && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
               Mark Ignored
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Payments Multi-Select Picker Dialog */}
+      <Dialog open={Boolean(addPaymentRow)} onOpenChange={(open) => !open && setAddPaymentRow(null)}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Add Payments to Bank Line</DialogTitle>
+            <DialogDescription>
+              {addPaymentRow
+                ? `${formatDateDMY(addPaymentRow.txnDate)} · ${addPaymentRow.description} · Remaining: ${formatMoney(pickerRemaining)}`
+                : 'Select one or more unlinked student receipts or wallet top-ups.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <Input
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  placeholder="Search student, study center, reference..."
+                  className="pl-8 h-9 text-xs"
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-9 text-xs"
+                onClick={() => addPaymentRow && fetchPickerCandidates(addPaymentRow.id, pickerSearch)}
+                disabled={pickerLoading}
+              >
+                Search
+              </Button>
+            </div>
+
+            {pickerLoading ? (
+              <div className="py-8 text-center text-xs text-muted-foreground">Loading unlinked payments...</div>
+            ) : pickerItems.length === 0 ? (
+              <div className="py-8 text-center text-xs text-muted-foreground">
+                No unlinked student receipts or wallet top-ups found for this line.
+              </div>
+            ) : (
+              <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
+                {pickerItems.map((item) => {
+                  const key = `${item.erpType}:${item.erpId}`;
+                  const checked = Boolean(pickerSelected[key]);
+                  const wouldExceed = !checked && selectedPickerTotal + item.amount > pickerRemaining + 0.01;
+                  const disabled = item.exceedsRemaining || wouldExceed;
+                  const reason = item.exceedsRemaining
+                    ? item.disabledReason
+                    : wouldExceed
+                      ? `Selecting this exceeds remaining ${formatMoney(pickerRemaining)}`
+                      : null;
+
+                  return (
+                    <label
+                      key={key}
+                      className={cn(
+                        'flex items-start gap-2.5 rounded-lg border p-2.5 text-xs',
+                        disabled
+                          ? 'opacity-55 bg-muted/40 border-border/50 cursor-not-allowed'
+                          : checked
+                            ? 'border-primary bg-primary/5 cursor-pointer'
+                            : 'border-border bg-card hover:bg-muted/30 cursor-pointer'
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={disabled}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setPickerSelected((prev) => ({ ...prev, [key]: item }));
+                          } else {
+                            setPickerSelected((prev) => {
+                              const next = { ...prev };
+                              delete next[key];
+                              return next;
+                            });
+                          }
+                        }}
+                        className="mt-0.5 accent-primary"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Badge variant="outline" className="text-[10px]">{item.typeLabel}</Badge>
+                            <span className="font-semibold text-foreground truncate">{item.paymentFor}</span>
+                          </div>
+                          <span className="font-bold text-foreground whitespace-nowrap">{formatMoney(item.amount)}</span>
+                        </div>
+                        <div className="text-[11px] text-muted-foreground flex items-center gap-2 mt-0.5">
+                          <span>{formatDateDMY(item.date)}</span>
+                          {item.reference && <span className="font-mono">Ref: {item.reference}</span>}
+                        </div>
+                        {reason && (
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">{reason}</p>
+                        )}
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <DialogFooter className="flex-row items-center justify-between sm:justify-between gap-2">
+            <div className="text-xs text-muted-foreground">
+              Selected: <strong className="text-foreground">{formatMoney(selectedPickerTotal)}</strong> of{' '}
+              <strong className="text-foreground">{formatMoney(pickerRemaining)}</strong> remaining
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => setAddPaymentRow(null)} disabled={pickerSubmitting}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleConfirmAddPayments}
+                disabled={pickerSubmitting || Object.keys(pickerSelected).length === 0}
+              >
+                {pickerSubmitting && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
+                Confirm &amp; Link ({Object.keys(pickerSelected).length})
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Close With Difference Dialog */}
+      <Dialog open={Boolean(closeDiffRow)} onOpenChange={(open) => !open && setCloseDiffRow(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Close Line With Difference</DialogTitle>
+            <DialogDescription>
+              {closeDiffRow
+                ? `Write off the remaining ${formatMoney(closeDiffRow.remaining ?? 0)} on this bank line. Written-off differences are tracked separately and never added to matched totals.`
+                : 'Provide a reason for writing off the remaining difference.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label className="text-xs">Write-off Reason (at least 5 characters) *</Label>
+            <Input
+              placeholder="e.g. Bank gateway deduction / rounding difference"
+              value={closeDiffReason}
+              onChange={(e) => setCloseDiffReason(e.target.value)}
+              className="h-9 text-xs"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setCloseDiffRow(null)} disabled={closeDiffSubmitting}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleConfirmCloseDiff}
+              disabled={closeDiffSubmitting || closeDiffReason.trim().length < 5}
+            >
+              {closeDiffSubmitting && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
+              Confirm Write-Off
             </Button>
           </DialogFooter>
         </DialogContent>

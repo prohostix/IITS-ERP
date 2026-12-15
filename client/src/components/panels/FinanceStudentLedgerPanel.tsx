@@ -20,6 +20,7 @@ import { MultiSelectFilter } from '@/components/ui/MultiSelectFilter';
 import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/ActiveFilterBar';
 import { usePersistentFilters } from '@/hooks/usePersistentFilters';
 import api from '@/lib/api';
+import { BankLineLinkBox } from '@/components/bank/BankLineLinkBox';
 import { toast } from 'sonner';
 
 export function FinanceStudentLedgerPanel({ initialStudentId }: { initialStudentId?: string } = {}) {
@@ -168,7 +169,9 @@ export function FinanceStudentLedgerPanel({ initialStudentId }: { initialStudent
     }
   };
 
-  const handleRecordReceipt = async () => {
+  const [selectedBankLineId, setSelectedBankLineId] = useState<string | null>(null);
+
+  const handleRecordReceipt = async (linkBank = false) => {
     if (!ledgerData?.student?.enrollmentId) return;
     if (!receiptForm.amount || isNaN(Number(receiptForm.amount)) || Number(receiptForm.amount) <= 0) {
       toast.error('Please enter a valid receipt amount');
@@ -177,9 +180,17 @@ export function FinanceStudentLedgerPanel({ initialStudentId }: { initialStudent
 
     setSubmittingReceipt(true);
     try {
-      await api.post(`/finance/student-payments/${ledgerData.student.enrollmentId}/receipt`, receiptForm);
-      toast.success('Payment receipt recorded and ledger updated');
+      const payload = linkBank && selectedBankLineId
+        ? { ...receiptForm, bankTransactionId: selectedBankLineId }
+        : receiptForm;
+      await api.post(`/finance/student-payments/${ledgerData.student.enrollmentId}/receipt`, payload);
+      toast.success(
+        linkBank && selectedBankLineId
+          ? 'Payment receipt recorded, ledger updated, and linked to bank statement'
+          : 'Payment receipt recorded and ledger updated'
+      );
       setReceiptDialog(false);
+      setSelectedBankLineId(null);
       setReceiptForm({
         amount: '',
         paymentMode: 'Bank Transfer',
@@ -851,8 +862,8 @@ export function FinanceStudentLedgerPanel({ initialStudentId }: { initialStudent
 
         {/* Record Receipt Modal */}
         {receiptDialog && (
-          <Dialog open={receiptDialog} onOpenChange={setReceiptDialog}>
-            <DialogContent className="max-w-md">
+          <Dialog open={receiptDialog} onOpenChange={(open) => { setReceiptDialog(open); if (!open) setSelectedBankLineId(null); }}>
+            <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Record Student Payment Receipt</DialogTitle>
               </DialogHeader>
@@ -937,15 +948,32 @@ export function FinanceStudentLedgerPanel({ initialStudentId }: { initialStudent
                     className="mt-1"
                   />
                 </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setReceiptDialog(false)}>Cancel</Button>
-                <Button
-                  onClick={handleRecordReceipt}
+
+                <BankLineLinkBox
+                  amount={Number(receiptForm.amount) || 0}
+                  date={receiptForm.receiptDate}
+                  direction="in"
+                  selectedId={selectedBankLineId}
+                  onSelect={setSelectedBankLineId}
                   disabled={submittingReceipt}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                />
+              </div>
+              <DialogFooter className="flex-wrap gap-2">
+                <Button variant="outline" onClick={() => { setReceiptDialog(false); setSelectedBankLineId(null); }} disabled={submittingReceipt}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => handleRecordReceipt(false)}
+                  disabled={submittingReceipt}
                 >
-                  {submittingReceipt ? 'Recording...' : 'Record Payment'}
+                  Record without linking
+                </Button>
+                <Button
+                  onClick={() => handleRecordReceipt(true)}
+                  disabled={submittingReceipt || !selectedBankLineId}
+                >
+                  {submittingReceipt ? 'Recording...' : 'Record and link'}
                 </Button>
               </DialogFooter>
             </DialogContent>

@@ -2319,17 +2319,39 @@ model BankTransaction {
   matchedAt       DateTime?
   matchedBy       String?
   remarks         String?
+  writeOffAmount  Float?
+  writeOffReason  String?
+  writeOffAt      DateTime?
+  writeOffBy      String?
   rawRow          Json          @default("{}")
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   statement       BankStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
   organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   matcher         User?         @relation("BankTransactionMatchedBy", fields: [matchedBy], references: [id])
+  allocations     BankTransactionAllocation[]
 
   @@unique([organizationId, rowHash])
   @@index([organizationId, txnDate])
   @@index([statementId])
   @@index([organizationId, matchStatus])
+}
+
+model BankTransactionAllocation {
+  id                String          @id @default(uuid())
+  organizationId    String
+  bankTransactionId String
+  erpType           String
+  erpId             String
+  amount            Float
+  createdBy         String?
+  createdAt         DateTime        @default(now())
+  notes             String?
+  bankTransaction   BankTransaction @relation(fields: [bankTransactionId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, erpType, erpId])
+  @@index([bankTransactionId])
+  @@index([organizationId])
 }
 
 // ---------------------------------------------------------------- referrals

@@ -96,11 +96,21 @@ import {
   ignoreTransaction,
   reportSummary as getBankReconciliationSummary,
   exportReport as exportBankReconciliationReport,
+  getMatchableLines,
+  getLineDetails,
+  getLinePaymentCandidates,
+  addLineAllocation,
+  unlinkLineAllocation,
+  closeLineWithDifference,
+  reopenBankLine,
+  getPaymentLinkedLine,
 } from '../controllers/bankReconciliationController.js';
 import {
   importBodySchema,
   matchBodySchema,
   remarksBodySchema,
+  allocationCreateSchema,
+  closeWithDifferenceSchema,
 } from '../validation/bankReconciliationSchemas.js';
 import {
   getUniversityAccountsAssignments,
@@ -360,6 +370,48 @@ router.get(
   '/bank-reconciliation/report/export',
   authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
   exportBankReconciliationReport
+);
+router.get(
+  '/bank-reconciliation/lines/matchable',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  getMatchableLines
+);
+router.get(
+  '/bank-reconciliation/lines/:id',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  getLineDetails
+);
+router.get(
+  '/bank-reconciliation/lines/:id/payment-candidates',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  getLinePaymentCandidates
+);
+router.post(
+  '/bank-reconciliation/lines/:id/allocations',
+  authorize('finance_admin', 'finance', 'superadmin', 'org_admin'),
+  validateBody(allocationCreateSchema),
+  addLineAllocation
+);
+router.post(
+  '/bank-reconciliation/lines/:id/allocations/:allocationId/unlink',
+  authorize('finance_admin', 'finance', 'superadmin', 'org_admin'),
+  unlinkLineAllocation
+);
+router.post(
+  '/bank-reconciliation/lines/:id/close-with-difference',
+  authorize('finance_admin', 'finance', 'superadmin', 'org_admin'),
+  validateBody(closeWithDifferenceSchema),
+  closeLineWithDifference
+);
+router.post(
+  '/bank-reconciliation/lines/:id/reopen',
+  authorize('finance_admin', 'finance', 'superadmin', 'org_admin'),
+  reopenBankLine
+);
+router.get(
+  '/bank-reconciliation/payments/:erpType/:erpId/line',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  getPaymentLinkedLine
 );
 
 // ─── University Accounts Assignment ───────────────────────────────────────────

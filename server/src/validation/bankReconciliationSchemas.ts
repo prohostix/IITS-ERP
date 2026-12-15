@@ -31,3 +31,17 @@ export const remarksBodySchema = z
     remarks: z.string().trim().max(500).optional(),
   })
   .strict();
+
+export const allocationCreateSchema = z
+  .object({
+    erpType: z.enum(ERP_TYPE_VALUES),
+    erpId: z.string().trim().min(1, 'ERP record ID is required').max(120),
+    notes: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export const closeWithDifferenceSchema = z
+  .object({
+    reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
+  })
+  .strict();

@@ -2,6 +2,7 @@ import { Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { BankAllocationError, linkPaymentInTx } from '../services/bankAllocations.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
 import { getBranchScope, isBranchScopedUser, intersectAllowedIds } from '../utils/branchScope.js';
 import { checkSubAdminSection, resolveEffectiveBranchScope } from '../utils/teamPermissions.js';
@@ -138,7 +139,7 @@ export const getStudentPaymentLogs = asyncHandler(async (req: AuthRequest, res: 
 
 export const recordReceipt = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
-  const { amount, paymentMode, referenceNo, remarks, receiptDate } = req.body;
+  const { amount, paymentMode, referenceNo, remarks, receiptDate, bankTransactionId } = req.body;
 
   if (!amount || amount <= 0) {
     res.status(400);
@@ -154,20 +155,65 @@ export const recordReceipt = asyncHandler(async (req: AuthRequest, res: Response
     throw new Error('Enrollment not found');
   }
 
-  const receipt = await prisma.studentFeeReceipt.create({
-    data: {
-      organizationId: req.user.organizationId,
-      enrollmentId: id,
-      amount: Number(amount),
-      paymentMode,
-      referenceNo,
-      remarks,
-      receiptDate: receiptDate ? new Date(receiptDate) : new Date(),
-      recordedBy: req.user.id
-    }
-  });
+  const cleanBankId = typeof bankTransactionId === 'string' && bankTransactionId.trim() ? bankTransactionId.trim() : null;
 
-  res.status(201).json({ success: true, data: receipt });
+  if (!cleanBankId) {
+    const receipt = await prisma.studentFeeReceipt.create({
+      data: {
+        organizationId: req.user.organizationId,
+        enrollmentId: id,
+        amount: Number(amount),
+        paymentMode,
+        referenceNo,
+        remarks,
+        receiptDate: receiptDate ? new Date(receiptDate) : new Date(),
+        recordedBy: req.user.id
+      }
+    });
+    res.status(201).json({ success: true, data: receipt });
+    return;
+  }
+
+  try {
+    const { receipt, bankLineTotals } = await prisma.$transaction(async (tx) => {
+      const createdReceipt = await tx.studentFeeReceipt.create({
+        data: {
+          organizationId: req.user.organizationId,
+          enrollmentId: id,
+          amount: Number(amount),
+          paymentMode,
+          referenceNo,
+          remarks,
+          receiptDate: receiptDate ? new Date(receiptDate) : new Date(),
+          recordedBy: req.user.id
+        }
+      });
+
+      const linked = await linkPaymentInTx(tx, {
+        organizationId: req.user.organizationId,
+        userId: req.user.id,
+        bankTransactionId: cleanBankId,
+        erpType: 'student_receipt',
+        erpId: createdReceipt.id,
+        knownErpRecord: {
+          id: createdReceipt.id,
+          amount: Number(createdReceipt.amount),
+          reference: createdReceipt.referenceNo || null,
+          direction: 'in',
+        },
+      });
+
+      return { receipt: createdReceipt, bankLineTotals: linked.totals };
+    });
+
+    res.status(201).json({ success: true, data: receipt, bankLineTotals });
+  } catch (err) {
+    if (err instanceof BankAllocationError) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
+    throw err;
+  }
 });
 
 export const addExtraFee = asyncHandler(async (req: AuthRequest, res: Response) => {

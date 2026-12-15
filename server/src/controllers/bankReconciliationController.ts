@@ -11,6 +11,22 @@ import {
   MONEY_OUT_ERP_TYPES,
   ErpReconciliationType,
 } from '../services/bankMatchCandidates.js';
+import {
+  BankAllocationError,
+  EPSILON,
+  effectiveAllocations,
+  totals as computeLineTotals,
+  linkPayment,
+  linkPaymentInTx,
+  unlinkAllocation,
+  closeWithDifference,
+  reopenLine,
+  findLinesForPayment,
+  findPaymentsForLine,
+  findLinkedLineForPayment,
+  getAllLinkedErpKeys,
+  round2,
+} from '../services/bankAllocations.js';
 
 function parseDateBound(raw: unknown, endOfDay = false): Date | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
@@ -302,7 +318,7 @@ export const listTransactions = asyncHandler(async (req: AuthRequest, res: Respo
   }
 
   const listWhere: any = { ...baseWhere };
-  if (['unmatched', 'matched', 'ignored'].includes(rawStatus)) {
+  if (['unmatched', 'partial', 'matched', 'ignored'].includes(rawStatus)) {
     listWhere.matchStatus = rawStatus;
   }
 
@@ -326,74 +342,130 @@ export const listTransactions = asyncHandler(async (req: AuthRequest, res: Respo
         erpId: true,
         erpAmount: true,
         matchedAt: true,
+        matchedBy: true,
         remarks: true,
+        writeOffAmount: true,
+        writeOffReason: true,
+        writeOffAt: true,
+        writeOffBy: true,
         statement: { select: { bankAccountLabel: true } },
+        allocations: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            erpType: true,
+            erpId: true,
+            amount: true,
+            createdBy: true,
+            createdAt: true,
+            notes: true,
+          },
+        },
       },
     }),
     prisma.bankTransaction.count({ where: listWhere }),
     prisma.bankTransaction.findMany({
       where: baseWhere,
-      select: { debit: true, credit: true, matchStatus: true },
+      select: {
+        debit: true,
+        credit: true,
+        matchStatus: true,
+        erpType: true,
+        erpId: true,
+        erpAmount: true,
+        writeOffAmount: true,
+        allocations: { select: { amount: true, erpType: true, erpId: true } },
+      },
     }),
   ]);
 
-  const refMap = await resolveMatchedReferences(organizationId, rows);
+  const allAllocRefs: Array<{ erpType: string | null; erpId: string | null }> = [];
+  for (const r of rows) {
+    for (const a of effectiveAllocations(r, r.allocations)) {
+      allAllocRefs.push({ erpType: a.erpType, erpId: a.erpId });
+    }
+  }
+  const refMap = await resolveMatchedReferences(organizationId, allAllocRefs);
 
   let credit = 0;
   let debit = 0;
   let matchedCount = 0;
+  let partialCount = 0;
   let unmatchedCount = 0;
   let ignoredCount = 0;
   let matchedAmount = 0;
+  let partialAmount = 0;
   let unmatchedAmount = 0;
+  let writtenOffAmount = 0;
 
   for (const r of allInRange) {
     const c = Number(r.credit || 0);
     const d = Number(r.debit || 0);
-    const lineAmt = c > 0 ? c : d;
     credit += c;
     debit += d;
-    if (r.matchStatus === 'matched') {
+    const t = computeLineTotals(r, r.allocations);
+    writtenOffAmount += t.writeOff;
+    if (t.state === 'matched') {
       matchedCount++;
-      matchedAmount += lineAmt;
-    } else if (r.matchStatus === 'ignored') {
+      matchedAmount += t.allocated;
+    } else if (t.state === 'partial') {
+      partialCount++;
+      partialAmount += t.allocated;
+      unmatchedAmount += t.remaining;
+    } else if (t.state === 'ignored') {
       ignoredCount++;
     } else {
       unmatchedCount++;
-      unmatchedAmount += lineAmt;
+      unmatchedAmount += t.remaining;
     }
   }
 
-  const data = rows.map((r) => ({
-    id: r.id,
-    statementId: r.statementId,
-    bankAccountLabel: r.statement?.bankAccountLabel || '',
-    txnDate: r.txnDate,
-    description: r.description,
-    reference: r.reference,
-    debit: r.debit,
-    credit: r.credit,
-    balanceAfter: r.balanceAfter,
-    matchStatus: r.matchStatus,
-    erpType: r.erpType,
-    erpId: r.erpId,
-    erpAmount: r.erpAmount,
-    matchedReference: r.erpType && r.erpId ? refMap.get(`${r.erpType}:${r.erpId}`) ?? null : null,
-    matchedAt: r.matchedAt,
-    remarks: r.remarks,
-  }));
+  const data = rows.map((r) => {
+    const eff = effectiveAllocations(r, r.allocations);
+    const t = computeLineTotals(r, r.allocations);
+    const refs = eff
+      .map((a) => refMap.get(`${a.erpType}:${a.erpId}`) || a.erpType)
+      .filter(Boolean);
+    return {
+      id: r.id,
+      statementId: r.statementId,
+      bankAccountLabel: r.statement?.bankAccountLabel || '',
+      txnDate: r.txnDate,
+      description: r.description,
+      reference: r.reference,
+      debit: r.debit,
+      credit: r.credit,
+      balanceAfter: r.balanceAfter,
+      matchStatus: t.state,
+      erpType: r.erpType,
+      erpId: r.erpId,
+      erpAmount: r.erpAmount,
+      matchedReference: refs.length === 1 ? refs[0] : refs.length > 1 ? `${refs.length} payments` : null,
+      matchedAt: r.matchedAt,
+      remarks: r.remarks,
+      allocated: t.allocated,
+      remaining: t.remaining,
+      writeOffAmount: t.writeOff > EPSILON ? t.writeOff : null,
+      writeOffReason: r.writeOffReason,
+      writeOffAt: r.writeOffAt,
+      linkedPaymentsCount: eff.length,
+    };
+  });
 
   res.json({
     success: true,
     data,
     totals: {
-      credit: Math.round(credit * 100) / 100,
-      debit: Math.round(debit * 100) / 100,
+      credit: round2(credit),
+      debit: round2(debit),
       matchedCount,
+      partialCount,
       unmatchedCount,
       ignoredCount,
-      matchedAmount: Math.round(matchedAmount * 100) / 100,
-      unmatchedAmount: Math.round(unmatchedAmount * 100) / 100,
+      matchedAmount: round2(matchedAmount),
+      partialAmount: round2(partialAmount),
+      unmatchedAmount: round2(unmatchedAmount),
+      writtenOffAmount: round2(writtenOffAmount),
     },
     pagination: {
       page,
@@ -416,22 +488,7 @@ export const candidates = asyncHandler(async (req: AuthRequest, res: Response) =
     return;
   }
 
-  const alreadyMatched = await prisma.bankTransaction.findMany({
-    where: {
-      organizationId,
-      matchStatus: 'matched',
-      erpType: { not: null },
-      erpId: { not: null },
-      id: { not: txn.id },
-    },
-    select: { erpType: true, erpId: true },
-  });
-
-  const excludeKeys = new Set<string>();
-  for (const m of alreadyMatched) {
-    if (m.erpType && m.erpId) excludeKeys.add(`${m.erpType}:${m.erpId}`);
-  }
-
+  const excludeKeys = await getAllLinkedErpKeys(organizationId);
   const searchRef = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   const list = await findCandidates(organizationId, txn, excludeKeys, searchRef);
   res.json({ success: true, data: list });
@@ -483,18 +540,24 @@ export const matchTransaction = asyncHandler(async (req: AuthRequest, res: Respo
     return;
   }
 
-  // Rule 3: ERP record must not already be linked to another bank row
-  const existingLink = await prisma.bankTransaction.findFirst({
-    where: {
-      organizationId,
-      matchStatus: 'matched',
-      erpType,
-      erpId,
-      id: { not: txn.id },
-    },
-    select: { id: true },
-  });
-  if (existingLink) {
+  // Rule 3: ERP record must not already be linked to another bank row (legacy or allocation)
+  const [existingLegacy, existingAlloc] = await Promise.all([
+    prisma.bankTransaction.findFirst({
+      where: {
+        organizationId,
+        matchStatus: { in: ['matched', 'partial'] },
+        erpType,
+        erpId,
+        id: { not: txn.id },
+      },
+      select: { id: true },
+    }),
+    prisma.bankTransactionAllocation.findFirst({
+      where: { organizationId, erpType, erpId },
+      select: { id: true },
+    }),
+  ]);
+  if (existingLegacy || existingAlloc) {
     res.status(409).json({
       success: false,
       message: 'This ERP record is already linked to another bank transaction',
@@ -516,27 +579,49 @@ export const matchTransaction = asyncHandler(async (req: AuthRequest, res: Respo
     }
   }
 
-  // Rule 5: write ONLY the link fields on BankTransaction (NEVER write to any ERP table)
-  const updated = await prisma.bankTransaction.update({
-    where: { id: txn.id },
-    data: {
-      matchStatus: 'matched',
-      erpType,
-      erpId,
-      erpAmount,
-      matchedAt: new Date(),
-      matchedBy: userId,
-      remarks: remarks !== undefined ? remarks.trim() || null : txn.remarks,
-    },
-  });
+  // Rule 5: write ONLY the allocation + BankTransaction link fields inside a locking transaction
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      if (txn.matchStatus === 'ignored') {
+        await tx.bankTransaction.update({
+          where: { id: txn.id },
+          data: { matchStatus: 'unmatched' },
+        });
+      }
+      const linked = await linkPaymentInTx(tx, {
+        organizationId,
+        userId,
+        bankTransactionId: txn.id,
+        erpType,
+        erpId,
+        notes: remarks !== undefined ? remarks.trim() || null : txn.remarks,
+        knownErpRecord: erpRecord,
+      });
+      if (remarks !== undefined) {
+        const updatedWithRemarks = await tx.bankTransaction.update({
+          where: { id: txn.id },
+          data: { remarks: remarks.trim() || null },
+        });
+        linked.line = { ...linked.line, remarks: updatedWithRemarks.remarks };
+      }
+      return linked;
+    });
 
-  res.json({
-    success: true,
-    data: {
-      ...updated,
-      matchedReference: erpRecord.reference,
-    },
-  });
+    res.json({
+      success: true,
+      data: {
+        ...result.line,
+        matchedReference: erpRecord.reference,
+        totals: result.totals,
+      },
+    });
+  } catch (err) {
+    if (err instanceof BankAllocationError) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
+    throw err;
+  }
 });
 
 export const unmatchTransaction = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -551,17 +636,26 @@ export const unmatchTransaction = asyncHandler(async (req: AuthRequest, res: Res
 
   const incomingRemarks = typeof req.body?.remarks === 'string' && req.body.remarks.trim() ? req.body.remarks.trim() : undefined;
 
-  const updated = await prisma.bankTransaction.update({
-    where: { id: txn.id },
-    data: {
-      matchStatus: 'unmatched',
-      erpType: null,
-      erpId: null,
-      erpAmount: null,
-      matchedAt: null,
-      matchedBy: null,
-      ...(incomingRemarks !== undefined ? { remarks: incomingRemarks } : {}),
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.bankTransactionAllocation.deleteMany({
+      where: { organizationId, bankTransactionId: txn.id },
+    });
+    return tx.bankTransaction.update({
+      where: { id: txn.id },
+      data: {
+        matchStatus: 'unmatched',
+        erpType: null,
+        erpId: null,
+        erpAmount: null,
+        matchedAt: null,
+        matchedBy: null,
+        writeOffAmount: null,
+        writeOffReason: null,
+        writeOffAt: null,
+        writeOffBy: null,
+        ...(incomingRemarks !== undefined ? { remarks: incomingRemarks } : {}),
+      },
+    });
   });
 
   res.json({ success: true, data: updated });
@@ -571,9 +665,20 @@ export const ignoreTransaction = asyncHandler(async (req: AuthRequest, res: Resp
   const organizationId = req.user.organizationId;
   const txn = await prisma.bankTransaction.findFirst({
     where: { id: req.params.id, organizationId },
+    include: { allocations: { select: { id: true, amount: true, erpType: true, erpId: true } } },
   });
   if (!txn) {
     res.status(404).json({ success: false, message: 'Bank transaction not found' });
+    return;
+  }
+
+  const eff = effectiveAllocations(txn, txn.allocations);
+  const t = computeLineTotals(txn, txn.allocations);
+  if (eff.length > 0 || t.writeOff > EPSILON) {
+    res.status(409).json({
+      success: false,
+      message: 'Cannot ignore a bank line that has linked payments or a write-off. Unlink or reopen it first.',
+    });
     return;
   }
 
@@ -610,7 +715,17 @@ export const reportSummary = asyncHandler(async (req: AuthRequest, res: Response
   const rows = await prisma.bankTransaction.findMany({
     where,
     orderBy: { txnDate: 'asc' },
-    select: { txnDate: true, debit: true, credit: true, matchStatus: true },
+    select: {
+      txnDate: true,
+      debit: true,
+      credit: true,
+      matchStatus: true,
+      erpType: true,
+      erpId: true,
+      erpAmount: true,
+      writeOffAmount: true,
+      allocations: { select: { amount: true, erpType: true, erpId: true } },
+    },
   });
 
   const byDay = new Map<
@@ -621,8 +736,11 @@ export const reportSummary = asyncHandler(async (req: AuthRequest, res: Response
       debitsOut: number;
       matchedCount: number;
       matchedAmount: number;
+      partialCount: number;
+      partialAmount: number;
       unmatchedCount: number;
       unmatchedAmount: number;
+      writtenOffAmount: number;
       ignoredCount: number;
     }
   >();
@@ -632,8 +750,11 @@ export const reportSummary = asyncHandler(async (req: AuthRequest, res: Response
     debitsOut: 0,
     matchedCount: 0,
     matchedAmount: 0,
+    partialCount: 0,
+    partialAmount: 0,
     unmatchedCount: 0,
     unmatchedAmount: 0,
+    writtenOffAmount: 0,
     ignoredCount: 0,
   };
 
@@ -646,34 +767,46 @@ export const reportSummary = asyncHandler(async (req: AuthRequest, res: Response
         debitsOut: 0,
         matchedCount: 0,
         matchedAmount: 0,
+        partialCount: 0,
+        partialAmount: 0,
         unmatchedCount: 0,
         unmatchedAmount: 0,
+        writtenOffAmount: 0,
         ignoredCount: 0,
       });
     }
     const bucket = byDay.get(dayKey)!;
     const c = Number(r.credit || 0);
     const d = Number(r.debit || 0);
-    const amt = c > 0 ? c : d;
+    const t = computeLineTotals(r, r.allocations);
 
     bucket.creditsIn += c;
     bucket.debitsOut += d;
+    bucket.writtenOffAmount += t.writeOff;
     totals.creditsIn += c;
     totals.debitsOut += d;
+    totals.writtenOffAmount += t.writeOff;
 
-    if (r.matchStatus === 'matched') {
+    if (t.state === 'matched') {
       bucket.matchedCount++;
-      bucket.matchedAmount += amt;
+      bucket.matchedAmount += t.allocated;
       totals.matchedCount++;
-      totals.matchedAmount += amt;
-    } else if (r.matchStatus === 'ignored') {
+      totals.matchedAmount += t.allocated;
+    } else if (t.state === 'partial') {
+      bucket.partialCount++;
+      bucket.partialAmount += t.allocated;
+      bucket.unmatchedAmount += t.remaining;
+      totals.partialCount++;
+      totals.partialAmount += t.allocated;
+      totals.unmatchedAmount += t.remaining;
+    } else if (t.state === 'ignored') {
       bucket.ignoredCount++;
       totals.ignoredCount++;
     } else {
       bucket.unmatchedCount++;
-      bucket.unmatchedAmount += amt;
+      bucket.unmatchedAmount += t.remaining;
       totals.unmatchedCount++;
-      totals.unmatchedAmount += amt;
+      totals.unmatchedAmount += t.remaining;
     }
   }
 
@@ -681,7 +814,15 @@ export const reportSummary = asyncHandler(async (req: AuthRequest, res: Response
     success: true,
     data: {
       days: Array.from(byDay.values()),
-      totals,
+      totals: {
+        ...totals,
+        creditsIn: round2(totals.creditsIn),
+        debitsOut: round2(totals.debitsOut),
+        matchedAmount: round2(totals.matchedAmount),
+        partialAmount: round2(totals.partialAmount),
+        unmatchedAmount: round2(totals.unmatchedAmount),
+        writtenOffAmount: round2(totals.writtenOffAmount),
+      },
     },
   });
 });
@@ -698,7 +839,7 @@ export const exportReport = asyncHandler(async (req: AuthRequest, res: Response)
     if (fromDate) where.txnDate.gte = fromDate;
     if (toDate) where.txnDate.lte = toDate;
   }
-  if (['unmatched', 'matched', 'ignored'].includes(rawStatus)) {
+  if (['unmatched', 'partial', 'matched', 'ignored'].includes(rawStatus)) {
     where.matchStatus = rawStatus;
   }
 
@@ -715,18 +856,35 @@ export const exportReport = asyncHandler(async (req: AuthRequest, res: Response)
       matchStatus: true,
       erpType: true,
       erpId: true,
+      erpAmount: true,
+      writeOffAmount: true,
       remarks: true,
+      allocations: {
+        orderBy: { createdAt: 'asc' },
+        select: { erpType: true, erpId: true, amount: true },
+      },
     },
   });
 
-  const refMap = await resolveMatchedReferences(organizationId, rows);
+  const allRefs: Array<{ erpType: string | null; erpId: string | null }> = [];
+  for (const r of rows) {
+    for (const a of effectiveAllocations(r, r.allocations)) {
+      allRefs.push({ erpType: a.erpType, erpId: a.erpId });
+    }
+  }
+  const refMap = await resolveMatchedReferences(organizationId, allRefs);
 
   const lines = [
-    'Date,Description,Reference,Debit,Credit,Balance,Status,Matched Type,Matched Reference,Remarks',
+    'Date,Description,Reference,Debit,Credit,Balance,Status,Allocated,Remaining,Written off,Linked payments,Matched Type,Matched Reference,Remarks',
   ];
 
   for (const r of rows) {
+    const eff = effectiveAllocations(r, r.allocations);
+    const t = computeLineTotals(r, r.allocations);
     const matchedRef = r.erpType && r.erpId ? refMap.get(`${r.erpType}:${r.erpId}`) || '' : '';
+    const linkedSummary = eff
+      .map((a) => `${a.erpType}:${refMap.get(`${a.erpType}:${a.erpId}`) || a.erpId}(${Number(a.amount).toFixed(2)})`)
+      .join(' | ');
     lines.push(
       [
         formatDateDMYUtc(new Date(r.txnDate)),
@@ -735,7 +893,11 @@ export const exportReport = asyncHandler(async (req: AuthRequest, res: Response)
         r.debit ? Number(r.debit).toFixed(2) : '',
         r.credit ? Number(r.credit).toFixed(2) : '',
         r.balanceAfter !== null && r.balanceAfter !== undefined ? Number(r.balanceAfter).toFixed(2) : '',
-        r.matchStatus,
+        t.state,
+        t.allocated.toFixed(2),
+        t.remaining.toFixed(2),
+        t.writeOff.toFixed(2),
+        linkedSummary,
         r.erpType || '',
         matchedRef,
         r.remarks || '',
@@ -749,4 +911,316 @@ export const exportReport = asyncHandler(async (req: AuthRequest, res: Response)
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="bank-reconciliation-${fileTag}.csv"`);
   res.send(lines.join('\n'));
+});
+
+// ─── Multi-Payment Allocations & Line Link Endpoints ─────────────────────────
+
+async function enrichAllocations(
+  organizationId: string,
+  allocs: Array<{
+    id?: string;
+    erpType: string;
+    erpId: string;
+    amount: number;
+    createdBy?: string | null;
+    createdAt?: Date | string | null;
+    notes?: string | null;
+    isLegacy?: boolean;
+  }>
+) {
+  if (allocs.length === 0) return [];
+  const receiptIds = allocs.filter((a) => a.erpType === 'student_receipt').map((a) => a.erpId);
+  const topupIds = allocs.filter((a) => a.erpType === 'wallet_topup').map((a) => a.erpId);
+  const paymentIds = allocs.filter((a) => a.erpType === 'invoice_payment').map((a) => a.erpId);
+  const uniFeeIds = allocs.filter((a) => a.erpType === 'university_fee').map((a) => a.erpId);
+  const expenseIds = allocs.filter((a) => a.erpType === 'expense_reimbursement').map((a) => a.erpId);
+
+  const [receipts, topups, payments, uniFees, expenses] = await Promise.all([
+    receiptIds.length
+      ? prisma.studentFeeReceipt.findMany({
+          where: { organizationId, id: { in: receiptIds } },
+          select: { id: true, referenceNo: true, receiptDate: true, enrollment: { select: { studentName: true } } },
+        })
+      : Promise.resolve([]),
+    topupIds.length
+      ? prisma.walletTopUp.findMany({
+          where: { organizationId, id: { in: topupIds } },
+          select: { id: true, referenceNumber: true, createdAt: true, studyCenter: { select: { name: true } } },
+        })
+      : Promise.resolve([]),
+    paymentIds.length
+      ? prisma.paymentEntry.findMany({
+          where: { organizationId, id: { in: paymentIds } },
+          select: { id: true, referenceNo: true, createdAt: true },
+        })
+      : Promise.resolve([]),
+    uniFeeIds.length
+      ? prisma.universityFeePayment.findMany({
+          where: { organizationId, id: { in: uniFeeIds } },
+          select: { id: true, referenceNo: true, paidAt: true, createdAt: true },
+        })
+      : Promise.resolve([]),
+    expenseIds.length
+      ? prisma.expenseClaim.findMany({
+          where: { organizationId, id: { in: expenseIds } },
+          select: { id: true, paymentReference: true, reimbursedAt: true, submittedAt: true, description: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const map = new Map<string, { typeLabel: string; reference: string | null; paymentFor: string; date: Date | null }>();
+  for (const r of receipts) {
+    map.set(`student_receipt:${r.id}`, {
+      typeLabel: 'Student Receipt',
+      reference: r.referenceNo || null,
+      paymentFor: r.enrollment?.studentName || 'Student',
+      date: r.receiptDate,
+    });
+  }
+  for (const w of topups) {
+    map.set(`wallet_topup:${w.id}`, {
+      typeLabel: 'Wallet Top-Up',
+      reference: w.referenceNumber || null,
+      paymentFor: w.studyCenter?.name || 'Study Center',
+      date: w.createdAt,
+    });
+  }
+  for (const p of payments) {
+    map.set(`invoice_payment:${p.id}`, {
+      typeLabel: 'Invoice Payment',
+      reference: p.referenceNo || null,
+      paymentFor: 'Invoice Payment',
+      date: p.createdAt,
+    });
+  }
+  for (const u of uniFees) {
+    map.set(`university_fee:${u.id}`, {
+      typeLabel: 'University Fee',
+      reference: u.referenceNo || null,
+      paymentFor: 'University Fee',
+      date: u.paidAt || u.createdAt,
+    });
+  }
+  for (const e of expenses) {
+    map.set(`expense_reimbursement:${e.id}`, {
+      typeLabel: 'Expense',
+      reference: e.paymentReference || null,
+      paymentFor: e.description || 'Expense Reimbursement',
+      date: e.reimbursedAt || e.submittedAt,
+    });
+  }
+
+  return allocs.map((a) => {
+    const meta = map.get(`${a.erpType}:${a.erpId}`);
+    return {
+      id: a.id || 'legacy',
+      erpType: a.erpType,
+      erpId: a.erpId,
+      amount: Number(a.amount),
+      typeLabel: meta?.typeLabel || a.erpType,
+      reference: meta?.reference || null,
+      paymentFor: meta?.paymentFor || a.erpId,
+      date: meta?.date || a.createdAt || null,
+      createdAt: a.createdAt || null,
+      notes: a.notes || null,
+      isLegacy: Boolean(a.isLegacy),
+    };
+  });
+}
+
+export const getMatchableLines = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const amount = Number(req.query.amount || 0);
+  const rawDate = typeof req.query.date === 'string' && req.query.date.trim() ? req.query.date.trim() : new Date().toISOString();
+  const date = new Date(rawDate);
+  if (Number.isNaN(date.getTime())) {
+    res.status(400).json({ success: false, message: 'Invalid date parameter' });
+    return;
+  }
+  const direction = String(req.query.direction || 'in').toLowerCase() === 'out' ? 'out' : 'in';
+  const lines = await findLinesForPayment(organizationId, { amount, date, direction });
+  res.json({ success: true, data: lines });
+});
+
+export const getLineDetails = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const line = await prisma.bankTransaction.findFirst({
+    where: { id: req.params.id, organizationId },
+    include: {
+      statement: { select: { bankAccountLabel: true } },
+      allocations: { orderBy: { createdAt: 'asc' } },
+    },
+  });
+  if (!line) {
+    res.status(404).json({ success: false, message: 'Bank transaction not found' });
+    return;
+  }
+  const eff = effectiveAllocations(line, line.allocations);
+  const enriched = await enrichAllocations(organizationId, eff);
+  const t = computeLineTotals(line, line.allocations);
+  res.json({
+    success: true,
+    data: {
+      line: {
+        id: line.id,
+        statementId: line.statementId,
+        bankAccountLabel: line.statement?.bankAccountLabel || '',
+        txnDate: line.txnDate,
+        description: line.description,
+        reference: line.reference,
+        debit: line.debit,
+        credit: line.credit,
+        balanceAfter: line.balanceAfter,
+        matchStatus: t.state,
+        remarks: line.remarks,
+        writeOffAmount: t.writeOff > EPSILON ? t.writeOff : null,
+        writeOffReason: line.writeOffReason,
+        writeOffAt: line.writeOffAt,
+        writeOffBy: line.writeOffBy,
+      },
+      allocations: enriched,
+      totals: t,
+    },
+  });
+});
+
+export const getLinePaymentCandidates = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  try {
+    const result = await findPaymentsForLine(organizationId, req.params.id, q);
+    res.json({ success: true, data: result.candidates, totals: result.totals });
+  } catch (err) {
+    if (err instanceof BankAllocationError) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
+    throw err;
+  }
+});
+
+export const addLineAllocation = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const userId = req.user.id;
+  const { erpType, erpId, notes } = req.body as {
+    erpType: ErpReconciliationType;
+    erpId: string;
+    notes?: string;
+  };
+  try {
+    const result = await linkPayment({
+      organizationId,
+      userId,
+      bankTransactionId: req.params.id,
+      erpType,
+      erpId,
+      notes,
+    });
+    const enriched = await enrichAllocations(
+      organizationId,
+      effectiveAllocations(result.line, result.allocations)
+    );
+    res.status(201).json({
+      success: true,
+      data: { line: result.line, allocations: enriched, totals: result.totals },
+    });
+  } catch (err) {
+    if (err instanceof BankAllocationError) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
+    if ((err as any)?.code === 'P2002') {
+      res.status(409).json({ success: false, message: 'This ERP payment is already linked to a bank statement line' });
+      return;
+    }
+    throw err;
+  }
+});
+
+export const unlinkLineAllocation = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const userId = req.user.id;
+  try {
+    const result = await unlinkAllocation({
+      organizationId,
+      userId,
+      bankTransactionId: req.params.id,
+      allocationId: req.params.allocationId,
+    });
+    const enriched = await enrichAllocations(
+      organizationId,
+      effectiveAllocations(result.line, result.allocations)
+    );
+    res.json({
+      success: true,
+      data: { line: result.line, allocations: enriched, totals: result.totals },
+    });
+  } catch (err) {
+    if (err instanceof BankAllocationError) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
+    throw err;
+  }
+});
+
+export const closeLineWithDifference = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const userId = req.user.id;
+  const { reason } = req.body as { reason: string };
+  try {
+    const result = await closeWithDifference({
+      organizationId,
+      userId,
+      bankTransactionId: req.params.id,
+      reason,
+    });
+    const enriched = await enrichAllocations(
+      organizationId,
+      effectiveAllocations(result.line, result.allocations)
+    );
+    res.json({
+      success: true,
+      data: { line: result.line, allocations: enriched, totals: result.totals },
+    });
+  } catch (err) {
+    if (err instanceof BankAllocationError) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
+    throw err;
+  }
+});
+
+export const reopenBankLine = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const userId = req.user.id;
+  try {
+    const result = await reopenLine({
+      organizationId,
+      userId,
+      bankTransactionId: req.params.id,
+    });
+    const enriched = await enrichAllocations(
+      organizationId,
+      effectiveAllocations(result.line, result.allocations)
+    );
+    res.json({
+      success: true,
+      data: { line: result.line, allocations: enriched, totals: result.totals },
+    });
+  } catch (err) {
+    if (err instanceof BankAllocationError) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
+    throw err;
+  }
+});
+
+export const getPaymentLinkedLine = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const { erpType, erpId } = req.params;
+  const result = await findLinkedLineForPayment(organizationId, erpType, erpId);
+  res.json({ success: true, data: result });
 });
