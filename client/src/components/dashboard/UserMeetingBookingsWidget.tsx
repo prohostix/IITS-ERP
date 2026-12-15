@@ -3,7 +3,7 @@ import { Building2, Clock, MapPin, Users } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import api from '@/lib/api';
-import { formatRoomName, formatRoomLocation, formatTime12h, formatDateDDMMYYYY } from '@/lib/roomFormat';
+import { formatRoomName, formatRoomLocation, formatTime12h, formatDateDDMMYYYY, todayLocalISO } from '@/lib/roomFormat';
 
 interface RoomBooking {
   id: string;
@@ -49,7 +49,7 @@ export function UserMeetingBookingsWidget() {
     }
   };
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = todayLocalISO();
   const todayBookings = bookings.filter(b => b.date && b.date.startsWith(todayStr));
 
   if (loading) {

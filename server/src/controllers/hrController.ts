@@ -7,6 +7,7 @@ import { getBranchScope, isBranchScopedUser, isIdInBranch, intersectAllowedIds }
 import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPermissions.js';
 import { ensureOpenPositionInHierarchy } from './orgAdminController.js';
 import { emitToUser } from '../config/socket.js';
+import { resolveHrRecipientIds } from '../utils/hrRecipients.js';
 import {
   parseCarryForwardRules,
   buildMonthlyUsageMap,
@@ -54,18 +55,7 @@ async function resolveLeaveStakeholders(organizationId: string, employeeUserId: 
   }
   managerIds.delete(employeeUserId);
 
-  const hrUsers = await prisma.user.findMany({
-    where: {
-      organizationId,
-      status: 'active',
-      OR: [
-        { role: { in: ['hr_admin', 'hr_sub_admin'] } },
-        { department: { type: 'hr' } },
-      ],
-    },
-    select: { id: true },
-  });
-  const hrIds = new Set<string>(hrUsers.map((u) => u.id));
+  const hrIds = new Set<string>(await resolveHrRecipientIds(organizationId));
   hrIds.delete(employeeUserId);
 
   return { employee, managerIds: Array.from(managerIds), hrIds: Array.from(hrIds) };

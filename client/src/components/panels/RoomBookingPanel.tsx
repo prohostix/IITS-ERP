@@ -17,6 +17,7 @@ import {
   formatTime12h,
   formatDateDDMMYYYY,
   parseDDMMYYYYToISO,
+  todayLocalISO,
 } from '@/lib/roomFormat';
 
 interface MeetingRoom {
@@ -92,7 +93,7 @@ export function RoomBookingPanel() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('today');
   const [customDate, setCustomDate] = useState('');
-  const [formDateDisplay, setFormDateDisplay] = useState(() => formatDateDDMMYYYY(new Date().toISOString().split('T')[0]));
+  const [formDateDisplay, setFormDateDisplay] = useState(() => formatDateDDMMYYYY(todayLocalISO()));
   const modalDatePickerRef = useRef<HTMLInputElement | null>(null);
 
   // Booking Modal
@@ -106,7 +107,7 @@ export function RoomBookingPanel() {
     userId: '',
     title: '',
     description: '',
-    date: new Date().toISOString().split('T')[0],
+    date: todayLocalISO(),
     startTime: '10:00 AM',
     endTime: '11:00 AM',
     attendeesCount: 4,
@@ -178,7 +179,7 @@ export function RoomBookingPanel() {
       if (statusFilter !== 'all') params.status = statusFilter;
 
       if (dateFilter === 'today') {
-        params.date = new Date().toISOString().split('T')[0];
+        params.date = todayLocalISO();
       } else if (dateFilter === 'custom' && customDate) {
         params.date = customDate;
       }
@@ -193,7 +194,7 @@ export function RoomBookingPanel() {
   };
 
   const openBookDialog = (preselectedRoomId?: string) => {
-    const todayIso = new Date().toISOString().split('T')[0];
+    const todayIso = todayLocalISO();
     setConflictError(null);
     setFormDateDisplay(formatDateDDMMYYYY(todayIso));
     setFormData({

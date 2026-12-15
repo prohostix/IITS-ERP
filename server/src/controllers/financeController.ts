@@ -11,6 +11,7 @@ import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranch
 import { checkSubAdminSection, getSubAdminTeamPermission } from '../utils/teamPermissions.js';
 import { isIdInBranch } from '../utils/branchScope.js';
 import { emitToUser } from '../config/socket.js';
+import { resolveHrRecipientIds } from '../utils/hrRecipients.js';
 
 export const OFFICE_EXPENSE_CATEGORY_LABELS: Record<string, string> = {
   refreshments: 'Refreshments',
@@ -425,20 +426,10 @@ export const createExpense = asyncHandler(async (req: AuthRequest, res: Response
   });
 
   // Notify HR team for verification
-  const hrUsers = await prisma.user.findMany({
-    where: {
-      organizationId: req.user.organizationId,
-      status: 'active',
-      OR: [
-        { role: { in: ['hr_admin', 'hr_sub_admin'] } },
-        { department: { type: 'hr' } },
-      ],
-    },
-    select: { id: true },
-  });
+  const hrRecipientIds = await resolveHrRecipientIds(req.user.organizationId);
   await sendExpenseNotification(
     req.user.organizationId,
-    hrUsers.map(u => u.id).filter(id => id !== req.user.id),
+    hrRecipientIds.filter(id => id !== req.user.id),
     'New TA/DA Claim Awaiting HR Verification',
     `${req.user.name} submitted a ${(claimType || 'TA/DA').toUpperCase()} claim of ₹${parsedAmount.toLocaleString('en-IN')} for HR verification.`,
     '/tada-approvals'

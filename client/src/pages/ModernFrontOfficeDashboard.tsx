@@ -20,6 +20,7 @@ import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
 import { TADAClaimsPanel } from '@/components/panels/TADAClaimsPanel';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { todayLocalISO } from '@/lib/roomFormat';
 
 interface HostUser {
   id: string;
@@ -137,7 +138,7 @@ export function ModernFrontOfficeDashboard({
     phone: '',
     email: '',
     company: '',
-    visitDate: new Date().toISOString().split('T')[0],
+    visitDate: todayLocalISO(),
     checkInTime: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }),
     purpose: 'Official Meeting',
     customPurpose: '',
@@ -156,7 +157,7 @@ export function ModernFrontOfficeDashboard({
     userId: '',
     title: '',
     description: '',
-    date: new Date().toISOString().split('T')[0],
+    date: todayLocalISO(),
     startTime: '10:00 AM',
     endTime: '11:00 AM',
     attendeesCount: 4,
@@ -176,7 +177,7 @@ export function ModernFrontOfficeDashboard({
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayLocalISO();
       const [visitorRes, roomsRes, bookingsRes, hostsRes] = await Promise.all([
         api.get('/front-office/visitors', { params: { date: today } }).catch(() => ({ data: { data: [], stats: {} } })),
         api.get('/front-office/rooms').catch(() => ({ data: { data: [] } })),
@@ -223,7 +224,7 @@ export function ModernFrontOfficeDashboard({
       phone: '',
       email: '',
       company: '',
-      visitDate: new Date().toISOString().split('T')[0],
+      visitDate: todayLocalISO(),
       checkInTime: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }),
       purpose: 'Official Meeting',
       customPurpose: '',
@@ -244,7 +245,7 @@ export function ModernFrontOfficeDashboard({
       userId: hosts[0]?.id || '',
       title: '',
       description: '',
-      date: new Date().toISOString().split('T')[0],
+      date: todayLocalISO(),
       startTime: '10:00 AM',
       endTime: '11:00 AM',
       attendeesCount: 4,

@@ -149,6 +149,18 @@ function toDateString(d: Date | string): string {
   return dateObj.toISOString().split('T')[0];
 }
 
+// Booking dates are stored as UTC midnight of the IST calendar date and
+// startTime/endTime are IST wall-clock strings, so "now" must be read in IST.
+// India has no DST, so a fixed +5:30 offset is exact.
+const IST_OFFSET_MS = 330 * 60 * 1000;
+function nowInIST(base: Date = new Date()) {
+  const ist = new Date(base.getTime() + IST_OFFSET_MS);
+  return {
+    dateStr: ist.toISOString().split('T')[0],
+    minutes: ist.getUTCHours() * 60 + ist.getUTCMinutes(),
+  };
+}
+
 // Format current time into "hh:mm AM/PM"
 function getCurrentFormattedTime(): string {
   const now = new Date();
@@ -156,6 +168,7 @@ function getCurrentFormattedTime(): string {
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,
+    timeZone: 'Asia/Kolkata',
   });
 }
 
@@ -543,9 +556,7 @@ export const getMeetingRooms = asyncHandler(async (req: AuthRequest, res: Respon
   });
 
   // Compute live availability for each room right now
-  const now = new Date();
-  const todayStr = toDateString(now);
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const { dateStr: todayStr, minutes: currentMinutes } = nowInIST();
 
   const todayBookings = await prisma.roomBooking.findMany({
     where: {
@@ -747,8 +758,7 @@ export const getMyRoomBookings = asyncHandler(async (req: AuthRequest, res: Resp
   };
 
   if (!includeHistory) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = new Date(nowInIST().dateStr + 'T00:00:00.000Z');
     where.date = { gte: today };
   }
 
