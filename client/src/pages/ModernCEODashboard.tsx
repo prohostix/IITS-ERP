@@ -136,45 +136,47 @@ export function ModernCEODashboard({ initialTab, onNavigate }: { initialTab?: st
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
-      <DashboardHero
-        title="Executive Command Center"
-        badge="Strategic Oversight"
-        description="Real-time institutional performance, fiscal trajectory, student enrollments, and cross-departmental operations."
-        metrics={[
-          {
-            label: 'Total Revenue',
-            value: formatINRLakh(metrics.totalRevenue),
-            ...(metrics.revenueGrowthPct !== null && metrics.revenueGrowthPct !== undefined
-              ? {
-                  change: `${metrics.revenueGrowthPct >= 0 ? '+' : ''}${metrics.revenueGrowthPct}%`,
-                  isPositive: metrics.revenueGrowthPct >= 0,
-                }
-              : {}),
-          },
-          {
-            label: 'Active Students',
-            value: metrics.totalStudents?.toLocaleString() || '0',
-            ...(metrics.studentGrowthPct !== null && metrics.studentGrowthPct !== undefined
-              ? {
-                  change: `${metrics.studentGrowthPct >= 0 ? '+' : ''}${metrics.studentGrowthPct}%`,
-                  isPositive: metrics.studentGrowthPct >= 0,
-                }
-              : {}),
-          },
-          { label: 'Pending Tasks', value: metrics.pendingTasks || 0, change: metrics.overdueTasks ? `${metrics.overdueTasks} overdue` : 'On track', isPositive: !metrics.overdueTasks },
-          { label: 'Escalations', value: metrics.activeEscalations || 0, change: metrics.criticalEscalations ? `${metrics.criticalEscalations} crit` : 'Clear', isPositive: !metrics.criticalEscalations },
-        ]}
-        primaryAction={{
-          label: 'KPI / KRA Report',
-          icon: <Target className="w-4 h-4 mr-2" />,
-          onClick: () => handleTabChange('kpi-kra'),
-        }}
-        secondaryAction={{
-          label: 'Refresh',
-          icon: <RefreshCw className={cn('w-4 h-4 mr-2', loadingMetrics && 'animate-spin')} />,
-          onClick: fetchAll,
-        }}
-      />
+      {activeTab === 'overview' && (
+        <DashboardHero
+          title="Executive Command Center"
+          badge="Strategic Oversight"
+          description="Real-time institutional performance, fiscal trajectory, student enrollments, and cross-departmental operations."
+          metrics={[
+            {
+              label: 'Total Revenue',
+              value: formatINRLakh(metrics.totalRevenue),
+              ...(metrics.revenueGrowthPct !== null && metrics.revenueGrowthPct !== undefined
+                ? {
+                    change: `${metrics.revenueGrowthPct >= 0 ? '+' : ''}${metrics.revenueGrowthPct}%`,
+                    isPositive: metrics.revenueGrowthPct >= 0,
+                  }
+                : {}),
+            },
+            {
+              label: 'Active Students',
+              value: metrics.totalStudents?.toLocaleString() || '0',
+              ...(metrics.studentGrowthPct !== null && metrics.studentGrowthPct !== undefined
+                ? {
+                    change: `${metrics.studentGrowthPct >= 0 ? '+' : ''}${metrics.studentGrowthPct}%`,
+                    isPositive: metrics.studentGrowthPct >= 0,
+                  }
+                : {}),
+            },
+            { label: 'Pending Tasks', value: metrics.pendingTasks || 0, change: metrics.overdueTasks ? `${metrics.overdueTasks} overdue` : 'On track', isPositive: !metrics.overdueTasks },
+            { label: 'Escalations', value: metrics.activeEscalations || 0, change: metrics.criticalEscalations ? `${metrics.criticalEscalations} crit` : 'Clear', isPositive: !metrics.criticalEscalations },
+          ]}
+          primaryAction={{
+            label: 'KPI / KRA Report',
+            icon: <Target className="w-4 h-4 mr-2" />,
+            onClick: () => handleTabChange('kpi-kra'),
+          }}
+          secondaryAction={{
+            label: 'Refresh',
+            icon: <RefreshCw className={cn('w-4 h-4 mr-2', loadingMetrics && 'animate-spin')} />,
+            onClick: fetchAll,
+          }}
+        />
+      )}
 
       <div className="space-y-6">
 

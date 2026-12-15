@@ -37,6 +37,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
 import { toast } from 'sonner';
+import {
+  formatRoomName,
+  formatRoomLocation,
+  formatTime12h,
+  formatDateDDMMYYYY,
+} from '@/lib/roomFormat';
 
 interface RoomItem {
   id: string;
@@ -356,7 +362,7 @@ export function StaffMeetingRoomsPanel() {
               className="h-8 w-40 text-xs"
             />
             <span className="text-sm font-medium text-foreground hidden sm:inline">
-              {formatDisplayDate(selectedDate)}
+              {formatDateDDMMYYYY(selectedDate)} · {formatDisplayDate(selectedDate)}
             </span>
           </div>
 
@@ -428,7 +434,7 @@ export function StaffMeetingRoomsPanel() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="font-semibold text-sm text-foreground truncate">
-                            {room.name}
+                            {formatRoomName(room.name)}
                           </span>
                           {isUnavailable && (
                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 capitalize">
@@ -442,7 +448,7 @@ export function StaffMeetingRoomsPanel() {
                           </span>
                           {room.floor && (
                             <span className="inline-flex items-center gap-0.5 truncate">
-                              <MapPin className="w-3 h-3" /> {room.floor}
+                              <MapPin className="w-3 h-3" /> {formatRoomLocation(room.floor)}
                             </span>
                           )}
                         </div>
@@ -454,7 +460,7 @@ export function StaffMeetingRoomsPanel() {
                             return (
                               <div
                                 key={slot.index}
-                                title={`${room.name} (${room.status})`}
+                                title={`${formatRoomName(room.name)} (${room.status})`}
                                 className="h-9 rounded-sm border border-border/70 bg-[repeating-linear-gradient(45deg,hsl(var(--muted)),hsl(var(--muted))_4px,transparent_4px,transparent_8px)] cursor-not-allowed"
                               />
                             );
@@ -467,7 +473,7 @@ export function StaffMeetingRoomsPanel() {
                                 key={slot.index}
                                 type="button"
                                 onClick={() => openRequestModal(room.id, slot.startLabel)}
-                                title={`Free: ${slot.startLabel}–${slot.endLabel} — click to request`}
+                                title={`Free: ${formatTime12h(slot.startLabel)}–${formatTime12h(slot.endLabel)} — click to request`}
                                 className="h-9 rounded-sm border border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/30 transition-colors cursor-pointer"
                               />
                             );
@@ -477,7 +483,7 @@ export function StaffMeetingRoomsPanel() {
                           return (
                             <div
                               key={slot.index}
-                              title={`${isPending ? 'Awaiting Front Office' : 'Booked'}: ${match.title} (${match.startTime}–${match.endTime}) · Host: ${match.hostName}`}
+                              title={`${isPending ? 'Awaiting Front Office' : 'Booked'}: ${match.title} (${formatTime12h(match.startTime)}–${formatTime12h(match.endTime)}) · Host: ${match.hostName}`}
                               className={cn(
                                 'h-9 rounded-sm border flex items-center justify-center px-0.5 text-[9px] font-medium truncate',
                                 isPending
@@ -549,10 +555,10 @@ export function StaffMeetingRoomsPanel() {
                           </Badge>
                         </div>
                         <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-3">
-                          <span>{b.room?.name || 'Meeting Room'}</span>
-                          <span>{formatDisplayDate(String(b.date).slice(0, 10))}</span>
+                          <span>{formatRoomName(b.room?.name)}</span>
+                          <span>{formatDateDDMMYYYY(String(b.date).slice(0, 10))}</span>
                           <span>
-                            {b.startTime} – {b.endTime}
+                            {formatTime12h(b.startTime)} – {formatTime12h(b.endTime)}
                           </span>
                           <span>{b.attendeesCount || 2} people</span>
                         </div>
@@ -595,10 +601,10 @@ export function StaffMeetingRoomsPanel() {
                           </Badge>
                         </div>
                         <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-3">
-                          <span>{b.room?.name || 'Meeting Room'}</span>
-                          <span>{formatDisplayDate(String(b.date).slice(0, 10))}</span>
+                          <span>{formatRoomName(b.room?.name)}</span>
+                          <span>{formatDateDDMMYYYY(String(b.date).slice(0, 10))}</span>
                           <span>
-                            {b.startTime} – {b.endTime}
+                            {formatTime12h(b.startTime)} – {formatTime12h(b.endTime)}
                           </span>
                         </div>
                         {b.decisionNote && (
@@ -691,11 +697,11 @@ export function StaffMeetingRoomsPanel() {
                         {b.title}
                       </span>
                       <span className="text-[11px] font-medium text-primary whitespace-nowrap">
-                        {b.startTime} – {b.endTime}
+                        {formatTime12h(b.startTime)} – {formatTime12h(b.endTime)}
                       </span>
                     </div>
                     <div className="text-[11px] text-muted-foreground flex items-center justify-between gap-2">
-                      <span className="truncate">{room?.name || 'Meeting Room'}</span>
+                      <span className="truncate">{formatRoomName(room?.name)}</span>
                       <span className="truncate">Host: {b.hostName}</span>
                     </div>
                   </div>
@@ -738,7 +744,7 @@ export function StaffMeetingRoomsPanel() {
                     .filter((r) => r.status === 'active')
                     .map((r) => (
                       <SelectItem key={r.id} value={r.id}>
-                        {r.name} ({r.capacity} seats{r.floor ? ` · ${r.floor}` : ''})
+                        {formatRoomName(r.name)} ({r.capacity} seats{r.floor ? ` · ${formatRoomLocation(r.floor)}` : ''})
                       </SelectItem>
                     ))}
                 </SelectContent>
@@ -768,7 +774,7 @@ export function StaffMeetingRoomsPanel() {
                   <SelectContent>
                     {TIME_OPTIONS.slice(0, -1).map((t) => (
                       <SelectItem key={t} value={t}>
-                        {t}
+                        {formatTime12h(t)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -786,7 +792,7 @@ export function StaffMeetingRoomsPanel() {
                   <SelectContent>
                     {TIME_OPTIONS.slice(1).map((t) => (
                       <SelectItem key={t} value={t}>
-                        {t}
+                        {formatTime12h(t)}
                       </SelectItem>
                     ))}
                   </SelectContent>

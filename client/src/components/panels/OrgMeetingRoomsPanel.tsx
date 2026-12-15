@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { formatRoomName, formatRoomLocation } from '@/lib/roomFormat';
 
 interface MeetingRoom {
   id: string;
@@ -268,7 +269,7 @@ export function OrgMeetingRoomsPanel() {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-base text-foreground">{room.name}</h4>
+                          <h4 className="font-bold text-base text-foreground">{formatRoomName(room.name)}</h4>
                           {room.code && (
                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-mono">
                               {room.code}
@@ -277,7 +278,7 @@ export function OrgMeetingRoomsPanel() {
                         </div>
                         {room.floor && (
                           <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                            <MapPin className="w-3 h-3 text-slate-400" /> {room.floor}
+                            <MapPin className="w-3 h-3 text-slate-400" /> {formatRoomLocation(room.floor)}
                           </p>
                         )}
                       </div>

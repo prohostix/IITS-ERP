@@ -40,6 +40,7 @@ import { OrgAdminSessionsPanel } from '@/components/panels/OrgAdminSessionsPanel
 import { OpsCenterVerificationPanel } from '@/components/panels/OpsCenterVerificationPanel';
 import { FinanceCenterVerificationPanel } from '@/components/panels/FinanceCenterVerificationPanel';
 import { OrgMeetingRoomsPanel } from '@/components/panels/OrgMeetingRoomsPanel';
+import { RoomBookingPanel } from '@/components/panels/RoomBookingPanel';
 import { EmployeePerformancePanel } from '@/components/panels/EmployeePerformancePanel';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import api from '@/lib/api';
@@ -252,9 +253,36 @@ import { cn } from '@/lib/utils';export function ModernOrgAdminDashboard({ initi
         <TabsContent value="users"><UsersPanel /></TabsContent>
         <TabsContent value="hierarchy"><OrgHierarchyPanel /></TabsContent>
         <TabsContent value="branches"><BranchesPanel /></TabsContent>
-        <TabsContent value="meeting_rooms"><OrgMeetingRoomsPanel /></TabsContent>
-        <TabsContent value="meeting-rooms"><OrgMeetingRoomsPanel /></TabsContent>
-        <TabsContent value="rooms"><OrgMeetingRoomsPanel /></TabsContent>
+        <TabsContent value="meeting_rooms">
+          <Tabs defaultValue="approvals" className="space-y-4">
+            <TabsList>
+              <TabsTrigger value="approvals">Bookings &amp; Approvals</TabsTrigger>
+              <TabsTrigger value="manage">Manage Rooms</TabsTrigger>
+            </TabsList>
+            <TabsContent value="approvals"><RoomBookingPanel /></TabsContent>
+            <TabsContent value="manage"><OrgMeetingRoomsPanel /></TabsContent>
+          </Tabs>
+        </TabsContent>
+        <TabsContent value="meeting-rooms">
+          <Tabs defaultValue="approvals" className="space-y-4">
+            <TabsList>
+              <TabsTrigger value="approvals">Bookings &amp; Approvals</TabsTrigger>
+              <TabsTrigger value="manage">Manage Rooms</TabsTrigger>
+            </TabsList>
+            <TabsContent value="approvals"><RoomBookingPanel /></TabsContent>
+            <TabsContent value="manage"><OrgMeetingRoomsPanel /></TabsContent>
+          </Tabs>
+        </TabsContent>
+        <TabsContent value="rooms">
+          <Tabs defaultValue="approvals" className="space-y-4">
+            <TabsList>
+              <TabsTrigger value="approvals">Bookings &amp; Approvals</TabsTrigger>
+              <TabsTrigger value="manage">Manage Rooms</TabsTrigger>
+            </TabsList>
+            <TabsContent value="approvals"><RoomBookingPanel /></TabsContent>
+            <TabsContent value="manage"><OrgMeetingRoomsPanel /></TabsContent>
+          </Tabs>
+        </TabsContent>
         <TabsContent value="departments"><DepartmentsPanel /></TabsContent>
         <TabsContent value="subdepartments"><SubDepartmentsPanel /></TabsContent>
         <TabsContent value="tasks"><TasksPanel /></TabsContent>

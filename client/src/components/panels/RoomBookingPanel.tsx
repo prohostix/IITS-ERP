@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Calendar as CalendarIcon, Clock, Building2, Users, Plus, AlertCircle, RefreshCw, XCircle, Filter, MapPin, Check } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import {
+  formatRoomName,
+  formatRoomLocation,
+  formatTime12h,
+  formatDateDDMMYYYY,
+  parseDDMMYYYYToISO,
+} from '@/lib/roomFormat';
 
 interface MeetingRoom {
   id: string;
@@ -85,6 +92,8 @@ export function RoomBookingPanel() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('today');
   const [customDate, setCustomDate] = useState('');
+  const [formDateDisplay, setFormDateDisplay] = useState(() => formatDateDDMMYYYY(new Date().toISOString().split('T')[0]));
+  const modalDatePickerRef = useRef<HTMLInputElement | null>(null);
 
   // Booking Modal
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -184,13 +193,15 @@ export function RoomBookingPanel() {
   };
 
   const openBookDialog = (preselectedRoomId?: string) => {
+    const todayIso = new Date().toISOString().split('T')[0];
     setConflictError(null);
+    setFormDateDisplay(formatDateDDMMYYYY(todayIso));
     setFormData({
       roomId: preselectedRoomId || (rooms[0]?.id || ''),
       userId: '',
       title: '',
       description: '',
-      date: new Date().toISOString().split('T')[0],
+      date: todayIso,
       startTime: '10:00 AM',
       endTime: '11:00 AM',
       attendeesCount: 4,
@@ -361,18 +372,11 @@ export function RoomBookingPanel() {
                         </Badge>
                       </div>
                       <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-3">
-                        <span className="font-medium text-foreground">{reqItem.room?.name || 'Room'}</span>
-                        <span>
-                          {reqItem.date
-                            ? new Date(reqItem.date).toLocaleDateString('en-IN', {
-                                weekday: 'short',
-                                day: 'numeric',
-                                month: 'short',
-                              })
-                            : '—'}
-                        </span>
+                        <span className="font-medium text-foreground">{formatRoomName(reqItem.room?.name)}</span>
+                        {reqItem.room?.floor && <span>{formatRoomLocation(reqItem.room.floor)}</span>}
+                        <span>{formatDateDDMMYYYY(reqItem.date)}</span>
                         <span className="font-medium text-primary">
-                          {reqItem.startTime} – {reqItem.endTime}
+                          {formatTime12h(reqItem.startTime)} – {formatTime12h(reqItem.endTime)}
                         </span>
                         <span>Host: {reqItem.user?.name || 'Staff'}</span>
                         <span>{reqItem.attendeesCount || 2} people</span>
@@ -444,7 +448,8 @@ export function RoomBookingPanel() {
                         )}
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {item.room?.name} · {item.startTime} – {item.endTime} · Host: {item.user?.name || 'Staff'}
+                        {formatRoomName(item.room?.name)}
+                        {item.room?.floor ? ` (${formatRoomLocation(item.room.floor)})` : ''} · {formatTime12h(item.startTime)} – {formatTime12h(item.endTime)} · Host: {item.user?.name || 'Staff'}
                         {item.decidedBy?.name ? ` · Decided by ${item.decidedBy.name}` : ''}
                       </p>
                       {item.decisionNote && (
@@ -496,7 +501,7 @@ export function RoomBookingPanel() {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-base text-foreground">{room.name}</h4>
+                          <h4 className="font-bold text-base text-foreground">{formatRoomName(room.name)}</h4>
                           {room.code && (
                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-mono">
                               {room.code}
@@ -505,7 +510,7 @@ export function RoomBookingPanel() {
                         </div>
                         {room.floor && (
                           <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                            <MapPin className="w-3 h-3 text-slate-400" /> {room.floor}
+                            <MapPin className="w-3 h-3 text-slate-400" /> {formatRoomLocation(room.floor)}
                           </p>
                         )}
                       </div>
@@ -593,7 +598,7 @@ export function RoomBookingPanel() {
                 <SelectContent>
                   <SelectItem value="all">All Meeting Rooms</SelectItem>
                   {rooms.map(r => (
-                    <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
+                    <SelectItem key={r.id} value={r.id}>{formatRoomName(r.name)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -676,20 +681,18 @@ export function RoomBookingPanel() {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {bookings.map(booking => {
-                    const bookingDateStr = booking.date 
-                      ? new Date(booking.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
-                      : '—';
+                    const bookingDateStr = formatDateDDMMYYYY(booking.date);
 
                     return (
                       <tr key={booking.id} className="hover:bg-muted/20 transition-colors">
                         <td className="py-3 px-4">
                           <div className="font-semibold text-foreground flex items-center gap-1.5">
                             <Building2 className="w-3.5 h-3.5 text-primary" />
-                            {booking.room?.name || 'Meeting Room'}
+                            {formatRoomName(booking.room?.name)}
                           </div>
                           {booking.room?.floor && (
                             <p className="text-xs text-muted-foreground mt-0.5">
-                              {booking.room.floor}
+                              {formatRoomLocation(booking.room.floor)}
                             </p>
                           )}
                         </td>
@@ -697,7 +700,7 @@ export function RoomBookingPanel() {
                         <td className="py-3 px-4 text-xs whitespace-nowrap">
                           <div className="font-medium text-foreground">{bookingDateStr}</div>
                           <div className="text-primary font-semibold flex items-center gap-1 mt-0.5">
-                            <Clock className="w-3 h-3" /> {booking.startTime} – {booking.endTime}
+                            <Clock className="w-3 h-3" /> {formatTime12h(booking.startTime)} – {formatTime12h(booking.endTime)}
                           </div>
                         </td>
 
@@ -808,7 +811,7 @@ export function RoomBookingPanel() {
             <DialogTitle>Decline Room Request</DialogTitle>
             <DialogDescription>
               {declineTarget
-                ? `${declineTarget.title} · ${declineTarget.room?.name || 'Room'} (${declineTarget.startTime} – ${declineTarget.endTime})`
+                ? `${declineTarget.title} · ${formatRoomName(declineTarget.room?.name)} (${formatTime12h(declineTarget.startTime)} – ${formatTime12h(declineTarget.endTime)})`
                 : 'Provide a reason for declining this request.'}
             </DialogDescription>
           </DialogHeader>
@@ -845,6 +848,9 @@ export function RoomBookingPanel() {
               <CalendarIcon className="w-5 h-5 text-primary" />
               Book Meeting Room
             </DialogTitle>
+            <DialogDescription>
+              Front office bookings are confirmed immediately. Staff requests wait for front office approval.
+            </DialogDescription>
           </DialogHeader>
 
           {conflictError && (
@@ -874,7 +880,7 @@ export function RoomBookingPanel() {
                 <SelectContent>
                   {rooms.filter(r => r.status === 'active').map(r => (
                     <SelectItem key={r.id} value={r.id}>
-                      {r.name} {r.code ? `(${r.code})` : ''} — {r.capacity} seats {r.floor ? `[${r.floor}]` : ''}
+                      {formatRoomName(r.name)} {r.code ? `(${r.code})` : ''} — {r.capacity} seats {r.floor ? `[${formatRoomLocation(r.floor)}]` : ''}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -928,15 +934,48 @@ export function RoomBookingPanel() {
             {/* Date, Start Time, End Time */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs">Date of Booking *</Label>
-                <Input
-                  type="date"
-                  value={formData.date}
-                  onChange={e => {
-                    setFormData({ ...formData, date: e.target.value });
-                    setConflictError(null);
-                  }}
-                />
+                <Label className="text-xs">Date of Booking (DD/MM/YYYY) *</Label>
+                <div className="relative">
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="DD/MM/YYYY"
+                    value={formDateDisplay}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setFormDateDisplay(val);
+                      const parsed = parseDDMMYYYYToISO(val);
+                      if (parsed) {
+                        setFormData({ ...formData, date: parsed });
+                        setConflictError(null);
+                      }
+                    }}
+                    className="pr-9"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => modalDatePickerRef.current?.showPicker?.() || modalDatePickerRef.current?.click()}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    title="Choose date"
+                  >
+                    <CalendarIcon className="w-4 h-4" />
+                  </button>
+                  <input
+                    ref={modalDatePickerRef}
+                    type="date"
+                    value={formData.date}
+                    onChange={e => {
+                      if (e.target.value) {
+                        setFormData({ ...formData, date: e.target.value });
+                        setFormDateDisplay(formatDateDDMMYYYY(e.target.value));
+                        setConflictError(null);
+                      }
+                    }}
+                    className="sr-only"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                  />
+                </div>
               </div>
 
               <div className="space-y-1.5">

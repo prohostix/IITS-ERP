@@ -3,6 +3,7 @@ import { Building2, Clock, MapPin, Users } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import api from '@/lib/api';
+import { formatRoomName, formatRoomLocation, formatTime12h, formatDateDDMMYYYY } from '@/lib/roomFormat';
 
 interface RoomBooking {
   id: string;
@@ -93,9 +94,7 @@ export function UserMeetingBookingsWidget() {
           <div className="space-y-3">
             {bookings.slice(0, 5).map(booking => {
               const isToday = booking.date && booking.date.startsWith(todayStr);
-              const dateFormatted = booking.date 
-                ? new Date(booking.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
-                : '—';
+              const dateFormatted = formatDateDDMMYYYY(booking.date);
 
               return (
                 <div
@@ -111,7 +110,7 @@ export function UserMeetingBookingsWidget() {
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-sm text-foreground flex items-center gap-1.5">
                           <Building2 className="w-3.5 h-3.5 text-primary" />
-                          {booking.room?.name || 'Meeting Room'}
+                          {formatRoomName(booking.room?.name)}
                         </span>
                         {booking.room?.code && (
                           <Badge variant="outline" className="text-[10px] px-1 py-0 font-mono">
@@ -163,11 +162,11 @@ export function UserMeetingBookingsWidget() {
                     <div className="text-right whitespace-nowrap">
                       <div className="text-xs font-bold text-primary flex items-center gap-1 justify-end">
                         <Clock className="w-3 h-3" />
-                        {booking.startTime} – {booking.endTime}
+                        {formatTime12h(booking.startTime)} – {formatTime12h(booking.endTime)}
                       </div>
                       {booking.room?.floor && (
                         <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-0.5 justify-end">
-                          <MapPin className="w-2.5 h-2.5" /> {booking.room.floor}
+                          <MapPin className="w-2.5 h-2.5" /> {formatRoomLocation(booking.room.floor)}
                         </p>
                       )}
                     </div>
