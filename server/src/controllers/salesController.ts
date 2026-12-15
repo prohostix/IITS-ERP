@@ -987,19 +987,15 @@ async function getAllSubordinateIds(managerId: string): Promise<string[]> {
   return [...ids, ...subIds.flat()];
 }
 
-function mergeUniqueById<T extends { id: string }>(primary: T[], secondary: T[]): T[] {
+function mergeUniqueById<T extends { id: string }>(...lists: T[][]): T[] {
   const seen = new Set<string>();
   const out: T[] = [];
-  for (const item of primary) {
-    if (item && item.id && !seen.has(item.id)) {
-      seen.add(item.id);
-      out.push(item);
-    }
-  }
-  for (const item of secondary) {
-    if (item && item.id && !seen.has(item.id)) {
-      seen.add(item.id);
-      out.push(item);
+  for (const list of lists) {
+    for (const item of list) {
+      if (item && item.id && !seen.has(item.id)) {
+        seen.add(item.id);
+        out.push(item);
+      }
     }
   }
   return out;
@@ -1038,13 +1034,14 @@ export const getMyCenters = asyncHandler(async (req: AuthRequest, res: Response)
     orderBy: { createdAt: 'desc' }
   });
 
+  const centerIds = centers.map((c: any) => c.id);
   const allUniIds = Array.from(
     new Set(centers.flatMap((c: any) => (Array.isArray(c.universityIds) ? c.universityIds : [])))
   );
   const allProgIds = Array.from(
     new Set(centers.flatMap((c: any) => (Array.isArray(c.programIds) ? c.programIds : [])))
   );
-  const [universities, programs] = await Promise.all([
+  const [universities, programs, uniAllocations, progAllocations] = await Promise.all([
     allUniIds.length > 0
       ? prisma.university.findMany({
           where: { id: { in: allUniIds }, organizationId: req.user.organizationId },
@@ -1056,20 +1053,48 @@ export const getMyCenters = asyncHandler(async (req: AuthRequest, res: Response)
           where: { id: { in: allProgIds }, organizationId: req.user.organizationId },
           select: { id: true, name: true, code: true, duration: true }
         })
+      : Promise.resolve([]),
+    centerIds.length > 0
+      ? prisma.universityAllocation.findMany({
+          where: { organizationId: req.user.organizationId, centerId: { in: centerIds }, isActive: true },
+          include: { university: { select: { id: true, name: true, code: true } } },
+          orderBy: { allocatedAt: 'asc' }
+        })
+      : Promise.resolve([]),
+    centerIds.length > 0
+      ? prisma.programAllocation.findMany({
+          where: { organizationId: req.user.organizationId, centerId: { in: centerIds }, isActive: true },
+          include: { program: { select: { id: true, name: true, code: true, duration: true } } },
+          orderBy: { allocatedAt: 'asc' }
+        })
       : Promise.resolve([])
   ]);
   const uniMap = new Map(universities.map(u => [u.id, u]));
   const progMap = new Map(programs.map(p => [p.id, p]));
+  const allocUnisByCenter = new Map<string, any[]>();
+  for (const a of uniAllocations as any[]) {
+    if (!a.university) continue;
+    if (!allocUnisByCenter.has(a.centerId)) allocUnisByCenter.set(a.centerId, []);
+    allocUnisByCenter.get(a.centerId)!.push(a.university);
+  }
+  const allocProgsByCenter = new Map<string, any[]>();
+  for (const a of progAllocations as any[]) {
+    if (!a.program) continue;
+    if (!allocProgsByCenter.has(a.centerId)) allocProgsByCenter.set(a.centerId, []);
+    allocProgsByCenter.get(a.centerId)!.push(a.program);
+  }
 
   const hydratedCenters = centers.map((c: any) => {
     const uniIds: string[] = Array.isArray(c.universityIds) ? c.universityIds : [];
     const progIds: string[] = Array.isArray(c.programIds) ? c.programIds : [];
     const storedUnis = uniIds.map(id => uniMap.get(id)).filter(Boolean) as any[];
     const storedProgs = progIds.map(id => progMap.get(id)).filter(Boolean) as any[];
+    const allocUnis = allocUnisByCenter.get(c.id) || [];
+    const allocProgs = allocProgsByCenter.get(c.id) || [];
     const joinUnis = Array.isArray(c.associatedUniversities) ? c.associatedUniversities : [];
     const joinProgs = Array.isArray(c.allowedPrograms) ? c.allowedPrograms : [];
-    const mergedUnis = mergeUniqueById(storedUnis, joinUnis);
-    const mergedProgs = mergeUniqueById(storedProgs, joinProgs);
+    const mergedUnis = mergeUniqueById(storedUnis, allocUnis, joinUnis);
+    const mergedProgs = mergeUniqueById(storedProgs, allocProgs, joinProgs);
     return {
       ...c,
       universities: mergedUnis,
@@ -1189,7 +1214,7 @@ export const getMyCenterDetail = asyncHandler(async (req: AuthRequest, res: Resp
 
   const uniIds = Array.isArray(center.universityIds) ? center.universityIds : [];
   const progIds = Array.isArray(center.programIds) ? center.programIds : [];
-  const [universities, programs] = await Promise.all([
+  const [universities, programs, uniAllocations, progAllocations] = await Promise.all([
     uniIds.length > 0
       ? prisma.university.findMany({
           where: { id: { in: uniIds }, organizationId: center.organizationId },
@@ -1201,16 +1226,28 @@ export const getMyCenterDetail = asyncHandler(async (req: AuthRequest, res: Resp
           where: { id: { in: progIds }, organizationId: center.organizationId },
           select: { id: true, name: true, code: true, duration: true }
         })
-      : Promise.resolve([])
+      : Promise.resolve([]),
+    prisma.universityAllocation.findMany({
+      where: { organizationId: center.organizationId, centerId: center.id, isActive: true },
+      include: { university: { select: { id: true, name: true, code: true } } },
+      orderBy: { allocatedAt: 'asc' }
+    }),
+    prisma.programAllocation.findMany({
+      where: { organizationId: center.organizationId, centerId: center.id, isActive: true },
+      include: { program: { select: { id: true, name: true, code: true, duration: true } } },
+      orderBy: { allocatedAt: 'asc' }
+    })
   ]);
   const uniMap = new Map(universities.map(u => [u.id, u]));
   const progMap = new Map(programs.map(p => [p.id, p]));
   const storedUniversities = uniIds.map(id => uniMap.get(id)).filter(Boolean) as any[];
   const storedPrograms = progIds.map(id => progMap.get(id)).filter(Boolean) as any[];
+  const allocUniversities = (uniAllocations as any[]).map(a => a.university).filter(Boolean);
+  const allocPrograms = (progAllocations as any[]).map(a => a.program).filter(Boolean);
   const joinUniversities = Array.isArray((center as any).associatedUniversities) ? (center as any).associatedUniversities : [];
   const joinPrograms = Array.isArray((center as any).allowedPrograms) ? (center as any).allowedPrograms : [];
-  const mergedUniversities = mergeUniqueById(storedUniversities, joinUniversities);
-  const mergedPrograms = mergeUniqueById(storedPrograms, joinPrograms);
+  const mergedUniversities = mergeUniqueById(storedUniversities, allocUniversities, joinUniversities);
+  const mergedPrograms = mergeUniqueById(storedPrograms, allocPrograms, joinPrograms);
 
   res.json({
     success: true,

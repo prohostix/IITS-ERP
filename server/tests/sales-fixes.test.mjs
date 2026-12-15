@@ -429,6 +429,12 @@ test('getMyCenterDetail and getMyCenters merge stored arrays with join-table rel
         { id: 'p-2', name: 'Prog Two', code: 'P2', duration: '3y' },
       ],
     },
+    universityAllocation: {
+      findMany: async () => [],
+    },
+    programAllocation: {
+      findMany: async () => [],
+    },
   });
 
   try {
@@ -515,4 +521,121 @@ test('Manage Centers picker filter returns expected subset in order and preserve
   // Unchecking a visible item still keeps the filtered-out selection intact
   const afterUnselectVisible = togglePickerSelection(afterSelectVisible, 'u-3', false);
   assert.deepEqual(afterUnselectVisible, ['u-2']);
+});
+
+test('getMyCenterDetail and getMyCenters include active UniversityAllocation and ProgramAllocation rows, cover stored-only, allocation-only, and deduped merge cases', async () => {
+  const allocOnlyCenter = {
+    id: 'sc-alloc-only',
+    name: 'EDUFOLIO',
+    organizationId: 'org-1',
+    referredBy: 'sa-1',
+    universityIds: [],
+    programIds: [],
+    associatedUniversities: [],
+    allowedPrograms: [],
+    referrer: { id: 'sa-1', name: 'Sales Admin', email: 'sa@test.local', role: 'sales_admin' },
+  };
+  const storedOnlyCenter = {
+    id: 'sc-stored-only',
+    name: 'Stored Only Center',
+    organizationId: 'org-1',
+    referredBy: 'sa-1',
+    universityIds: ['u-1'],
+    programIds: ['p-1'],
+    associatedUniversities: [],
+    allowedPrograms: [],
+    referrer: { id: 'sa-1', name: 'Sales Admin', email: 'sa@test.local', role: 'sales_admin' },
+  };
+  const dedupeCenter = {
+    id: 'sc-dedupe',
+    name: 'Dedupe Center',
+    organizationId: 'org-1',
+    referredBy: 'sa-1',
+    universityIds: ['u-1'],
+    programIds: ['p-1'],
+    associatedUniversities: [{ id: 'u-1', name: 'Uni One', code: 'U1' }],
+    allowedPrograms: [],
+    referrer: { id: 'sa-1', name: 'Sales Admin', email: 'sa@test.local', role: 'sales_admin' },
+  };
+
+  const centerMap = new Map([
+    [allocOnlyCenter.id, allocOnlyCenter],
+    [storedOnlyCenter.id, storedOnlyCenter],
+    [dedupeCenter.id, dedupeCenter],
+  ]);
+
+  const allUniAllocs = [
+    { centerId: 'sc-alloc-only', isActive: true, university: { id: 'u-2', name: 'Uni Two', code: 'U2' } },
+    { centerId: 'sc-alloc-only', isActive: true, university: { id: 'u-3', name: 'Uni Three', code: 'U3' } },
+    { centerId: 'sc-alloc-only', isActive: false, university: { id: 'u-revoked', name: 'Revoked Uni', code: 'UR' } },
+    { centerId: 'sc-dedupe', isActive: true, university: { id: 'u-1', name: 'Uni One', code: 'U1' } },
+    { centerId: 'sc-dedupe', isActive: true, university: { id: 'u-2', name: 'Uni Two', code: 'U2' } },
+  ];
+  const allProgAllocs = [
+    { centerId: 'sc-dedupe', isActive: true, program: { id: 'p-1', name: 'Prog One', code: 'P1', duration: '2y' } },
+    { centerId: 'sc-dedupe', isActive: true, program: { id: 'p-2', name: 'Prog Two', code: 'P2', duration: '3y' } },
+  ];
+
+  const restore = patchPrisma({
+    studyCenter: {
+      findUnique: async ({ where }) => centerMap.get(where.id) || null,
+      findMany: async () => [allocOnlyCenter, storedOnlyCenter, dedupeCenter],
+    },
+    enrollment: {
+      findMany: async () => [],
+    },
+    university: {
+      findMany: async ({ where }) =>
+        [{ id: 'u-1', name: 'Uni One', code: 'U1' }].filter(u => where.id.in.includes(u.id)),
+    },
+    program: {
+      findMany: async ({ where }) =>
+        [{ id: 'p-1', name: 'Prog One', code: 'P1', duration: '2y' }].filter(p => where.id.in.includes(p.id)),
+    },
+    universityAllocation: {
+      findMany: async ({ where }) => {
+        const ids = where.centerId?.in ? where.centerId.in : [where.centerId];
+        return allUniAllocs.filter(a => ids.includes(a.centerId) && (!where.isActive || a.isActive === true));
+      },
+    },
+    programAllocation: {
+      findMany: async ({ where }) => {
+        const ids = where.centerId?.in ? where.centerId.in : [where.centerId];
+        return allProgAllocs.filter(a => ids.includes(a.centerId) && (!where.isActive || a.isActive === true));
+      },
+    },
+  });
+
+  try {
+    const ceoUser = { id: 'ceo-1', role: 'ceo', organizationId: 'org-1' };
+
+    // 1. Allocation-only center (like EDUFOLIO): gets active UniversityAllocation rows, excludes revoked, programs stay []
+    const resAlloc = await invokeHandler(getMyCenterDetail, { user: ceoUser, params: { studyCenterId: 'sc-alloc-only' } });
+    assert.equal(resAlloc.statusCode, 200);
+    assert.deepEqual(resAlloc.body.data.center.universities.map(u => u.id), ['u-2', 'u-3']);
+    assert.deepEqual(resAlloc.body.data.center.associatedUniversityIds.map(u => u.id), ['u-2', 'u-3']);
+    assert.deepEqual(resAlloc.body.data.center.programs, []);
+
+    // 2. Stored-only center: gets center.universityIds and center.programIds
+    const resStored = await invokeHandler(getMyCenterDetail, { user: ceoUser, params: { studyCenterId: 'sc-stored-only' } });
+    assert.equal(resStored.statusCode, 200);
+    assert.deepEqual(resStored.body.data.center.universities.map(u => u.id), ['u-1']);
+    assert.deepEqual(resStored.body.data.center.programs.map(p => p.id), ['p-1']);
+
+    // 3. Dedupe case: stored first, then allocations, no duplicates
+    const resDedupe = await invokeHandler(getMyCenterDetail, { user: ceoUser, params: { studyCenterId: 'sc-dedupe' } });
+    assert.equal(resDedupe.statusCode, 200);
+    assert.deepEqual(resDedupe.body.data.center.universities.map(u => u.id), ['u-1', 'u-2']);
+    assert.deepEqual(resDedupe.body.data.center.programs.map(p => p.id), ['p-1', 'p-2']);
+
+    // 4. List endpoint matches detail for all three centers
+    const listRes = await invokeHandler(getMyCenters, { user: ceoUser });
+    assert.equal(listRes.statusCode, 200);
+    assert.deepEqual(listRes.body.data[0].universities.map(u => u.id), ['u-2', 'u-3']);
+    assert.deepEqual(listRes.body.data[1].universities.map(u => u.id), ['u-1']);
+    assert.deepEqual(listRes.body.data[2].universities.map(u => u.id), ['u-1', 'u-2']);
+    assert.deepEqual(listRes.body.data[2].programs.map(p => p.id), ['p-1', 'p-2']);
+  } finally {
+    restore();
+  }
 });
