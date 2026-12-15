@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 import prisma from '../dist/lib/prisma.js';
 import {
-  resolveSalesDownline,
+  NEVER_TARGETABLE_ROLES,
+  resolveActiveTeam,
+  resolveTargetableUsers,
+  getTeamPerformance,
   getSalesUsers,
   createTarget,
   updateTarget,
@@ -67,17 +70,50 @@ function patchPrisma(patches) {
   };
 }
 
-test('Source shapes: getSalesUsers uses resolveSalesDownline with no department OR; GLOBAL_TARGET_ROLES excludes sales_admin/sales_sub_admin; TargetsPanel drops branch_manager', () => {
+test('Source shapes: getSalesUsers, createTarget, and updateTarget all use resolveTargetableUsers; resolveSalesDownline removed; TargetsPanel hides None for sales_admin', () => {
+  assert.doesNotMatch(salesControllerSrc, /resolveSalesDownline/);
+
   const getSalesUsersBlock = salesControllerSrc.slice(
     salesControllerSrc.indexOf('export const getSalesUsers'),
-    salesControllerSrc.indexOf('export const getSalesUsers') + 2600
+    salesControllerSrc.indexOf('export const getTeamMembers')
   );
   const nonGlobalTail = getSalesUsersBlock.slice(
     getSalesUsersBlock.indexOf('// Other sales roles:')
   );
-  assert.match(nonGlobalTail, /resolveSalesDownline\(req\.user,\s*req\.user\.organizationId\)/);
-  assert.doesNotMatch(nonGlobalTail, /departmentId:\s*req\.user\.departmentId/);
-  assert.doesNotMatch(nonGlobalTail, /\bOR:\s*\[/);
+  assert.match(nonGlobalTail, /resolveTargetableUsers\(req\.user,\s*req\.user\.organizationId\)/);
+  assert.doesNotMatch(nonGlobalTail, /notIn:\s*\['resigned',\s*'terminated'\]/);
+
+  const createTargetBlock = salesControllerSrc.slice(
+    salesControllerSrc.indexOf('export const createTarget'),
+    salesControllerSrc.indexOf('export const updateTarget')
+  );
+  assert.match(createTargetBlock, /resolveTargetableUsers\(req\.user,\s*req\.user\.organizationId\)/);
+
+  const updateTargetBlock = salesControllerSrc.slice(
+    salesControllerSrc.indexOf('export const updateTarget'),
+    salesControllerSrc.indexOf('export const deleteTarget')
+  );
+  assert.match(updateTargetBlock, /resolveTargetableUsers\(req\.user,\s*req\.user\.organizationId\)/);
+
+  const getTeamPerfBlock = salesControllerSrc.slice(
+    salesControllerSrc.indexOf('export const getTeamPerformance'),
+    salesControllerSrc.indexOf('export const getTeamPerformance') + 300
+  );
+  assert.match(getTeamPerfBlock, /resolveActiveTeam\(req\.user,\s*orgId\)/);
+
+  const getMyCentersBlock = salesControllerSrc.slice(
+    salesControllerSrc.indexOf('export const getMyCenters'),
+    salesControllerSrc.indexOf('export const getMyCenterAdmissions')
+  );
+  assert.match(getMyCentersBlock, /resolveSalesTeamUsers\(req\.user,\s*req\.user\.organizationId\)/);
+  assert.doesNotMatch(getMyCentersBlock, /resolveActiveTeam/);
+
+  const getMyCenterDetailBlock = salesControllerSrc.slice(
+    salesControllerSrc.indexOf('export const getMyCenterDetail'),
+    salesControllerSrc.indexOf('export const getMyCenterDetail') + 1400
+  );
+  assert.match(getMyCenterDetailBlock, /resolveSalesTeamUsers\(req\.user,\s*req\.user\.organizationId\)/);
+  assert.doesNotMatch(getMyCenterDetailBlock, /resolveActiveTeam/);
 
   const globalRolesLine = salesControllerSrc.match(/const GLOBAL_TARGET_ROLES = \[([^\]]+)\];/);
   assert.ok(globalRolesLine, 'GLOBAL_TARGET_ROLES definition should exist');
@@ -89,56 +125,96 @@ test('Source shapes: getSalesUsers uses resolveSalesDownline with no department 
   assert.doesNotMatch(salesRolesLine[1], /branch_manager/);
   assert.match(salesRolesLine[1], /team_leader/);
   assert.match(targetsPanelSrc, /cameFromSalesUsers\s*\?\s*salesUsers/);
+  assert.match(targetsPanelSrc, /!isSalesTeamRole\s*&&\s*user\?\.role === 'branch_manager'/);
+  assert.match(targetsPanelSrc, /!isSalesTeamRole\s*&&\s*isGlobalTargetRole/);
+  assert.match(targetsPanelSrc, /disabled=\{isSalesTeamRole && \(!formData\.employeeId \|\| formData\.employeeId === 'none'\)\}/);
 });
 
-test('getSalesUsers scopes sales_admin strictly to self + resolveSalesDownline (no same-department peer leak)', async () => {
+test('resolveActiveTeam, resolveTargetableUsers, getSalesUsers, and getTeamPerformance exclude resigned/terminated, keep suspended, and subtract NEVER_TARGETABLE_ROLES', async () => {
   const salesAdmin = {
     id: 'sa-1',
+    name: 'Vidya P',
     role: 'sales_admin',
     organizationId: 'org-1',
     departmentId: 'dept-sales',
-    branchId: 'branch-1',
+    branchId: null,
     designationId: 'desig-mgr',
   };
   const orgUsers = [
-    { id: 'sa-1', name: 'Sales Admin', status: 'active', reportingTo: null, designationId: 'desig-mgr', departmentId: 'dept-sales', branchId: 'branch-1', role: 'sales_admin' },
-    { id: 'bde-1', name: 'Direct BDE', status: 'active', reportingTo: 'sa-1', designationId: 'desig-bde', departmentId: 'dept-sales', branchId: 'branch-1', role: 'bde' },
-    { id: 'peer-1', name: 'Other Dept Peer', status: 'active', reportingTo: 'other-mgr', designationId: 'desig-mgr', departmentId: 'dept-sales', branchId: 'branch-1', role: 'sales_admin' },
+    { id: 'sa-1', name: 'Vidya P', status: 'active', reportingTo: null, designationId: 'desig-mgr', departmentId: 'dept-sales', branchId: null, role: 'sales_admin' },
+    { id: 'tl-1', name: 'Arthana', status: 'active', reportingTo: 'sa-1', designationId: 'desig-tl', departmentId: 'dept-sales', branchId: null, role: 'team_leader' },
+    { id: 'sus-1', name: 'Suspended Rep', status: 'suspended', reportingTo: 'sa-1', designationId: 'desig-bde', departmentId: 'dept-sales', branchId: null, role: 'bde' },
+    { id: 'ssa-1', name: 'Nivya NK', status: 'resigned', reportingTo: 'sa-1', designationId: 'desig-ssa', departmentId: 'dept-sales', branchId: null, role: 'sales_sub_admin' },
+    { id: 'term-1', name: 'Terminated Rep', status: 'terminated', reportingTo: 'sa-1', designationId: 'desig-bde', departmentId: 'dept-sales', branchId: null, role: 'bde' },
+    { id: 'bde-1', name: 'Anjana C', status: 'active', reportingTo: 'tl-1', designationId: 'desig-bde', departmentId: 'dept-sales', branchId: null, role: 'bde' },
+    { id: 'bde-2', name: 'Meenakshi J Nair', status: 'resigned', reportingTo: 'ssa-1', designationId: 'desig-bde', departmentId: 'dept-sales', branchId: null, role: 'sales_sub_admin' },
+    { id: 'bm-1', name: 'Branch Mgr Under Chain', status: 'active', reportingTo: 'sa-1', designationId: null, departmentId: 'dept-sales', branchId: null, role: 'branch_manager' },
+    { id: 'ops-1', name: 'Ops User Under Chain', status: 'active', reportingTo: 'sa-1', designationId: null, departmentId: 'dept-sales', branchId: null, role: 'ops_sub_admin' },
+    { id: 'peer-1', name: 'Other Dept Peer', status: 'active', reportingTo: 'other-mgr', designationId: 'desig-mgr', departmentId: 'dept-sales', branchId: null, role: 'sales_admin' },
   ];
 
-  let capturedWhere = null;
   const restore = patchPrisma({
     user: {
       findMany: async ({ where }) => {
         if (where?.id?.in) {
-          capturedWhere = where;
           return orgUsers.filter(u => where.id.in.includes(u.id));
         }
-        return orgUsers;
+        return orgUsers.filter(u => u.status !== 'deleted');
       },
     },
     designation: {
-      findMany: async () => [{ id: 'desig-mgr', parentDesignationId: null }, { id: 'desig-bde', parentDesignationId: 'desig-mgr' }],
+      findMany: async () => [],
+    },
+    lead: {
+      findMany: async () => [],
+    },
+    target: {
+      findMany: async () => [],
+    },
+    studyCenter: {
+      findMany: async () => [],
+    },
+    enrollment: {
+      findMany: async () => [],
     },
   });
 
   try {
-    const downline = await resolveSalesDownline(salesAdmin, 'org-1');
-    assert.deepEqual(downline.map(u => u.id), ['bde-1']);
+    for (const r of ['branch_manager', 'hr_admin', 'hr_sub_admin', 'ops_admin', 'ops_sub_admin', 'finance_admin', 'finance_sub_admin', 'student', 'center_admin']) {
+      assert.ok(NEVER_TARGETABLE_ROLES.includes(r), `${r} must be in NEVER_TARGETABLE_ROLES`);
+    }
 
-    const res = await invokeHandler(getSalesUsers, { user: salesAdmin });
+    const activeTeam = await resolveActiveTeam(salesAdmin, 'org-1');
+    assert.deepEqual(
+      activeTeam.map(u => u.id).sort(),
+      ['bde-1', 'bm-1', 'ops-1', 'sus-1', 'tl-1']
+    );
 
-    assert.equal(res.statusCode, 200);
-    assert.ok(capturedWhere, 'getSalesUsers should query prisma.user.findMany with id.in');
-    assert.equal(capturedWhere.OR, undefined);
-    assert.deepEqual(capturedWhere.id.in.sort(), ['bde-1', 'sa-1']);
-    assert.deepEqual(res.body.data.map(u => u.id).sort(), ['bde-1', 'sa-1']);
+    const targetable = await resolveTargetableUsers(salesAdmin, 'org-1');
+    assert.deepEqual(
+      targetable.map(u => u.id).sort(),
+      ['bde-1', 'sa-1', 'sus-1', 'tl-1']
+    );
+
+    const salesUsersRes = await invokeHandler(getSalesUsers, { user: salesAdmin });
+    assert.equal(salesUsersRes.statusCode, 200);
+    assert.deepEqual(
+      salesUsersRes.body.data.map(u => u.id).sort(),
+      ['bde-1', 'sa-1', 'sus-1', 'tl-1']
+    );
+
+    const myTeamRes = await invokeHandler(getTeamPerformance, { user: salesAdmin });
+    assert.equal(myTeamRes.statusCode, 200);
+    assert.deepEqual(
+      myTeamRes.body.data.map(u => u.id).sort(),
+      ['bde-1', 'bm-1', 'ops-1', 'sus-1', 'tl-1']
+    );
   } finally {
     restore();
   }
 });
 
-test('createTarget and updateTarget reject out-of-team employee and org-wide target for sales_admin', async () => {
+test('createTarget and updateTarget reject out-of-team employee, never-targetable role, and no-employee target for sales_admin', async () => {
   const salesAdmin = {
     id: 'sa-1',
     role: 'sales_admin',
@@ -150,6 +226,7 @@ test('createTarget and updateTarget reject out-of-team employee and org-wide tar
   const orgUsers = [
     { id: 'sa-1', name: 'Sales Admin', status: 'active', reportingTo: null, designationId: null, departmentId: 'dept-sales', branchId: null, role: 'sales_admin' },
     { id: 'bde-1', name: 'My BDE', status: 'active', reportingTo: 'sa-1', designationId: null, departmentId: 'dept-sales', branchId: null, role: 'bde' },
+    { id: 'bm-1', name: 'Branch Mgr', status: 'active', reportingTo: 'sa-1', designationId: null, departmentId: 'dept-sales', branchId: null, role: 'branch_manager' },
     { id: 'outsider-1', name: 'Outsider', status: 'active', reportingTo: 'other-mgr', designationId: null, departmentId: 'dept-sales', branchId: null, role: 'bde' },
   ];
 
@@ -157,7 +234,10 @@ test('createTarget and updateTarget reject out-of-team employee and org-wide tar
   let updateCalled = false;
   const restore = patchPrisma({
     user: {
-      findMany: async () => orgUsers,
+      findMany: async ({ where }) => {
+        if (where?.id?.in) return orgUsers.filter(u => where.id.in.includes(u.id));
+        return orgUsers;
+      },
     },
     designation: {
       findMany: async () => [],
@@ -179,16 +259,25 @@ test('createTarget and updateTarget reject out-of-team employee and org-wide tar
     assert.match(res1.body.message, /not in your team/i);
     assert.equal(createCalled, false);
 
-    // 2. Org-wide (no employee, no department) on createTarget -> 403
+    // 2. Never-targetable role (branch_manager) on createTarget -> 403
+    const resBm = await invokeHandler(createTarget, {
+      user: salesAdmin,
+      body: { employeeId: 'bm-1', type: 'admissions', target: 10 },
+    });
+    assert.equal(resBm.statusCode, 403);
+    assert.match(resBm.body.message, /not in your team/i);
+    assert.equal(createCalled, false);
+
+    // 3. No employee (even with own departmentId) on createTarget -> 403
     const res2 = await invokeHandler(createTarget, {
       user: salesAdmin,
-      body: { employeeId: 'none', departmentId: 'none', type: 'admissions', target: 10 },
+      body: { employeeId: 'none', departmentId: 'dept-sales', type: 'admissions', target: 10 },
     });
     assert.equal(res2.statusCode, 403);
     assert.match(res2.body.message, /team/i);
     assert.equal(createCalled, false);
 
-    // 3. Out-of-team employee on updateTarget -> 403
+    // 4. Out-of-team employee on updateTarget -> 403
     const res3 = await invokeHandler(updateTarget, {
       user: salesAdmin,
       params: { id: 't-1' },
@@ -196,6 +285,16 @@ test('createTarget and updateTarget reject out-of-team employee and org-wide tar
     });
     assert.equal(res3.statusCode, 403);
     assert.match(res3.body.message, /not in your team/i);
+    assert.equal(updateCalled, false);
+
+    // 5. Clearing employee on updateTarget -> 403
+    const res4 = await invokeHandler(updateTarget, {
+      user: salesAdmin,
+      params: { id: 't-1' },
+      body: { employeeId: 'none' },
+    });
+    assert.equal(res4.statusCode, 403);
+    assert.match(res4.body.message, /team/i);
     assert.equal(updateCalled, false);
   } finally {
     restore();

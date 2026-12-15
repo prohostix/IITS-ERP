@@ -246,26 +246,24 @@ export const createTarget = asyncHandler(async (req: AuthRequest, res: Response)
       cleanDeptId = branch.salesDeptId;
     }
   } else if (req.user.role === 'sales_admin') {
-    const teamUsers = await resolveSalesDownline(req.user, req.user.organizationId);
-    const allowedEmpIds = new Set<string>([req.user.id, ...teamUsers.map(u => u.id)]);
-
-    if (cleanEmpId) {
-      if (!allowedEmpIds.has(cleanEmpId)) {
-        res.status(403).json({ success: false, message: 'Selected employee is not in your team' });
-        return;
-      }
-      if (!cleanDeptId) {
-        const emp = await prisma.user.findUnique({ where: { id: cleanEmpId }, select: { departmentId: true } });
-        if (emp?.departmentId) {
-          cleanDeptId = emp.departmentId;
-        }
-      }
-    } else if (!cleanDeptId || !req.user.departmentId || cleanDeptId !== req.user.departmentId) {
+    if (!cleanEmpId) {
       res.status(403).json({
         success: false,
-        message: 'Please select someone on your team (or your own department) for this target'
+        message: 'Please select someone on your team for this target'
       });
       return;
+    }
+    const targetableUsers = await resolveTargetableUsers(req.user, req.user.organizationId);
+    const allowedEmpIds = new Set<string>(targetableUsers.map(u => u.id));
+    if (!allowedEmpIds.has(cleanEmpId)) {
+      res.status(403).json({ success: false, message: 'Selected employee is not in your team' });
+      return;
+    }
+    if (!cleanDeptId) {
+      const emp = await prisma.user.findUnique({ where: { id: cleanEmpId }, select: { departmentId: true } });
+      if (emp?.departmentId) {
+        cleanDeptId = emp.departmentId;
+      }
     }
   } else if (cleanEmpId && !cleanDeptId) {
     const emp = await prisma.user.findUnique({ where: { id: cleanEmpId }, select: { departmentId: true } });
@@ -361,22 +359,18 @@ export const updateTarget = asyncHandler(async (req: AuthRequest, res: Response)
   }
 
   if (req.user.role === 'sales_admin' && data.employeeId !== undefined && data.employeeId !== exists.employeeId) {
-    if (data.employeeId) {
-      const teamUsers = await resolveSalesDownline(req.user, req.user.organizationId);
-      const allowedEmpIds = new Set<string>([req.user.id, ...teamUsers.map(u => u.id)]);
-      if (!allowedEmpIds.has(data.employeeId)) {
-        res.status(403).json({ success: false, message: 'Selected employee is not in your team' });
-        return;
-      }
-    } else {
-      const finalDeptId = data.departmentId !== undefined ? data.departmentId : exists.departmentId;
-      if (!finalDeptId || !req.user.departmentId || finalDeptId !== req.user.departmentId) {
-        res.status(403).json({
-          success: false,
-          message: 'Please select someone on your team (or your own department) for this target'
-        });
-        return;
-      }
+    if (!data.employeeId) {
+      res.status(403).json({
+        success: false,
+        message: 'Please select someone on your team for this target'
+      });
+      return;
+    }
+    const targetableUsers = await resolveTargetableUsers(req.user, req.user.organizationId);
+    const allowedEmpIds = new Set<string>(targetableUsers.map(u => u.id));
+    if (!allowedEmpIds.has(data.employeeId)) {
+      res.status(403).json({ success: false, message: 'Selected employee is not in your team' });
+      return;
     }
   }
   if (centerId !== undefined) {
@@ -589,73 +583,6 @@ export const regenerateInvite = asyncHandler(async (req: AuthRequest, res: Respo
   res.json({ success: true, data: invite });
 });
 
-// Pure hierarchy downline resolution (recursive reportingTo + designation hierarchy).
-// No department fallback, no branch-manager branch, no global-role branch.
-export async function resolveSalesDownline(user: any, organizationId: string) {
-  const [allUsers, allDesignations] = await Promise.all([
-    prisma.user.findMany({
-      where: { organizationId, status: { not: 'deleted' } },
-      select: {
-        id: true,
-        name: true,
-        status: true,
-        reportingTo: true,
-        designationId: true,
-        departmentId: true,
-        branchId: true,
-        role: true,
-        designation: true,
-        department: { select: { type: true } },
-        designationRef: { select: { title: true } }
-      }
-    }),
-    prisma.designation.findMany({
-      where: { organizationId, status: { not: 'deleted' } },
-      select: { id: true, parentDesignationId: true }
-    })
-  ]);
-
-  const subordinateIds = new Set<string>();
-
-  // 1. Direct & recursive reportingTo
-  const queue = [user.id];
-  const visited = new Set<string>([user.id]);
-  while (queue.length > 0) {
-    const currId = queue.shift()!;
-    for (const u of allUsers) {
-      if (u.reportingTo === currId && !visited.has(u.id)) {
-        visited.add(u.id);
-        subordinateIds.add(u.id);
-        queue.push(u.id);
-      }
-    }
-  }
-
-  // 2. Designation hierarchy downline
-  if (user.designationId) {
-    const childDesigIds = new Set<string>();
-    const desigQueue = [user.designationId];
-    while (desigQueue.length > 0) {
-      const currDesigId = desigQueue.shift()!;
-      for (const d of allDesignations) {
-        if (d.parentDesignationId === currDesigId && !childDesigIds.has(d.id)) {
-          childDesigIds.add(d.id);
-          desigQueue.push(d.id);
-        }
-      }
-    }
-    for (const u of allUsers) {
-      if (u.designationId && childDesigIds.has(u.designationId) && u.id !== user.id) {
-        if (!user.branchId || !u.branchId || u.branchId === user.branchId) {
-          subordinateIds.add(u.id);
-        }
-      }
-    }
-  }
-
-  return allUsers.filter(u => subordinateIds.has(u.id) && u.status !== 'deleted');
-}
-
 // Helper to resolve sales team members for the caller based on role & hierarchy
 async function resolveSalesTeamUsers(user: any, organizationId: string) {
   const isGlobal = ['superadmin', 'org_admin', 'ceo', 'general_manager', 'project_manager'].includes(user.role);
@@ -730,22 +657,10 @@ async function resolveSalesTeamUsers(user: any, organizationId: string) {
     return salesStaff.length > 0 ? salesStaff : branchStaff;
   }
 
-  // 1 & 2. Hierarchy downline resolution for Sales Admins, Managers, TLs, etc.
-  const downline = await resolveSalesDownline(user, organizationId);
-  if (downline.length > 0) {
-    return downline;
-  }
-
-  // 3. Fallback for branch sales admin with no designation hierarchy resolved
-  // Only the sales_admin role uses the department fallback. Sub admins and everyone else see only their real downline, never peers or upline.
-  if (user.departmentId && user.role === 'sales_admin') {
-    const deptUsers = await prisma.user.findMany({
-      where: {
-        organizationId,
-        departmentId: user.departmentId,
-        id: { not: user.id },
-        status: { not: 'deleted' }
-      },
+  // Hierarchy downline resolution for Sales Admins, Managers, TLs, etc.
+  const [allUsers, allDesignations] = await Promise.all([
+    prisma.user.findMany({
+      where: { organizationId, status: { not: 'deleted' } },
       select: {
         id: true,
         name: true,
@@ -759,17 +674,131 @@ async function resolveSalesTeamUsers(user: any, organizationId: string) {
         department: { select: { type: true } },
         designationRef: { select: { title: true } }
       }
-    });
-    return deptUsers.filter(u => !user.branchId || !u.branchId || u.branchId === user.branchId);
+    }),
+    prisma.designation.findMany({
+      where: { organizationId, status: { not: 'deleted' } },
+      select: { id: true, parentDesignationId: true }
+    })
+  ]);
+
+  const subordinateIds = new Set<string>();
+
+  // 1. Direct & recursive reportingTo
+  const queue = [user.id];
+  const visited = new Set<string>([user.id]);
+  while (queue.length > 0) {
+    const currId = queue.shift()!;
+    for (const u of allUsers) {
+      if (u.reportingTo === currId && !visited.has(u.id)) {
+        visited.add(u.id);
+        subordinateIds.add(u.id);
+        queue.push(u.id);
+      }
+    }
   }
 
-  return [];
+  // 2. Designation hierarchy downline
+  if (user.designationId) {
+    const childDesigIds = new Set<string>();
+    const desigQueue = [user.designationId];
+    while (desigQueue.length > 0) {
+      const currDesigId = desigQueue.shift()!;
+      for (const d of allDesignations) {
+        if (d.parentDesignationId === currDesigId && !childDesigIds.has(d.id)) {
+          childDesigIds.add(d.id);
+          desigQueue.push(d.id);
+        }
+      }
+    }
+    for (const u of allUsers) {
+      if (u.designationId && childDesigIds.has(u.designationId) && u.id !== user.id) {
+        if (!user.branchId || !u.branchId || u.branchId === user.branchId) {
+          subordinateIds.add(u.id);
+        }
+      }
+    }
+  }
+
+  // 3. Fallback for branch sales admin with no designation hierarchy resolved
+  // Only the sales_admin role uses the department fallback. Sub admins and everyone else see only their real downline, never peers or upline.
+  if (subordinateIds.size === 0 && user.departmentId && user.role === 'sales_admin') {
+    for (const u of allUsers) {
+      if (u.departmentId === user.departmentId && u.id !== user.id) {
+        if (!user.branchId || !u.branchId || u.branchId === user.branchId) {
+          subordinateIds.add(u.id);
+        }
+      }
+    }
+  }
+
+  return allUsers.filter(u => subordinateIds.has(u.id) && u.status !== 'deleted');
+}
+
+// Statuses excluded from active people rosters and individual target lists
+export const INACTIVE_STAFF_STATUSES = ['resigned', 'terminated', 'deleted'];
+
+// Active people roster: resolveSalesTeamUsers filtered to staff who are not resigned,
+// terminated, or deleted. Active and suspended staff stay in.
+export async function resolveActiveTeam(user: any, organizationId: string) {
+  const teamUsers = await resolveSalesTeamUsers(user, organizationId);
+  return teamUsers.filter(u => !INACTIVE_STAFF_STATUSES.includes((u.status || '').toLowerCase()));
+}
+
+// Roles that can never be assigned an individual sales target
+export const NEVER_TARGETABLE_ROLES = [
+  'branch_manager',
+  'hr_admin',
+  'hr_sub_admin',
+  'ops_admin',
+  'ops_sub_admin',
+  'finance_admin',
+  'finance_sub_admin',
+  'student',
+  'center_admin'
+];
+
+// Shared resolver for individual sales target eligibility:
+// active My Team set (resolveActiveTeam) plus self, minus NEVER_TARGETABLE_ROLES and inactive statuses.
+export async function resolveTargetableUsers(user: any, organizationId: string) {
+  const teamUsers = await resolveActiveTeam(user, organizationId);
+  const candidateIds = Array.from(new Set([user.id, ...teamUsers.map(u => u.id)]));
+
+  const users = await prisma.user.findMany({
+    where: {
+      organizationId,
+      id: { in: candidateIds }
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      status: true,
+      designation: true,
+      departmentId: true,
+      branchId: true,
+      department: {
+        select: {
+          id: true,
+          name: true,
+          type: true
+        }
+      }
+    },
+    orderBy: { name: 'asc' }
+  });
+
+  return users.filter(
+    u =>
+      !INACTIVE_STAFF_STATUSES.includes((u.status || '').toLowerCase()) &&
+      !NEVER_TARGETABLE_ROLES.includes(u.role || '')
+  );
 }
 
 // Performance
 export const getTeamPerformance = asyncHandler(async (req: AuthRequest, res: Response) => {
   const orgId = req.user.organizationId;
-  const teamUsers = await resolveSalesTeamUsers(req.user, orgId);
+  const teamUsers = await resolveActiveTeam(req.user, orgId);
 
   if (teamUsers.length === 0) {
     res.json({ success: true, count: 0, data: [] });
@@ -1263,34 +1292,8 @@ export const getSalesUsers = asyncHandler(async (req: AuthRequest, res: Response
     return;
   }
 
-  // Other sales roles: self plus resolved hierarchy downline (no department fallback)
-  const teamUsers = await resolveSalesDownline(req.user, req.user.organizationId);
-  const allowedUserIds = Array.from(new Set([req.user.id, ...teamUsers.map(u => u.id)]));
-  const users = await prisma.user.findMany({
-    where: {
-      organizationId: req.user.organizationId,
-      status: { notIn: ['resigned', 'terminated'] },
-      role: { notIn: ['student', 'center_admin', 'ops_admin', 'ops_sub_admin', 'finance_admin', 'finance_sub_admin', 'hr_admin'] },
-      id: { in: allowedUserIds }
-    },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      designation: true,
-      departmentId: true,
-      branchId: true,
-      department: {
-        select: {
-          id: true,
-          name: true,
-          type: true
-        }
-      }
-    },
-    orderBy: { name: 'asc' }
-  });
+  // Other sales roles: exact My Team set plus self, minus never-targetable roles
+  const users = await resolveTargetableUsers(req.user, req.user.organizationId);
 
   res.json({ success: true, count: users.length, data: users });
 });

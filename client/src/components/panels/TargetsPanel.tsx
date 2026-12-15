@@ -54,9 +54,12 @@ export function TargetsPanel({ endpoint, title = 'Target Management' }: TargetsP
   const [userFilter, setUserFilter] = useState<string>('all');
   const [universityFilter, setUniversityFilter] = useState<string>('all');
 
+  const isSalesTeamRole = user?.role === 'sales_admin' || user?.role === 'sales_sub_admin';
+  const isGlobalTargetRole = ['superadmin', 'org_admin', 'ceo', 'general_manager', 'project_manager', 'finance_admin', 'finance_sub_admin', 'ops_admin'].includes(user?.role || '');
+
   const [periodMode, setPeriodMode] = useState<'monthly' | 'quarterly' | 'yearly' | 'session'>('monthly');
   const [formData, setFormData] = useState({
-    employeeId: 'none',
+    employeeId: isSalesTeamRole ? '' : 'none',
     departmentId: 'none',
     universityId: 'none',
     sessionId: 'none',
@@ -329,6 +332,10 @@ export function TargetsPanel({ endpoint, title = 'Target Management' }: TargetsP
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSalesTeamRole && (!formData.employeeId || formData.employeeId === 'none')) {
+      toast.error('Please select someone on your team');
+      return;
+    }
     const payload: any = {
       target: Number(formData.target),
       achieved: Number(formData.achieved || 0),
@@ -366,7 +373,7 @@ export function TargetsPanel({ endpoint, title = 'Target Management' }: TargetsP
     setEditingId(t.id || t._id);
     setPeriodMode(detectPeriodMode(t.period || ''));
     setFormData({
-      employeeId: empId?.toString() || 'none',
+      employeeId: empId?.toString() || (isSalesTeamRole ? '' : 'none'),
       departmentId: deptId?.toString() || 'none',
       universityId: uId?.toString() || 'none',
       sessionId: sId?.toString() || 'none',
@@ -394,7 +401,7 @@ export function TargetsPanel({ endpoint, title = 'Target Management' }: TargetsP
     setEditingId(null);
     setPeriodMode('monthly');
     setFormData({
-      employeeId: 'none',
+      employeeId: isSalesTeamRole ? '' : 'none',
       departmentId: branchSalesDeptId || 'none',
       universityId: 'none',
       sessionId: 'none',
@@ -441,9 +448,12 @@ export function TargetsPanel({ endpoint, title = 'Target Management' }: TargetsP
                   >
                     <SelectTrigger className="mt-1"><SelectValue placeholder="Select employee" /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">
-                        {user?.role === 'branch_manager' ? 'None / Branch-wide' : 'None / Organization-wide'}
-                      </SelectItem>
+                      {!isSalesTeamRole && user?.role === 'branch_manager' && (
+                        <SelectItem value="none">None / Branch-wide</SelectItem>
+                      )}
+                      {!isSalesTeamRole && isGlobalTargetRole && (
+                        <SelectItem value="none">None / Organization-wide</SelectItem>
+                      )}
                       {employees.filter(e => e && e.id).map((e) => (
                         <SelectItem key={e.id} value={e.id}>
                           {e.name || e.email} {e.designation ? `(${e.designation})` : (e.role ? `(${e.role})` : '')}
@@ -590,7 +600,13 @@ export function TargetsPanel({ endpoint, title = 'Target Management' }: TargetsP
               </div>
 
               <div className="flex gap-2 pt-2">
-                <Button type="submit" className="flex-1">Save Target</Button>
+                <Button
+                  type="submit"
+                  className="flex-1"
+                  disabled={isSalesTeamRole && (!formData.employeeId || formData.employeeId === 'none')}
+                >
+                  Save Target
+                </Button>
                 <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
               </div>
             </form>
