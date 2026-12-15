@@ -19,6 +19,10 @@ import {
 } from '../dist/controllers/salesController.js';
 import { updateStudyCenter } from '../dist/controllers/operationsController.js';
 import { studyCenterUpdateSchema } from '../dist/validation/coreSchemas.js';
+import {
+  filterPickerOptions,
+  togglePickerSelection,
+} from '../../client/src/lib/centerPickerFilter.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const salesControllerSrc = fs.readFileSync(
@@ -487,4 +491,28 @@ test('Manage Centers update path (studyCenterUpdateSchema + updateStudyCenter) a
   } finally {
     restore();
   }
+});
+
+test('Manage Centers picker filter returns expected subset in order and preserves selected ids filtered out of view', () => {
+  const options = [
+    { id: 'u-1', name: 'Jain University Online', code: 'JAIN' },
+    { id: 'u-2', name: 'Manipal University Jaipur', code: 'MUJ' },
+    { id: 'u-3', name: 'Amity University Online', code: 'AMITY' },
+  ];
+
+  // Blank query returns all in original order
+  assert.deepEqual(filterPickerOptions(options, '   ').map(o => o.id), ['u-1', 'u-2', 'u-3']);
+
+  // Filtering by name or code returns expected subset in order
+  assert.deepEqual(filterPickerOptions(options, 'online').map(o => o.id), ['u-1', 'u-3']);
+  assert.deepEqual(filterPickerOptions(options, 'muj').map(o => o.id), ['u-2']);
+
+  // Toggling a visible item while another selected item ('u-2') is filtered out keeps 'u-2' selected
+  const initialSelected = ['u-2'];
+  const afterSelectVisible = togglePickerSelection(initialSelected, 'u-3', true);
+  assert.deepEqual(afterSelectVisible, ['u-2', 'u-3']);
+
+  // Unchecking a visible item still keeps the filtered-out selection intact
+  const afterUnselectVisible = togglePickerSelection(afterSelectVisible, 'u-3', false);
+  assert.deepEqual(afterUnselectVisible, ['u-2']);
 });

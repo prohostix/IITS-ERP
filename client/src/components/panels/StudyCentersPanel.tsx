@@ -14,6 +14,7 @@ import api from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import * as XLSX from 'xlsx';
 import { cn } from '@/lib/utils';
+import { filterPickerOptions, togglePickerSelection } from '@/lib/centerPickerFilter';
 
 export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: string) => void } = {}) {
   const { user } = useAuth();
@@ -43,6 +44,8 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
   });
   const [universities, setUniversities] = useState<any[]>([]);
   const [programs, setPrograms] = useState<any[]>([]);
+  const [uniSearch, setUniSearch] = useState('');
+  const [progSearch, setProgSearch] = useState('');
   const [universityFilter, setUniversityFilter] = useState('');
   // Branch-level settings state
   const [branchConfigOpen, setBranchConfigOpen] = useState(false);
@@ -388,6 +391,8 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
       universityIds: Array.isArray(c.universityIds) ? c.universityIds : [],
       programIds: Array.isArray(c.programIds) ? c.programIds : []
     });
+    setUniSearch('');
+    setProgSearch('');
     setDialogOpen(true);
   };
 
@@ -458,6 +463,8 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
       universityIds: [],
       programIds: []
     });
+    setUniSearch('');
+    setProgSearch('');
   };
 
   // Helper to get center's effective branch name
@@ -558,157 +565,189 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
 
       {canWrite && (
         <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) resetForm(); }}>
-          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
+          <DialogContent className="flex flex-col w-[calc(100%-2rem)] sm:max-w-2xl max-h-[85vh] overflow-hidden p-0 gap-0">
+            <DialogHeader className="px-6 pt-6 pb-4 border-b border-border shrink-0 pr-12">
               <DialogTitle>{editingId ? 'Edit Study Center' : 'Add New Study Center'}</DialogTitle>
             </DialogHeader>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <Label>Center Name</Label>
-                  <Input value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
+            <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-6 py-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
+                  <div className="min-w-0">
+                    <Label>Center Name</Label>
+                    <Input className="w-full min-w-0" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
+                  </div>
+                  <div className="min-w-0">
+                    <Label>Center Code <span className="text-xs text-muted-foreground font-normal">(optional — auto-generated if left blank)</span></Label>
+                    <Input
+                      className="w-full min-w-0"
+                      placeholder="e.g. SC1001"
+                      value={formData.code}
+                      onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <Label>Center Code <span className="text-xs text-muted-foreground font-normal">(optional — auto-generated if left blank)</span></Label>
+                <div className="min-w-0">
+                  <Label>Address</Label>
+                  <Input className="w-full min-w-0" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} required />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
+                  <div className="min-w-0">
+                    <Label>Contact (Phone)</Label>
+                    <Input className="w-full min-w-0" value={formData.contact} onChange={(e) => setFormData({ ...formData, contact: e.target.value })} required />
+                  </div>
+                  <div className="min-w-0">
+                    <Label>Email</Label>
+                    <Input className="w-full min-w-0" type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} required />
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <Label>Coordinator Name (optional)</Label>
+                  <Input className="w-full min-w-0" value={formData.coordinatorName} onChange={(e) => setFormData({ ...formData, coordinatorName: e.target.value })} />
+                </div>
+                {team.length > 0 && (
+                  <div className="min-w-0">
+                    <Label>Assigned Sales Agent</Label>
+                    <Select value={formData.referredById} onValueChange={(v) => setFormData({ ...formData, referredById: v })}>
+                      <SelectTrigger className="w-full min-w-0"><SelectValue placeholder="Select a sales representative..." /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">None</SelectItem>
+                        {team.map((t: any) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            {t.name} ({t.role?.replace(/_/g, ' ')})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                {!isSalesRole ? (
+                  <div className="min-w-0">
+                    <Label>Status</Label>
+                    <Select value={formData.status} onValueChange={(v) => setFormData({ ...formData, status: v })}>
+                      <SelectTrigger className="w-full min-w-0"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="pending_verification">Pending Ops Verification</SelectItem>
+                        <SelectItem value="pending">Pending</SelectItem>
+                        <SelectItem value="pending_payment">Pending Payment</SelectItem>
+                        <SelectItem value="active">Active</SelectItem>
+                        <SelectItem value="inactive">Inactive</SelectItem>
+                        <SelectItem value="suspended">Suspended</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-300">
+                    New centers created by Sales are automatically sent to <strong>Operations</strong> for verification and approval.
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <Label>Branch Name <span className="text-xs text-muted-foreground font-normal">(groups centers together)</span></Label>
                   <Input
-                    placeholder="e.g. SC1001"
-                    value={formData.code}
-                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                    className="w-full min-w-0"
+                    list="branch-names-list"
+                    placeholder="e.g. Kochi Branch, Delhi North…"
+                    value={formData.branchName}
+                    onChange={(e) => setFormData({ ...formData, branchName: e.target.value })}
                   />
+                  <datalist id="branch-names-list">
+                    {existingBranchNames.map((b: any) => <option key={b} value={b} />)}
+                  </datalist>
+                  <p className="text-xs text-muted-foreground mt-1">Type or select an existing branch to group this center under it.</p>
                 </div>
-              </div>
-              <div>
-                <Label>Address</Label>
-                <Input value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} required />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <Label>Contact (Phone)</Label>
-                  <Input value={formData.contact} onChange={(e) => setFormData({ ...formData, contact: e.target.value })} required />
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <Label>Associated Universities</Label>
+                    <span className="text-xs text-muted-foreground shrink-0">
+                      {formData.universityIds.length} of {universities.length} selected
+                    </span>
+                  </div>
+                  <Input
+                    className="w-full min-w-0 mb-2"
+                    placeholder="Search universities by name or code..."
+                    value={uniSearch}
+                    onChange={(e) => setUniSearch(e.target.value)}
+                  />
+                  <div className="max-h-40 overflow-y-auto overflow-x-hidden rounded-md border border-border p-2 space-y-1">
+                    {(() => {
+                      const filteredUnis = filterPickerOptions(universities, uniSearch);
+                      if (filteredUnis.length === 0) {
+                        return (
+                          <p className="text-xs text-muted-foreground py-1">
+                            {universities.length === 0 ? 'No universities available.' : 'No universities match your search.'}
+                          </p>
+                        );
+                      }
+                      return filteredUnis.map((u: any) => {
+                        const checked = formData.universityIds.includes(u.id);
+                        return (
+                          <label key={u.id} className="flex items-center gap-2 w-full min-w-0 cursor-pointer hover:bg-muted/50 rounded px-1.5 py-1">
+                            <Checkbox
+                              className="shrink-0"
+                              checked={checked}
+                              onCheckedChange={(val) => {
+                                setFormData({
+                                  ...formData,
+                                  universityIds: togglePickerSelection(formData.universityIds, u.id, Boolean(val))
+                                });
+                              }}
+                            />
+                            <span className="min-w-0 flex-1 truncate text-sm">{u.name}{u.code ? ` (${u.code})` : ''}</span>
+                          </label>
+                        );
+                      });
+                    })()}
+                  </div>
                 </div>
-                <div>
-                  <Label>Email</Label>
-                  <Input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} required />
-                </div>
-              </div>
-              <div>
-                <Label>Coordinator Name (optional)</Label>
-                <Input value={formData.coordinatorName} onChange={(e) => setFormData({ ...formData, coordinatorName: e.target.value })} />
-              </div>
-               {team.length > 0 && (
-                <div>
-                  <Label>Assigned Sales Agent</Label>
-                  <Select value={formData.referredById} onValueChange={(v) => setFormData({ ...formData, referredById: v })}>
-                    <SelectTrigger><SelectValue placeholder="Select a sales representative..." /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">None</SelectItem>
-                      {team.map((t: any) => (
-                        <SelectItem key={t.id} value={t.id}>
-                          {t.name} ({t.role?.replace(/_/g, ' ')})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              {!isSalesRole ? (
-                <div>
-                  <Label>Status</Label>
-                  <Select value={formData.status} onValueChange={(v) => setFormData({ ...formData, status: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="pending_verification">Pending Ops Verification</SelectItem>
-                      <SelectItem value="pending">Pending</SelectItem>
-                      <SelectItem value="pending_payment">Pending Payment</SelectItem>
-                      <SelectItem value="active">Active</SelectItem>
-                      <SelectItem value="inactive">Inactive</SelectItem>
-                      <SelectItem value="suspended">Suspended</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              ) : (
-                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-300">
-                  New centers created by Sales are automatically sent to <strong>Operations</strong> for verification and approval.
-                </div>
-              )}
-              <div>
-                <Label>Branch Name <span className="text-xs text-muted-foreground font-normal">(groups centers together)</span></Label>
-                <Input
-                  list="branch-names-list"
-                  placeholder="e.g. Kochi Branch, Delhi North…"
-                  value={formData.branchName}
-                  onChange={(e) => setFormData({ ...formData, branchName: e.target.value })}
-                />
-                <datalist id="branch-names-list">
-                  {existingBranchNames.map((b: any) => <option key={b} value={b} />)}
-                </datalist>
-                <p className="text-xs text-muted-foreground mt-1">Type or select an existing branch to group this center under it.</p>
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <Label>Associated Universities</Label>
-                  {formData.universityIds.length > 0 && (
-                    <Badge variant="secondary" className="text-[10px]">{formData.universityIds.length} selected</Badge>
-                  )}
-                </div>
-                <div className="max-h-36 overflow-y-auto rounded-md border border-border p-2 space-y-1.5">
-                  {universities.length === 0 ? (
-                    <p className="text-xs text-muted-foreground py-1">No universities available.</p>
-                  ) : universities.map((u: any) => {
-                    const checked = formData.universityIds.includes(u.id);
-                    return (
-                      <label key={u.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-muted/50 rounded px-1.5 py-1">
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={(val) => {
-                            const next = val
-                              ? [...formData.universityIds, u.id]
-                              : formData.universityIds.filter((id) => id !== u.id);
-                            setFormData({ ...formData, universityIds: next });
-                          }}
-                        />
-                        <span className="truncate">{u.name}{u.code ? ` (${u.code})` : ''}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <Label>Allowed Programs</Label>
-                  {formData.programIds.length > 0 && (
-                    <Badge variant="secondary" className="text-[10px]">{formData.programIds.length} selected</Badge>
-                  )}
-                </div>
-                <div className="max-h-40 overflow-y-auto rounded-md border border-border p-2 space-y-1.5">
+                <div className="min-w-0">
                   {(() => {
-                    const visiblePrograms = formData.universityIds.length > 0
+                    const basePrograms = formData.universityIds.length > 0
                       ? programs.filter((p: any) => formData.universityIds.includes(p.universityId) || formData.programIds.includes(p.id))
                       : programs;
-                    if (visiblePrograms.length === 0) {
-                      return <p className="text-xs text-muted-foreground py-1">No programs available.</p>;
-                    }
-                    return visiblePrograms.map((p: any) => {
-                      const checked = formData.programIds.includes(p.id);
-                      return (
-                        <label key={p.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-muted/50 rounded px-1.5 py-1">
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={(val) => {
-                              const next = val
-                                ? [...formData.programIds, p.id]
-                                : formData.programIds.filter((id) => id !== p.id);
-                              setFormData({ ...formData, programIds: next });
-                            }}
-                          />
-                          <span className="truncate">{p.name}{p.code ? ` (${p.code})` : ''}</span>
-                        </label>
-                      );
-                    });
+                    const filteredPrograms = filterPickerOptions(basePrograms, progSearch);
+                    return (
+                      <>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Label>Allowed Programs</Label>
+                          <span className="text-xs text-muted-foreground shrink-0">
+                            {formData.programIds.length} of {basePrograms.length} selected
+                          </span>
+                        </div>
+                        <Input
+                          className="w-full min-w-0 mb-2"
+                          placeholder="Search programs by name or code..."
+                          value={progSearch}
+                          onChange={(e) => setProgSearch(e.target.value)}
+                        />
+                        <div className="max-h-44 overflow-y-auto overflow-x-hidden rounded-md border border-border p-2 space-y-1">
+                          {filteredPrograms.length === 0 ? (
+                            <p className="text-xs text-muted-foreground py-1">
+                              {basePrograms.length === 0 ? 'No programs available.' : 'No programs match your search.'}
+                            </p>
+                          ) : filteredPrograms.map((p: any) => {
+                            const checked = formData.programIds.includes(p.id);
+                            return (
+                              <label key={p.id} className="flex items-center gap-2 w-full min-w-0 cursor-pointer hover:bg-muted/50 rounded px-1.5 py-1">
+                                <Checkbox
+                                  className="shrink-0"
+                                  checked={checked}
+                                  onCheckedChange={(val) => {
+                                    setFormData({
+                                      ...formData,
+                                      programIds: togglePickerSelection(formData.programIds, p.id, Boolean(val))
+                                    });
+                                  }}
+                                />
+                                <span className="min-w-0 flex-1 truncate text-sm">{p.name}{p.code ? ` (${p.code})` : ''}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
                   })()}
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 px-6 py-4 border-t border-border shrink-0 bg-background">
                 <Button type="submit" className="flex-1">Save</Button>
                 <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
               </div>
