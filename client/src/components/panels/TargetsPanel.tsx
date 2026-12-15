@@ -122,15 +122,18 @@ export function TargetsPanel({ endpoint, title = 'Target Management' }: TargetsP
 
       let salesUsers: any[] = [];
       let branchInfo: any = null;
+      let cameFromSalesUsers = false;
 
       if (uRes.status === 'fulfilled') {
         const resData = uRes.value.data;
         salesUsers = Array.isArray(resData?.data) ? resData.data : (Array.isArray(resData) ? resData : []);
         branchInfo = resData?.branch || null;
+        cameFromSalesUsers = usersEndpoint === '/sales/sales-users';
       } else if (isSalesEndpoint || isFinanceEndpoint) {
         try {
           const fallbackRes = await api.get('/sales/sales-users');
           salesUsers = fallbackRes.data?.data || [];
+          cameFromSalesUsers = true;
         } catch (e) {
           console.error('Fallback user fetch failed', e);
         }
@@ -140,22 +143,23 @@ export function TargetsPanel({ endpoint, title = 'Target Management' }: TargetsP
         setBranchSalesDeptId(branchInfo.salesDeptId);
       }
 
-      // Filter employees: ensure only sales users appear (and for branch manager, only branch sales users)
+      // Filter employees for non-sales-endpoint sources (/finance/sales-users and /users).
+      // When users came from /sales/sales-users, the server already scopes team membership.
       const isSalesUser = (u: any) => {
         if (!u) return false;
-        const salesRoles = ['sales_admin', 'sales_sub_admin', 'bde', 'bda', 'counselor', 'sales_manager', 'sales', 'team_leader', 'branch_manager', 'telecaller'];
+        const salesRoles = ['sales_admin', 'sales_sub_admin', 'bde', 'bda', 'counselor', 'sales_manager', 'sales', 'team_leader', 'telecaller'];
         if (salesRoles.includes(u.role)) return true;
         const deptType = u.department?.type?.toLowerCase() || '';
         const deptName = u.department?.name?.toLowerCase() || '';
         if (deptType === 'sales' || deptName.includes('sales') || deptName.includes('business')) return true;
         const desig = (u.designation || u.designationRef?.title || '').toLowerCase();
-        if (['bde', 'bda', 'bdm', 'sales', 'counselor', 'telecaller', 'team leader', 'branch manager'].some(k => desig.includes(k))) return true;
+        if (['bde', 'bda', 'bdm', 'sales', 'counselor', 'telecaller', 'team leader'].some(k => desig.includes(k))) return true;
         return false;
       };
 
-      let filteredEmployees = (isSalesEndpoint || isFinanceEndpoint)
-        ? salesUsers.filter(isSalesUser)
-        : salesUsers;
+      let filteredEmployees = cameFromSalesUsers
+        ? salesUsers
+        : salesUsers.filter(isSalesUser);
 
       if (user?.role === 'branch_manager' && branchInfo?.salesDeptId) {
         filteredEmployees = filteredEmployees.filter((u: any) =>

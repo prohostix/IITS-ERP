@@ -1,0 +1,336 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import prisma from '../dist/lib/prisma.js';
+import {
+  resolveSalesDownline,
+  getSalesUsers,
+  createTarget,
+  updateTarget,
+  listMyInvites,
+  getMyCenters,
+  getMyCenterDetail,
+} from '../dist/controllers/salesController.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const salesControllerSrc = fs.readFileSync(
+  path.resolve(__dirname, '../src/controllers/salesController.ts'),
+  'utf8'
+);
+const targetsPanelSrc = fs.readFileSync(
+  path.resolve(__dirname, '../../client/src/components/panels/TargetsPanel.tsx'),
+  'utf8'
+);
+
+function invokeHandler(handler, req) {
+  return new Promise((resolve, reject) => {
+    const res = {
+      statusCode: 200,
+      body: null,
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(payload) {
+        this.body = payload;
+        resolve(this);
+        return this;
+      },
+    };
+    try {
+      handler(req, res, (err) => {
+        if (err) reject(err);
+        else resolve(res);
+      });
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function patchPrisma(patches) {
+  const restores = [];
+  for (const [model, methods] of Object.entries(patches)) {
+    for (const [method, fn] of Object.entries(methods)) {
+      const orig = prisma[model][method];
+      prisma[model][method] = fn;
+      restores.push(() => {
+        prisma[model][method] = orig;
+      });
+    }
+  }
+  return () => {
+    for (const restore of restores.reverse()) restore();
+  };
+}
+
+test('Source shapes: getSalesUsers uses resolveSalesDownline with no department OR; GLOBAL_TARGET_ROLES excludes sales_admin/sales_sub_admin; TargetsPanel drops branch_manager', () => {
+  const getSalesUsersBlock = salesControllerSrc.slice(
+    salesControllerSrc.indexOf('export const getSalesUsers'),
+    salesControllerSrc.indexOf('export const getSalesUsers') + 2600
+  );
+  const nonGlobalTail = getSalesUsersBlock.slice(
+    getSalesUsersBlock.indexOf('// Other sales roles:')
+  );
+  assert.match(nonGlobalTail, /resolveSalesDownline\(req\.user,\s*req\.user\.organizationId\)/);
+  assert.doesNotMatch(nonGlobalTail, /departmentId:\s*req\.user\.departmentId/);
+  assert.doesNotMatch(nonGlobalTail, /\bOR:\s*\[/);
+
+  const globalRolesLine = salesControllerSrc.match(/const GLOBAL_TARGET_ROLES = \[([^\]]+)\];/);
+  assert.ok(globalRolesLine, 'GLOBAL_TARGET_ROLES definition should exist');
+  assert.doesNotMatch(globalRolesLine[1], /sales_admin/);
+  assert.doesNotMatch(globalRolesLine[1], /sales_sub_admin/);
+
+  const salesRolesLine = targetsPanelSrc.match(/const salesRoles = \[([^\]]+)\];/);
+  assert.ok(salesRolesLine, 'TargetsPanel salesRoles should exist');
+  assert.doesNotMatch(salesRolesLine[1], /branch_manager/);
+  assert.match(salesRolesLine[1], /team_leader/);
+  assert.match(targetsPanelSrc, /cameFromSalesUsers\s*\?\s*salesUsers/);
+});
+
+test('getSalesUsers scopes sales_admin strictly to self + resolveSalesDownline (no same-department peer leak)', async () => {
+  const salesAdmin = {
+    id: 'sa-1',
+    role: 'sales_admin',
+    organizationId: 'org-1',
+    departmentId: 'dept-sales',
+    branchId: 'branch-1',
+    designationId: 'desig-mgr',
+  };
+  const orgUsers = [
+    { id: 'sa-1', name: 'Sales Admin', status: 'active', reportingTo: null, designationId: 'desig-mgr', departmentId: 'dept-sales', branchId: 'branch-1', role: 'sales_admin' },
+    { id: 'bde-1', name: 'Direct BDE', status: 'active', reportingTo: 'sa-1', designationId: 'desig-bde', departmentId: 'dept-sales', branchId: 'branch-1', role: 'bde' },
+    { id: 'peer-1', name: 'Other Dept Peer', status: 'active', reportingTo: 'other-mgr', designationId: 'desig-mgr', departmentId: 'dept-sales', branchId: 'branch-1', role: 'sales_admin' },
+  ];
+
+  let capturedWhere = null;
+  const restore = patchPrisma({
+    user: {
+      findMany: async ({ where }) => {
+        if (where?.id?.in) {
+          capturedWhere = where;
+          return orgUsers.filter(u => where.id.in.includes(u.id));
+        }
+        return orgUsers;
+      },
+    },
+    designation: {
+      findMany: async () => [{ id: 'desig-mgr', parentDesignationId: null }, { id: 'desig-bde', parentDesignationId: 'desig-mgr' }],
+    },
+  });
+
+  try {
+    const downline = await resolveSalesDownline(salesAdmin, 'org-1');
+    assert.deepEqual(downline.map(u => u.id), ['bde-1']);
+
+    const res = await invokeHandler(getSalesUsers, { user: salesAdmin });
+
+    assert.equal(res.statusCode, 200);
+    assert.ok(capturedWhere, 'getSalesUsers should query prisma.user.findMany with id.in');
+    assert.equal(capturedWhere.OR, undefined);
+    assert.deepEqual(capturedWhere.id.in.sort(), ['bde-1', 'sa-1']);
+    assert.deepEqual(res.body.data.map(u => u.id).sort(), ['bde-1', 'sa-1']);
+  } finally {
+    restore();
+  }
+});
+
+test('createTarget and updateTarget reject out-of-team employee and org-wide target for sales_admin', async () => {
+  const salesAdmin = {
+    id: 'sa-1',
+    role: 'sales_admin',
+    organizationId: 'org-1',
+    departmentId: 'dept-sales',
+    branchId: null,
+    designationId: null,
+  };
+  const orgUsers = [
+    { id: 'sa-1', name: 'Sales Admin', status: 'active', reportingTo: null, designationId: null, departmentId: 'dept-sales', branchId: null, role: 'sales_admin' },
+    { id: 'bde-1', name: 'My BDE', status: 'active', reportingTo: 'sa-1', designationId: null, departmentId: 'dept-sales', branchId: null, role: 'bde' },
+    { id: 'outsider-1', name: 'Outsider', status: 'active', reportingTo: 'other-mgr', designationId: null, departmentId: 'dept-sales', branchId: null, role: 'bde' },
+  ];
+
+  let createCalled = false;
+  let updateCalled = false;
+  const restore = patchPrisma({
+    user: {
+      findMany: async () => orgUsers,
+    },
+    designation: {
+      findMany: async () => [],
+    },
+    target: {
+      create: async () => { createCalled = true; return {}; },
+      findFirst: async () => ({ id: 't-1', organizationId: 'org-1', employeeId: 'bde-1', departmentId: 'dept-sales', target: 10, achieved: 0 }),
+      update: async () => { updateCalled = true; return {}; },
+    },
+  });
+
+  try {
+    // 1. Out-of-team employee on createTarget -> 403
+    const res1 = await invokeHandler(createTarget, {
+      user: salesAdmin,
+      body: { employeeId: 'outsider-1', type: 'admissions', target: 10 },
+    });
+    assert.equal(res1.statusCode, 403);
+    assert.match(res1.body.message, /not in your team/i);
+    assert.equal(createCalled, false);
+
+    // 2. Org-wide (no employee, no department) on createTarget -> 403
+    const res2 = await invokeHandler(createTarget, {
+      user: salesAdmin,
+      body: { employeeId: 'none', departmentId: 'none', type: 'admissions', target: 10 },
+    });
+    assert.equal(res2.statusCode, 403);
+    assert.match(res2.body.message, /team/i);
+    assert.equal(createCalled, false);
+
+    // 3. Out-of-team employee on updateTarget -> 403
+    const res3 = await invokeHandler(updateTarget, {
+      user: salesAdmin,
+      params: { id: 't-1' },
+      body: { employeeId: 'outsider-1' },
+    });
+    assert.equal(res3.statusCode, 403);
+    assert.match(res3.body.message, /not in your team/i);
+    assert.equal(updateCalled, false);
+  } finally {
+    restore();
+  }
+});
+
+test('listMyInvites hydrates universityIds/programIds in order, attaches used centerName, and derives expired status without DB writes', async () => {
+  let inviteUpdateCalled = false;
+  const past = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const future = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  const restore = patchPrisma({
+    studyCenterInvite: {
+      findMany: async () => [
+        {
+          id: 'inv-1',
+          token: 'TOK111',
+          universityIds: ['u-2', 'u-1', 'u-missing'],
+          programIds: ['p-2', 'p-1'],
+          status: 'pending',
+          expiresAt: past,
+          referrer: { id: 'sa-1', name: 'Sales Admin' },
+        },
+        {
+          id: 'inv-2',
+          token: 'TOK222',
+          universityIds: ['u-1'],
+          programIds: ['p-1'],
+          status: 'used',
+          expiresAt: future,
+          referrer: { id: 'sa-1', name: 'Sales Admin' },
+        },
+      ],
+      update: async () => { inviteUpdateCalled = true; return {}; },
+    },
+    university: {
+      findMany: async () => [
+        { id: 'u-1', name: 'Alpha Univ', code: 'AU' },
+        { id: 'u-2', name: 'Beta Univ', code: 'BU' },
+      ],
+    },
+    program: {
+      findMany: async () => [
+        { id: 'p-1', name: 'MBA', code: 'MBA', universityId: 'u-1', courseType: 'PG' },
+        { id: 'p-2', name: 'BBA', code: 'BBA', universityId: 'u-2', courseType: 'UG' },
+      ],
+    },
+    studyCenter: {
+      findMany: async () => [{ inviteToken: 'TOK222', name: 'Calicut Center', code: 'CC01' }],
+    },
+  });
+
+  try {
+    const res = await invokeHandler(listMyInvites, { user: { id: 'sa-1', organizationId: 'org-1' } });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(inviteUpdateCalled, false);
+    assert.equal(res.body.data.length, 2);
+
+    const [expiredInv, usedInv] = res.body.data;
+    assert.equal(expiredInv.token, 'TOK111');
+    assert.equal(expiredInv.status, 'expired');
+    assert.equal(expiredInv.storedStatus, 'pending');
+    assert.equal(expiredInv.centerName, null);
+    assert.deepEqual(expiredInv.universityIds.map(u => u.id), ['u-2', 'u-1']);
+    assert.deepEqual(expiredInv.programIds.map(p => p.id), ['p-2', 'p-1']);
+    assert.equal(expiredInv.referrer.name, 'Sales Admin');
+
+    assert.equal(usedInv.token, 'TOK222');
+    assert.equal(usedInv.status, 'used');
+    assert.equal(usedInv.storedStatus, 'used');
+    assert.equal(usedInv.centerName, 'Calicut Center');
+    assert.equal(usedInv.centerCode, 'CC01');
+  } finally {
+    restore();
+  }
+});
+
+test('getMyCenterDetail and getMyCenters hydrate from scalar universityIds/programIds in order and drop missing/cross-org ids', async () => {
+  let detailInclude = null;
+  let listInclude = null;
+
+  const centerRow = {
+    id: 'sc-1',
+    name: 'Test Center',
+    organizationId: 'org-1',
+    referredBy: 'sa-1',
+    universityIds: ['u-2', 'u-deleted', 'u-1'],
+    programIds: ['p-2', 'p-other-org', 'p-1'],
+    referrer: { id: 'sa-1', name: 'Sales Admin', email: 'sa@test.local', role: 'sales_admin' },
+  };
+
+  const restore = patchPrisma({
+    studyCenter: {
+      findUnique: async ({ include }) => {
+        detailInclude = include;
+        return centerRow;
+      },
+      findMany: async ({ include }) => {
+        listInclude = include;
+        return [centerRow];
+      },
+    },
+    enrollment: {
+      findMany: async () => [],
+    },
+    university: {
+      findMany: async () => [
+        { id: 'u-1', name: 'Uni One', code: 'U1' },
+        { id: 'u-2', name: 'Uni Two', code: 'U2' },
+      ],
+    },
+    program: {
+      findMany: async () => [
+        { id: 'p-1', name: 'Prog One', code: 'P1', duration: '2y' },
+        { id: 'p-2', name: 'Prog Two', code: 'P2', duration: '3y' },
+      ],
+    },
+  });
+
+  try {
+    const ceoUser = { id: 'ceo-1', role: 'ceo', organizationId: 'org-1' };
+
+    const detailRes = await invokeHandler(getMyCenterDetail, { user: ceoUser, params: { studyCenterId: 'sc-1' } });
+    assert.equal(detailRes.statusCode, 200);
+    assert.equal(detailInclude.allowedPrograms, undefined);
+    assert.equal(detailInclude.associatedUniversities, undefined);
+    assert.deepEqual(detailRes.body.data.center.associatedUniversityIds.map(u => u.id), ['u-2', 'u-1']);
+    assert.deepEqual(detailRes.body.data.center.allowedProgramIds.map(p => p.id), ['p-2', 'p-1']);
+
+    const listRes = await invokeHandler(getMyCenters, { user: ceoUser });
+    assert.equal(listRes.statusCode, 200);
+    assert.equal(listInclude.associatedUniversities, undefined);
+    assert.deepEqual(listRes.body.data[0].associatedUniversities.map(u => u.id), ['u-2', 'u-1']);
+  } finally {
+    restore();
+  }
+});

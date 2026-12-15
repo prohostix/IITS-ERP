@@ -72,7 +72,7 @@ export const convertLead = asyncHandler(async (req: AuthRequest, res: Response) 
 export const getTargets = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { status, sessionId, year, month, userId, universityId } = req.query as any;
 
-  const GLOBAL_TARGET_ROLES = ['superadmin', 'org_admin', 'ceo', 'sales_admin', 'sales_sub_admin', 'finance_admin', 'finance_sub_admin', 'ops_admin'];
+  const GLOBAL_TARGET_ROLES = ['superadmin', 'org_admin', 'ceo', 'finance_admin', 'finance_sub_admin', 'ops_admin'];
   const where: any = { organizationId: req.user.organizationId };
   if (req.user.role === 'branch_manager' || Boolean((req.user as any).managedBranch)) {
     const scope = await getBranchScope(req.user);
@@ -245,6 +245,28 @@ export const createTarget = asyncHandler(async (req: AuthRequest, res: Response)
     if (!cleanDeptId && branch?.salesDeptId) {
       cleanDeptId = branch.salesDeptId;
     }
+  } else if (req.user.role === 'sales_admin') {
+    const teamUsers = await resolveSalesDownline(req.user, req.user.organizationId);
+    const allowedEmpIds = new Set<string>([req.user.id, ...teamUsers.map(u => u.id)]);
+
+    if (cleanEmpId) {
+      if (!allowedEmpIds.has(cleanEmpId)) {
+        res.status(403).json({ success: false, message: 'Selected employee is not in your team' });
+        return;
+      }
+      if (!cleanDeptId) {
+        const emp = await prisma.user.findUnique({ where: { id: cleanEmpId }, select: { departmentId: true } });
+        if (emp?.departmentId) {
+          cleanDeptId = emp.departmentId;
+        }
+      }
+    } else if (!cleanDeptId || !req.user.departmentId || cleanDeptId !== req.user.departmentId) {
+      res.status(403).json({
+        success: false,
+        message: 'Please select someone on your team (or your own department) for this target'
+      });
+      return;
+    }
   } else if (cleanEmpId && !cleanDeptId) {
     const emp = await prisma.user.findUnique({ where: { id: cleanEmpId }, select: { departmentId: true } });
     if (emp?.departmentId) {
@@ -336,6 +358,26 @@ export const updateTarget = asyncHandler(async (req: AuthRequest, res: Response)
   }
   if (departmentId !== undefined) {
     data.departmentId = (departmentId && departmentId !== 'none' && departmentId !== 'null') ? departmentId : null;
+  }
+
+  if (req.user.role === 'sales_admin' && data.employeeId !== undefined && data.employeeId !== exists.employeeId) {
+    if (data.employeeId) {
+      const teamUsers = await resolveSalesDownline(req.user, req.user.organizationId);
+      const allowedEmpIds = new Set<string>([req.user.id, ...teamUsers.map(u => u.id)]);
+      if (!allowedEmpIds.has(data.employeeId)) {
+        res.status(403).json({ success: false, message: 'Selected employee is not in your team' });
+        return;
+      }
+    } else {
+      const finalDeptId = data.departmentId !== undefined ? data.departmentId : exists.departmentId;
+      if (!finalDeptId || !req.user.departmentId || finalDeptId !== req.user.departmentId) {
+        res.status(403).json({
+          success: false,
+          message: 'Please select someone on your team (or your own department) for this target'
+        });
+        return;
+      }
+    }
   }
   if (centerId !== undefined) {
     data.centerId = (centerId && centerId !== 'none' && centerId !== 'null') ? centerId : null;
@@ -443,9 +485,68 @@ export const deleteTarget = asyncHandler(async (req: AuthRequest, res: Response)
 export const listMyInvites = asyncHandler(async (req: AuthRequest, res: Response) => {
   const invites = await prisma.studyCenterInvite.findMany({
     where: { referredBy: req.user.id },
+    include: {
+      referrer: { select: { id: true, name: true } }
+    },
     orderBy: { createdAt: 'desc' }
   });
-  res.json({ success: true, count: invites.length, data: invites });
+
+  const allUniIds = Array.from(
+    new Set(invites.flatMap((inv: any) => (Array.isArray(inv.universityIds) ? inv.universityIds : [])))
+  );
+  const allProgIds = Array.from(
+    new Set(invites.flatMap((inv: any) => (Array.isArray(inv.programIds) ? inv.programIds : [])))
+  );
+  const usedTokens = Array.from(
+    new Set(invites.filter((inv: any) => inv.status === 'used' && inv.token).map((inv: any) => inv.token))
+  );
+
+  const [universities, programs, registeredCenters] = await Promise.all([
+    allUniIds.length > 0
+      ? prisma.university.findMany({
+          where: { id: { in: allUniIds }, organizationId: req.user.organizationId },
+          select: { id: true, name: true, code: true }
+        })
+      : Promise.resolve([]),
+    allProgIds.length > 0
+      ? prisma.program.findMany({
+          where: { id: { in: allProgIds }, organizationId: req.user.organizationId },
+          select: { id: true, name: true, code: true, universityId: true, courseType: true }
+        })
+      : Promise.resolve([]),
+    usedTokens.length > 0
+      ? prisma.studyCenter.findMany({
+          where: { inviteToken: { in: usedTokens }, organizationId: req.user.organizationId },
+          select: { inviteToken: true, name: true, code: true }
+        })
+      : Promise.resolve([])
+  ]);
+
+  const uniMap = new Map(universities.map(u => [u.id, u]));
+  const progMap = new Map(programs.map(p => [p.id, p]));
+  const centerByToken = new Map(registeredCenters.map(c => [c.inviteToken, c]));
+  const now = new Date();
+
+  const hydratedInvites = invites.map((inv: any) => {
+    const uIds: string[] = Array.isArray(inv.universityIds) ? inv.universityIds : [];
+    const pIds: string[] = Array.isArray(inv.programIds) ? inv.programIds : [];
+    const storedStatus = inv.status;
+    const isExpired = storedStatus === 'pending' && inv.expiresAt && new Date(inv.expiresAt) < now;
+    const status = isExpired ? 'expired' : storedStatus;
+    const matchedCenter = storedStatus === 'used' && inv.token ? centerByToken.get(inv.token) : null;
+
+    return {
+      ...inv,
+      universityIds: uIds.map(id => uniMap.get(id)).filter(Boolean),
+      programIds: pIds.map(id => progMap.get(id)).filter(Boolean),
+      status,
+      storedStatus,
+      centerName: matchedCenter?.name ?? null,
+      centerCode: matchedCenter?.code ?? null
+    };
+  });
+
+  res.json({ success: true, count: hydratedInvites.length, data: hydratedInvites });
 });
 export const generateInvite = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { universityIds, programIds, branchId, expiresAt } = req.body;
@@ -487,6 +588,73 @@ export const regenerateInvite = asyncHandler(async (req: AuthRequest, res: Respo
   });
   res.json({ success: true, data: invite });
 });
+
+// Pure hierarchy downline resolution (recursive reportingTo + designation hierarchy).
+// No department fallback, no branch-manager branch, no global-role branch.
+export async function resolveSalesDownline(user: any, organizationId: string) {
+  const [allUsers, allDesignations] = await Promise.all([
+    prisma.user.findMany({
+      where: { organizationId, status: { not: 'deleted' } },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        reportingTo: true,
+        designationId: true,
+        departmentId: true,
+        branchId: true,
+        role: true,
+        designation: true,
+        department: { select: { type: true } },
+        designationRef: { select: { title: true } }
+      }
+    }),
+    prisma.designation.findMany({
+      where: { organizationId, status: { not: 'deleted' } },
+      select: { id: true, parentDesignationId: true }
+    })
+  ]);
+
+  const subordinateIds = new Set<string>();
+
+  // 1. Direct & recursive reportingTo
+  const queue = [user.id];
+  const visited = new Set<string>([user.id]);
+  while (queue.length > 0) {
+    const currId = queue.shift()!;
+    for (const u of allUsers) {
+      if (u.reportingTo === currId && !visited.has(u.id)) {
+        visited.add(u.id);
+        subordinateIds.add(u.id);
+        queue.push(u.id);
+      }
+    }
+  }
+
+  // 2. Designation hierarchy downline
+  if (user.designationId) {
+    const childDesigIds = new Set<string>();
+    const desigQueue = [user.designationId];
+    while (desigQueue.length > 0) {
+      const currDesigId = desigQueue.shift()!;
+      for (const d of allDesignations) {
+        if (d.parentDesignationId === currDesigId && !childDesigIds.has(d.id)) {
+          childDesigIds.add(d.id);
+          desigQueue.push(d.id);
+        }
+      }
+    }
+    for (const u of allUsers) {
+      if (u.designationId && childDesigIds.has(u.designationId) && u.id !== user.id) {
+        if (!user.branchId || !u.branchId || u.branchId === user.branchId) {
+          subordinateIds.add(u.id);
+        }
+      }
+    }
+  }
+
+  return allUsers.filter(u => subordinateIds.has(u.id) && u.status !== 'deleted');
+}
 
 // Helper to resolve sales team members for the caller based on role & hierarchy
 async function resolveSalesTeamUsers(user: any, organizationId: string) {
@@ -562,10 +730,22 @@ async function resolveSalesTeamUsers(user: any, organizationId: string) {
     return salesStaff.length > 0 ? salesStaff : branchStaff;
   }
 
-  // Hierarchy downline resolution for Sales Admins, Managers, TLs, etc.
-  const [allUsers, allDesignations] = await Promise.all([
-    prisma.user.findMany({
-      where: { organizationId, status: { not: 'deleted' } },
+  // 1 & 2. Hierarchy downline resolution for Sales Admins, Managers, TLs, etc.
+  const downline = await resolveSalesDownline(user, organizationId);
+  if (downline.length > 0) {
+    return downline;
+  }
+
+  // 3. Fallback for branch sales admin with no designation hierarchy resolved
+  // Only the sales_admin role uses the department fallback. Sub admins and everyone else see only their real downline, never peers or upline.
+  if (user.departmentId && user.role === 'sales_admin') {
+    const deptUsers = await prisma.user.findMany({
+      where: {
+        organizationId,
+        departmentId: user.departmentId,
+        id: { not: user.id },
+        status: { not: 'deleted' }
+      },
       select: {
         id: true,
         name: true,
@@ -579,64 +759,11 @@ async function resolveSalesTeamUsers(user: any, organizationId: string) {
         department: { select: { type: true } },
         designationRef: { select: { title: true } }
       }
-    }),
-    prisma.designation.findMany({
-      where: { organizationId, status: { not: 'deleted' } },
-      select: { id: true, parentDesignationId: true }
-    })
-  ]);
-
-  const subordinateIds = new Set<string>();
-
-  // 1. Direct & recursive reportingTo
-  const queue = [user.id];
-  const visited = new Set<string>([user.id]);
-  while (queue.length > 0) {
-    const currId = queue.shift()!;
-    for (const u of allUsers) {
-      if (u.reportingTo === currId && !visited.has(u.id)) {
-        visited.add(u.id);
-        subordinateIds.add(u.id);
-        queue.push(u.id);
-      }
-    }
+    });
+    return deptUsers.filter(u => !user.branchId || !u.branchId || u.branchId === user.branchId);
   }
 
-  // 2. Designation hierarchy downline
-  if (user.designationId) {
-    const childDesigIds = new Set<string>();
-    const desigQueue = [user.designationId];
-    while (desigQueue.length > 0) {
-      const currDesigId = desigQueue.shift()!;
-      for (const d of allDesignations) {
-        if (d.parentDesignationId === currDesigId && !childDesigIds.has(d.id)) {
-          childDesigIds.add(d.id);
-          desigQueue.push(d.id);
-        }
-      }
-    }
-    for (const u of allUsers) {
-      if (u.designationId && childDesigIds.has(u.designationId) && u.id !== user.id) {
-        if (!user.branchId || !u.branchId || u.branchId === user.branchId) {
-          subordinateIds.add(u.id);
-        }
-      }
-    }
-  }
-
-  // 3. Fallback for branch sales admin with no designation hierarchy resolved
-  // Only the sales_admin role uses the department fallback. Sub admins and everyone else see only their real downline, never peers or upline.
-  if (subordinateIds.size === 0 && user.departmentId && user.role === 'sales_admin') {
-    for (const u of allUsers) {
-      if (u.departmentId === user.departmentId && u.id !== user.id) {
-        if (!user.branchId || !u.branchId || u.branchId === user.branchId) {
-          subordinateIds.add(u.id);
-        }
-      }
-    }
-  }
-
-  return allUsers.filter(u => subordinateIds.has(u.id) && u.status !== 'deleted');
+  return [];
 }
 
 // Performance
@@ -853,14 +980,31 @@ export const getMyCenters = asyncHandler(async (req: AuthRequest, res: Response)
     include: {
       referrer: {
         select: { id: true, name: true, email: true, role: true }
-      },
-      associatedUniversities: {
-        select: { id: true, name: true, code: true }
       }
     },
     orderBy: { createdAt: 'desc' }
   });
-  res.json({ success: true, data: centers });
+
+  const allUniIds = Array.from(
+    new Set(centers.flatMap((c: any) => (Array.isArray(c.universityIds) ? c.universityIds : [])))
+  );
+  const universities = allUniIds.length > 0
+    ? await prisma.university.findMany({
+        where: { id: { in: allUniIds }, organizationId: req.user.organizationId },
+        select: { id: true, name: true, code: true }
+      })
+    : [];
+  const uniMap = new Map(universities.map(u => [u.id, u]));
+
+  const hydratedCenters = centers.map((c: any) => {
+    const uniIds: string[] = Array.isArray(c.universityIds) ? c.universityIds : [];
+    return {
+      ...c,
+      associatedUniversities: uniIds.map(id => uniMap.get(id)).filter(Boolean)
+    };
+  });
+
+  res.json({ success: true, data: hydratedCenters });
 });
 
 export const getMyCenterAdmissions = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -903,9 +1047,7 @@ export const getMyCenterDetail = asyncHandler(async (req: AuthRequest, res: Resp
   const center = await prisma.studyCenter.findUnique({
     where: { id: req.params.studyCenterId },
     include: {
-      referrer: { select: { id: true, name: true, email: true, role: true } },
-      allowedPrograms: true,
-      associatedUniversities: true
+      referrer: { select: { id: true, name: true, email: true, role: true } }
     }
   });
 
@@ -967,13 +1109,34 @@ export const getMyCenterDetail = asyncHandler(async (req: AuthRequest, res: Resp
     rejected: enrollments.filter(e => REJECTED_SET.has(e.status)).length
   };
 
+  const uniIds = Array.isArray(center.universityIds) ? center.universityIds : [];
+  const progIds = Array.isArray(center.programIds) ? center.programIds : [];
+  const [universities, programs] = await Promise.all([
+    uniIds.length > 0
+      ? prisma.university.findMany({
+          where: { id: { in: uniIds }, organizationId: center.organizationId },
+          select: { id: true, name: true, code: true }
+        })
+      : Promise.resolve([]),
+    progIds.length > 0
+      ? prisma.program.findMany({
+          where: { id: { in: progIds }, organizationId: center.organizationId },
+          select: { id: true, name: true, code: true, duration: true }
+        })
+      : Promise.resolve([])
+  ]);
+  const uniMap = new Map(universities.map(u => [u.id, u]));
+  const progMap = new Map(programs.map(p => [p.id, p]));
+  const associatedUniversityIds = uniIds.map(id => uniMap.get(id)).filter(Boolean);
+  const allowedProgramIds = progIds.map(id => progMap.get(id)).filter(Boolean);
+
   res.json({
     success: true,
     data: {
       center: {
         ...center,
-        associatedUniversityIds: center.associatedUniversities,
-        allowedProgramIds: center.allowedPrograms
+        associatedUniversityIds,
+        allowedProgramIds
       },
       enrollments,
       byProgram,
@@ -1100,17 +1263,15 @@ export const getSalesUsers = asyncHandler(async (req: AuthRequest, res: Response
     return;
   }
 
-  // Other sales roles: subordinates or same sales dept
-  const subordinateIds = await getAllSubordinateIds(req.user.id);
+  // Other sales roles: self plus resolved hierarchy downline (no department fallback)
+  const teamUsers = await resolveSalesDownline(req.user, req.user.organizationId);
+  const allowedUserIds = Array.from(new Set([req.user.id, ...teamUsers.map(u => u.id)]));
   const users = await prisma.user.findMany({
     where: {
       organizationId: req.user.organizationId,
       status: { notIn: ['resigned', 'terminated'] },
       role: { notIn: ['student', 'center_admin', 'ops_admin', 'ops_sub_admin', 'finance_admin', 'finance_sub_admin', 'hr_admin'] },
-      OR: [
-        { id: { in: [req.user.id, ...subordinateIds] } },
-        ...(req.user.departmentId ? [{ departmentId: req.user.departmentId }] : [])
-      ]
+      id: { in: allowedUserIds }
     },
     select: {
       id: true,
