@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
 import { PaginationBar, type PaginationState } from '@/components/ui/PaginationBar';
 import api from '@/lib/api';
@@ -36,9 +37,12 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
     status: 'active',
     referredById: '',
     branchName: '',
-    coordinatorName: ''
+    coordinatorName: '',
+    universityIds: [] as string[],
+    programIds: [] as string[]
   });
   const [universities, setUniversities] = useState<any[]>([]);
+  const [programs, setPrograms] = useState<any[]>([]);
   const [universityFilter, setUniversityFilter] = useState('');
   // Branch-level settings state
   const [branchConfigOpen, setBranchConfigOpen] = useState(false);
@@ -191,6 +195,14 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
     }
   }, []);
 
+  const fetchPrograms = useCallback(async () => {
+    try {
+      const res = await api.get('/operations/programs');
+      setPrograms(res.data.data || []);
+    } catch (err) {
+    }
+  }, []);
+
   useEffect(() => {
     fetchCenters(1);
   }, [fetchCenters]);
@@ -201,10 +213,11 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
 
   useEffect(() => {
     fetchUniversities();
+    fetchPrograms();
     api.get('/sales/team-members')
       .then(res => setTeam(res.data.data || []))
       .catch(() => setTeam([]));
-  }, [fetchUniversities]);
+  }, [fetchUniversities, fetchPrograms]);
 
   const downloadTemplate = () => {
     const templateData = [
@@ -371,7 +384,9 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
       status: c.status || 'pending',
       referredById: c.referredBy || '',
       branchName: c.branchName || '',
-      coordinatorName: c.coordinatorName || ''
+      coordinatorName: c.coordinatorName || '',
+      universityIds: Array.isArray(c.universityIds) ? c.universityIds : [],
+      programIds: Array.isArray(c.programIds) ? c.programIds : []
     });
     setDialogOpen(true);
   };
@@ -439,7 +454,9 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
       status: isSalesRole ? 'pending_verification' : 'active',
       referredById: '',
       branchName: '',
-      coordinatorName: ''
+      coordinatorName: '',
+      universityIds: [],
+      programIds: []
     });
   };
 
@@ -541,7 +558,7 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
 
       {canWrite && (
         <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) resetForm(); }}>
-          <DialogContent className="max-w-lg">
+          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{editingId ? 'Edit Study Center' : 'Add New Study Center'}</DialogTitle>
             </DialogHeader>
@@ -626,6 +643,70 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
                   {existingBranchNames.map((b: any) => <option key={b} value={b} />)}
                 </datalist>
                 <p className="text-xs text-muted-foreground mt-1">Type or select an existing branch to group this center under it.</p>
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <Label>Associated Universities</Label>
+                  {formData.universityIds.length > 0 && (
+                    <Badge variant="secondary" className="text-[10px]">{formData.universityIds.length} selected</Badge>
+                  )}
+                </div>
+                <div className="max-h-36 overflow-y-auto rounded-md border border-border p-2 space-y-1.5">
+                  {universities.length === 0 ? (
+                    <p className="text-xs text-muted-foreground py-1">No universities available.</p>
+                  ) : universities.map((u: any) => {
+                    const checked = formData.universityIds.includes(u.id);
+                    return (
+                      <label key={u.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-muted/50 rounded px-1.5 py-1">
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(val) => {
+                            const next = val
+                              ? [...formData.universityIds, u.id]
+                              : formData.universityIds.filter((id) => id !== u.id);
+                            setFormData({ ...formData, universityIds: next });
+                          }}
+                        />
+                        <span className="truncate">{u.name}{u.code ? ` (${u.code})` : ''}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <Label>Allowed Programs</Label>
+                  {formData.programIds.length > 0 && (
+                    <Badge variant="secondary" className="text-[10px]">{formData.programIds.length} selected</Badge>
+                  )}
+                </div>
+                <div className="max-h-40 overflow-y-auto rounded-md border border-border p-2 space-y-1.5">
+                  {(() => {
+                    const visiblePrograms = formData.universityIds.length > 0
+                      ? programs.filter((p: any) => formData.universityIds.includes(p.universityId) || formData.programIds.includes(p.id))
+                      : programs;
+                    if (visiblePrograms.length === 0) {
+                      return <p className="text-xs text-muted-foreground py-1">No programs available.</p>;
+                    }
+                    return visiblePrograms.map((p: any) => {
+                      const checked = formData.programIds.includes(p.id);
+                      return (
+                        <label key={p.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-muted/50 rounded px-1.5 py-1">
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={(val) => {
+                              const next = val
+                                ? [...formData.programIds, p.id]
+                                : formData.programIds.filter((id) => id !== p.id);
+                              setFormData({ ...formData, programIds: next });
+                            }}
+                          />
+                          <span className="truncate">{p.name}{p.code ? ` (${p.code})` : ''}</span>
+                        </label>
+                      );
+                    });
+                  })()}
+                </div>
               </div>
               <div className="flex gap-2">
                 <Button type="submit" className="flex-1">Save</Button>

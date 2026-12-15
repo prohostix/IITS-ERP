@@ -17,6 +17,8 @@ import {
   getMyCenters,
   getMyCenterDetail,
 } from '../dist/controllers/salesController.js';
+import { updateStudyCenter } from '../dist/controllers/operationsController.js';
+import { studyCenterUpdateSchema } from '../dist/validation/coreSchemas.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const salesControllerSrc = fs.readFileSync(
@@ -373,30 +375,40 @@ test('listMyInvites hydrates universityIds/programIds in order, attaches used ce
   }
 });
 
-test('getMyCenterDetail and getMyCenters hydrate from scalar universityIds/programIds in order and drop missing/cross-org ids', async () => {
-  let detailInclude = null;
-  let listInclude = null;
-
-  const centerRow = {
+test('getMyCenterDetail and getMyCenters merge stored arrays with join-table relations deduplicated by id, and return [] (never null) when empty', async () => {
+  const centerWithBoth = {
     id: 'sc-1',
     name: 'Test Center',
     organizationId: 'org-1',
     referredBy: 'sa-1',
     universityIds: ['u-2', 'u-deleted', 'u-1'],
     programIds: ['p-2', 'p-other-org', 'p-1'],
+    associatedUniversities: [
+      { id: 'u-1', name: 'Uni One', code: 'U1' }, // duplicate of stored
+      { id: 'u-join', name: 'Uni Join Only', code: 'UJ' },
+    ],
+    allowedPrograms: [
+      { id: 'p-2', name: 'Prog Two', code: 'P2', duration: '3y' }, // duplicate of stored
+      { id: 'p-join', name: 'Prog Join Only', code: 'PJ', duration: '1y' },
+    ],
+    referrer: { id: 'sa-1', name: 'Sales Admin', email: 'sa@test.local', role: 'sales_admin' },
+  };
+  const emptyCenter = {
+    id: 'sc-empty',
+    name: 'Empty Center',
+    organizationId: 'org-1',
+    referredBy: 'sa-1',
+    universityIds: null,
+    programIds: null,
+    associatedUniversities: null,
+    allowedPrograms: null,
     referrer: { id: 'sa-1', name: 'Sales Admin', email: 'sa@test.local', role: 'sales_admin' },
   };
 
   const restore = patchPrisma({
     studyCenter: {
-      findUnique: async ({ include }) => {
-        detailInclude = include;
-        return centerRow;
-      },
-      findMany: async ({ include }) => {
-        listInclude = include;
-        return [centerRow];
-      },
+      findUnique: async ({ where }) => (where.id === 'sc-empty' ? emptyCenter : centerWithBoth),
+      findMany: async () => [centerWithBoth, emptyCenter],
     },
     enrollment: {
       findMany: async () => [],
@@ -420,15 +432,58 @@ test('getMyCenterDetail and getMyCenters hydrate from scalar universityIds/progr
 
     const detailRes = await invokeHandler(getMyCenterDetail, { user: ceoUser, params: { studyCenterId: 'sc-1' } });
     assert.equal(detailRes.statusCode, 200);
-    assert.equal(detailInclude.allowedPrograms, undefined);
-    assert.equal(detailInclude.associatedUniversities, undefined);
-    assert.deepEqual(detailRes.body.data.center.associatedUniversityIds.map(u => u.id), ['u-2', 'u-1']);
-    assert.deepEqual(detailRes.body.data.center.allowedProgramIds.map(p => p.id), ['p-2', 'p-1']);
+    assert.deepEqual(detailRes.body.data.center.universities.map(u => u.id), ['u-2', 'u-1', 'u-join']);
+    assert.deepEqual(detailRes.body.data.center.associatedUniversityIds.map(u => u.id), ['u-2', 'u-1', 'u-join']);
+    assert.deepEqual(detailRes.body.data.center.programs.map(p => p.id), ['p-2', 'p-1', 'p-join']);
+    assert.deepEqual(detailRes.body.data.center.allowedProgramIds.map(p => p.id), ['p-2', 'p-1', 'p-join']);
+
+    const emptyDetailRes = await invokeHandler(getMyCenterDetail, { user: ceoUser, params: { studyCenterId: 'sc-empty' } });
+    assert.equal(emptyDetailRes.statusCode, 200);
+    assert.deepEqual(emptyDetailRes.body.data.center.universities, []);
+    assert.deepEqual(emptyDetailRes.body.data.center.programs, []);
+    assert.deepEqual(emptyDetailRes.body.data.center.associatedUniversityIds, []);
+    assert.deepEqual(emptyDetailRes.body.data.center.allowedProgramIds, []);
 
     const listRes = await invokeHandler(getMyCenters, { user: ceoUser });
     assert.equal(listRes.statusCode, 200);
-    assert.equal(listInclude.associatedUniversities, undefined);
-    assert.deepEqual(listRes.body.data[0].associatedUniversities.map(u => u.id), ['u-2', 'u-1']);
+    assert.deepEqual(listRes.body.data[0].universities.map(u => u.id), ['u-2', 'u-1', 'u-join']);
+    assert.deepEqual(listRes.body.data[0].programs.map(p => p.id), ['p-2', 'p-1', 'p-join']);
+    assert.deepEqual(listRes.body.data[1].universities, []);
+    assert.deepEqual(listRes.body.data[1].programs, []);
+  } finally {
+    restore();
+  }
+});
+
+test('Manage Centers update path (studyCenterUpdateSchema + updateStudyCenter) accepts universityIds and programIds', async () => {
+  const payload = {
+    name: 'EDUFOLIO',
+    universityIds: ['u-1', 'u-2'],
+    programIds: ['p-1', 'p-2'],
+    referredById: null,
+  };
+  const parsed = studyCenterUpdateSchema.safeParse(payload);
+  assert.equal(parsed.success, true, `studyCenterUpdateSchema rejected valid payload: ${JSON.stringify(parsed.error?.issues)}`);
+
+  let capturedData = null;
+  const restore = patchPrisma({
+    studyCenter: {
+      update: async ({ data }) => {
+        capturedData = data;
+        return { id: 'sc-1', ...data };
+      },
+    },
+  });
+
+  try {
+    const res = await invokeHandler(updateStudyCenter, {
+      user: { id: 'ops-1', role: 'ops_admin', organizationId: 'org-1' },
+      params: { id: 'sc-1' },
+      body: parsed.data,
+    });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(capturedData.universityIds, ['u-1', 'u-2']);
+    assert.deepEqual(capturedData.programIds, ['p-1', 'p-2']);
   } finally {
     restore();
   }

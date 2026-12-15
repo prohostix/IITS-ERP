@@ -195,57 +195,71 @@ function CenterDetailView({ centerId, onBack }: { centerId: string; onBack: () =
         </TabsList>
 
         <TabsContent value="overview" className="mt-4 space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm flex items-center gap-2">
-                <Building2 className="w-4 h-4" /> Associated Universities
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {!center.associatedUniversityIds?.length ? (
-                <p className="text-sm text-muted-foreground">No universities assigned yet.</p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {center.associatedUniversityIds.map((u: any) => (
-                    <Badge key={u.id} variant="secondary" className="text-xs">
-                      {u.name}{u.code ? ` (${u.code})` : ''}
-                    </Badge>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm flex items-center gap-2">
-                <BookOpen className="w-4 h-4" /> Allowed Programs
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {!center.allowedProgramIds?.length ? (
-                <p className="text-sm text-muted-foreground">No programs assigned yet.</p>
-              ) : (
-                <div className="space-y-2">
-                  {center.allowedProgramIds.map((p: any) => {
-                    const group = byProgram.find((b: any) => b.program?.id?.toString() === p.id?.toString());
-                    return (
-                      <div key={p.id} className="flex items-center justify-between p-2 rounded-lg bg-muted/40">
-                        <div>
-                          <p className="text-sm font-medium">{p.name}</p>
-                          <p className="text-[10px] text-muted-foreground">
-                            {p.code}{p.duration ? ` · ${p.duration}` : ''}{p.level ? ` · ${p.level}` : ''}
-                          </p>
-                        </div>
-                        <Badge variant="outline" className="text-[10px]">
-                          {group?.students?.length || 0} students
-                        </Badge>
+          {(() => {
+            const mergedUniversities = center.universities || center.associatedUniversityIds || [];
+            const mergedPrograms = center.programs || center.allowedProgramIds || [];
+            return (
+              <>
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <Building2 className="w-4 h-4" /> Associated Universities
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {!mergedUniversities.length ? (
+                      <p className="text-sm text-muted-foreground">No universities assigned yet.</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {mergedUniversities.map((u: any) => (
+                          <Badge key={u.id} variant="secondary" className="text-xs">
+                            {u.name}{u.code ? ` (${u.code})` : ''}
+                          </Badge>
+                        ))}
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                    )}
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <BookOpen className="w-4 h-4" /> Allowed Programs
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {!mergedPrograms.length ? (
+                      byProgram.length > 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                          No allowed programs configured on this center yet. Enrollments exist under {byProgram.length} {byProgram.length === 1 ? 'program' : 'programs'} — see the Programs tab.
+                        </p>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">No programs assigned yet.</p>
+                      )
+                    ) : (
+                      <div className="space-y-2">
+                        {mergedPrograms.map((p: any) => {
+                          const group = byProgram.find((b: any) => b.program?.id?.toString() === p.id?.toString());
+                          return (
+                            <div key={p.id} className="flex items-center justify-between p-2 rounded-lg bg-muted/40">
+                              <div>
+                                <p className="text-sm font-medium">{p.name}</p>
+                                <p className="text-[10px] text-muted-foreground">
+                                  {p.code}{p.duration ? ` · ${p.duration}` : ''}{p.level ? ` · ${p.level}` : ''}
+                                </p>
+                              </div>
+                              <Badge variant="outline" className="text-[10px]">
+                                {group?.students?.length || 0} students
+                              </Badge>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </>
+            );
+          })()}
         </TabsContent>
 
         <TabsContent value="programs" className="mt-4 space-y-4">

@@ -987,6 +987,24 @@ async function getAllSubordinateIds(managerId: string): Promise<string[]> {
   return [...ids, ...subIds.flat()];
 }
 
+function mergeUniqueById<T extends { id: string }>(primary: T[], secondary: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of primary) {
+    if (item && item.id && !seen.has(item.id)) {
+      seen.add(item.id);
+      out.push(item);
+    }
+  }
+  for (const item of secondary) {
+    if (item && item.id && !seen.has(item.id)) {
+      seen.add(item.id);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 // Study Centers
 export const getMyCenters = asyncHandler(async (req: AuthRequest, res: Response) => {
   const isAuth = ['superadmin', 'org_admin', 'ceo'].includes(req.user.role);
@@ -1009,6 +1027,12 @@ export const getMyCenters = asyncHandler(async (req: AuthRequest, res: Response)
     include: {
       referrer: {
         select: { id: true, name: true, email: true, role: true }
+      },
+      associatedUniversities: {
+        select: { id: true, name: true, code: true }
+      },
+      allowedPrograms: {
+        select: { id: true, name: true, code: true, duration: true }
       }
     },
     orderBy: { createdAt: 'desc' }
@@ -1017,19 +1041,42 @@ export const getMyCenters = asyncHandler(async (req: AuthRequest, res: Response)
   const allUniIds = Array.from(
     new Set(centers.flatMap((c: any) => (Array.isArray(c.universityIds) ? c.universityIds : [])))
   );
-  const universities = allUniIds.length > 0
-    ? await prisma.university.findMany({
-        where: { id: { in: allUniIds }, organizationId: req.user.organizationId },
-        select: { id: true, name: true, code: true }
-      })
-    : [];
+  const allProgIds = Array.from(
+    new Set(centers.flatMap((c: any) => (Array.isArray(c.programIds) ? c.programIds : [])))
+  );
+  const [universities, programs] = await Promise.all([
+    allUniIds.length > 0
+      ? prisma.university.findMany({
+          where: { id: { in: allUniIds }, organizationId: req.user.organizationId },
+          select: { id: true, name: true, code: true }
+        })
+      : Promise.resolve([]),
+    allProgIds.length > 0
+      ? prisma.program.findMany({
+          where: { id: { in: allProgIds }, organizationId: req.user.organizationId },
+          select: { id: true, name: true, code: true, duration: true }
+        })
+      : Promise.resolve([])
+  ]);
   const uniMap = new Map(universities.map(u => [u.id, u]));
+  const progMap = new Map(programs.map(p => [p.id, p]));
 
   const hydratedCenters = centers.map((c: any) => {
     const uniIds: string[] = Array.isArray(c.universityIds) ? c.universityIds : [];
+    const progIds: string[] = Array.isArray(c.programIds) ? c.programIds : [];
+    const storedUnis = uniIds.map(id => uniMap.get(id)).filter(Boolean) as any[];
+    const storedProgs = progIds.map(id => progMap.get(id)).filter(Boolean) as any[];
+    const joinUnis = Array.isArray(c.associatedUniversities) ? c.associatedUniversities : [];
+    const joinProgs = Array.isArray(c.allowedPrograms) ? c.allowedPrograms : [];
+    const mergedUnis = mergeUniqueById(storedUnis, joinUnis);
+    const mergedProgs = mergeUniqueById(storedProgs, joinProgs);
     return {
       ...c,
-      associatedUniversities: uniIds.map(id => uniMap.get(id)).filter(Boolean)
+      universities: mergedUnis,
+      programs: mergedProgs,
+      associatedUniversities: mergedUnis,
+      associatedUniversityIds: mergedUnis,
+      allowedProgramIds: mergedProgs
     };
   });
 
@@ -1076,7 +1123,9 @@ export const getMyCenterDetail = asyncHandler(async (req: AuthRequest, res: Resp
   const center = await prisma.studyCenter.findUnique({
     where: { id: req.params.studyCenterId },
     include: {
-      referrer: { select: { id: true, name: true, email: true, role: true } }
+      referrer: { select: { id: true, name: true, email: true, role: true } },
+      associatedUniversities: { select: { id: true, name: true, code: true } },
+      allowedPrograms: { select: { id: true, name: true, code: true, duration: true } }
     }
   });
 
@@ -1156,16 +1205,23 @@ export const getMyCenterDetail = asyncHandler(async (req: AuthRequest, res: Resp
   ]);
   const uniMap = new Map(universities.map(u => [u.id, u]));
   const progMap = new Map(programs.map(p => [p.id, p]));
-  const associatedUniversityIds = uniIds.map(id => uniMap.get(id)).filter(Boolean);
-  const allowedProgramIds = progIds.map(id => progMap.get(id)).filter(Boolean);
+  const storedUniversities = uniIds.map(id => uniMap.get(id)).filter(Boolean) as any[];
+  const storedPrograms = progIds.map(id => progMap.get(id)).filter(Boolean) as any[];
+  const joinUniversities = Array.isArray((center as any).associatedUniversities) ? (center as any).associatedUniversities : [];
+  const joinPrograms = Array.isArray((center as any).allowedPrograms) ? (center as any).allowedPrograms : [];
+  const mergedUniversities = mergeUniqueById(storedUniversities, joinUniversities);
+  const mergedPrograms = mergeUniqueById(storedPrograms, joinPrograms);
 
   res.json({
     success: true,
     data: {
       center: {
         ...center,
-        associatedUniversityIds,
-        allowedProgramIds
+        universities: mergedUniversities,
+        programs: mergedPrograms,
+        associatedUniversities: mergedUniversities,
+        associatedUniversityIds: mergedUniversities,
+        allowedProgramIds: mergedPrograms
       },
       enrollments,
       byProgram,
