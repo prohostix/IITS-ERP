@@ -8,7 +8,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
 import { checkEnrollmentDocumentGate, persistInitialEnrollmentDocuments } from '../utils/documentRequirementsGate.js';
-import { validateAcademicAnswers, documentNamesMatch } from '../utils/academicQuestionsHelper.js';
+import { validateAcademicAnswers, documentNamesMatch, buildUnifiedEnrollmentDocuments } from '../utils/academicQuestionsHelper.js';
 
 async function programHasCategoryRequirements(programId?: string | null): Promise<boolean> {
   if (!programId) return false;
@@ -945,9 +945,22 @@ export const getAllEnrollments = asyncHandler(async (req: AuthRequest, res: Resp
       include: {
         studyCenter: { select: { id: true, name: true, code: true, referredBy: true, branchName: true } },
         program: {
-          include: { university: { select: { name: true, code: true } } }
+          include: {
+            university: { select: { name: true, code: true } },
+            category: {
+              include: {
+                requirements: {
+                  where: { isActive: true },
+                  orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+                },
+              },
+            },
+          }
         },
-        session: { select: { id: true, name: true } }
+        session: { select: { id: true, name: true } },
+        enrollmentDocuments: {
+          include: { requirement: { select: { id: true, name: true } } },
+        },
       },
       orderBy: { createdAt: 'desc' }
     }),
@@ -961,6 +974,7 @@ export const getAllEnrollments = asyncHandler(async (req: AuthRequest, res: Resp
     const branchId = resolvedBranch?.branchId || null;
     return {
       ...e,
+      documents: buildUnifiedEnrollmentDocuments(e),
       branchId,
       branchName,
       studyCenter: e.studyCenter ? { ...e.studyCenter, branchName: e.studyCenter.branchName || branchName, branchId } : e.studyCenter

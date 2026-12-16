@@ -39,7 +39,7 @@ import {
   normalizeDocumentCanonicalKey,
   resolveRequirementDocStatus,
 } from '../dist/utils/academicQuestionsHelper.js';
-import { createEnrollment } from '../dist/controllers/enrollmentController.js';
+import { createEnrollment, getAllEnrollments } from '../dist/controllers/enrollmentController.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationPath = path.resolve(
@@ -1105,10 +1105,15 @@ test('Unlinked files never satisfy a requirement, and buildUnifiedEnrollmentDocu
     program: { category: { requirements: [tenthReq, twelfthReq, aadhaarReq] } },
   };
   const drawerDocs = buildUnifiedEnrollmentDocuments(yousafRecord);
-  const drawerReqIds = new Set(drawerDocs.map((d) => d.requirementId));
-  assert.equal(drawerDocs.length, 3);
+  const drawerReqIds = new Set(drawerDocs.map((d) => d.requirementId).filter(Boolean));
+  assert.equal(drawerDocs.length, 4, '3 requirement docs + 1 Signature (extra)');
   assert.equal(drawerReqIds.has('r-aadhaar'), true, 'Drawer must include Aadhaar from enrollment_documents');
   assert.equal(drawerDocs.find((d) => d.requirementId === 'r-aadhaar')?.url, '/uploads/aadhaar.pdf');
+  const sigExtra = drawerDocs.find((d) => d.isExtra && d.reqName === 'Signature (extra)');
+  assert.ok(sigExtra, 'Signature must appear as a clearly labelled extra entry');
+  assert.equal(sigExtra.url, '/uploads/sig.jpg');
+  assert.equal(sigExtra.requirementId, null);
+  assert.equal(documentMatchesRequirement(sigExtra, aadhaarReq), false, 'Signature (extra) must never satisfy a requirement');
 
   // Verify report status agrees: all 3 satisfied -> 0 missing
   const docByReq = new Map(yousafRecord.enrollmentDocuments.map((d) => [d.requirementId, d]));
@@ -1133,4 +1138,71 @@ test('Unlinked files never satisfy a requirement, and buildUnifiedEnrollmentDocu
   assert.equal(sgvuDrawer.length, 3);
   assert.equal(sgvuDrawer.find((d) => d.requirementId === 'r-12')?.url, '/uploads/12th.jpg');
   assert.equal(sgvuDrawer.find((d) => d.requirementId === 'r-10')?.status, 'approved');
+});
+
+test('Extras/Signature never satisfy a requirement, and /enrollment/all agrees with review drawer on requirement docs', async () => {
+  const tenthReq = { id: 'r-10', name: '10th Mark Sheet', isActive: true };
+  const twelfthReq = { id: 'r-12', name: '+2 Marklist', isActive: true };
+  const aadhaarReq = { id: 'r-aadhaar', name: 'Aadhaar Card', isActive: true };
+
+  const sampleEnrollment = {
+    id: 'enr-yousaf',
+    organizationId: 'org-1',
+    studyCenterId: 'sc-1',
+    status: 'pending_doc_review',
+    studyCenter: { id: 'sc-1', name: 'Center A', code: 'CA', referredBy: null, branchName: 'Main' },
+    program: {
+      id: 'p-1',
+      name: 'BCOM',
+      university: { name: 'Uni', code: 'U' },
+      category: { id: 'cat-ug', name: 'UG', requirements: [tenthReq, twelfthReq, aadhaarReq] },
+    },
+    session: { id: 's-1', name: '2026' },
+    enrollmentDocuments: [
+      { id: 'ed-1', requirementId: 'r-10', status: 'uploaded', fileName: 'SSLC.pdf', fileUrl: '/uploads/sslc.pdf', requirement: tenthReq },
+      { id: 'ed-2', requirementId: 'r-aadhaar', status: 'uploaded', fileName: 'Aadhaar.pdf', fileUrl: '/uploads/aadhaar.pdf', requirement: aadhaarReq },
+      { id: 'ed-3', requirementId: 'r-12', status: 'uploaded', fileName: 'HSC.pdf', fileUrl: '/uploads/hsc.pdf', requirement: twelfthReq },
+    ],
+    documents: [
+      { name: 'Signature', reqName: 'Signature', url: '/uploads/sig.jpeg', requirementId: null },
+      { name: 'pan_copy.pdf', url: '/uploads/pan.pdf', requirementId: null },
+      { name: 'SSLC.pdf', reqName: '10th Certificate', url: '/uploads/sslc.pdf', requirementId: null },
+      { name: 'HSC.pdf', reqName: '12th Certificate', url: '/uploads/hsc.pdf', requirementId: null },
+    ],
+  };
+
+  // Extra entries produced by buildUnifiedEnrollmentDocuments never satisfy any requirement
+  const unified = buildUnifiedEnrollmentDocuments(sampleEnrollment);
+  const extras = unified.filter((d) => d.isExtra);
+  assert.equal(extras.length, 2, 'Should include Signature (extra) and Additional Document');
+  assert.equal(extras.some((d) => d.reqName === 'Signature (extra)'), true);
+  assert.equal(extras.some((d) => d.reqName === 'Additional Document'), true);
+  assert.equal(matchDocumentsToRequirements(extras, [tenthReq, twelfthReq, aadhaarReq]).size, 0);
+
+  // /api/v1/enrollment/all and getPendingReviews return the same requirement docs + extras
+  const restore = patchPrisma({
+    enrollment: {
+      findMany: async () => [sampleEnrollment],
+    },
+    branch: { findMany: async () => [] },
+    studyCenter: { findMany: async () => [] },
+    user: { findMany: async () => [] },
+  });
+  try {
+    const adminUser = { id: 'u-admin', role: 'org_admin', organizationId: 'org-1' };
+    const allRes = await invokeHandler(getAllEnrollments, { user: adminUser, query: {} });
+    const revRes = await invokeHandler(getPendingReviews, { user: adminUser, query: {} });
+    assert.equal(allRes.statusCode, 200);
+    assert.equal(revRes.statusCode, 200);
+    const allDocs = allRes.body.data[0].documents;
+    const revDocs = revRes.body.data[0].documents;
+    assert.deepEqual(
+      allDocs.filter((d) => !d.isExtra).map((d) => ({ requirementId: d.requirementId, reqName: d.reqName, url: d.url })),
+      revDocs.filter((d) => !d.isExtra).map((d) => ({ requirementId: d.requirementId, reqName: d.reqName, url: d.url }))
+    );
+    assert.equal(allDocs.some((d) => d.reqName === 'Aadhaar Card' && d.url === '/uploads/aadhaar.pdf'), true);
+    assert.equal(allDocs.some((d) => d.reqName === 'Signature (extra)' && d.url === '/uploads/sig.jpeg'), true);
+  } finally {
+    restore();
+  }
 });

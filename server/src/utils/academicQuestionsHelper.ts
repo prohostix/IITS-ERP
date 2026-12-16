@@ -466,5 +466,40 @@ export function buildUnifiedEnrollmentDocuments(enrollment: {
     }
   }
 
+  // Append clearly labelled display-only extras (Signature and Additional Documents)
+  // that were not matched to any requirement. They carry isExtra/isAdditional and
+  // requirementId: null so they never satisfy a requirement or affect the pending report.
+  const consumedLegacyDocs = new Set(legacyByReqId.values());
+  const emittedUrls = new Set(unified.map((u) => u.url).filter(Boolean));
+  for (const d of legacyDocs) {
+    if (!d || !hasDocumentFile(d)) continue;
+    if (consumedLegacyDocs.has(d)) continue;
+    const docUrl = d.url || d.fileUrl || null;
+    if (docUrl && emittedUrls.has(docUrl)) continue;
+    if (isSignatureDocument(d)) {
+      if (docUrl) emittedUrls.add(docUrl);
+      unified.push({
+        ...d,
+        requirementId: null,
+        reqName: 'Signature (extra)',
+        name: d.name || 'Signature',
+        url: docUrl,
+        isExtra: true,
+        isAdditional: true,
+      });
+    } else if (isUnlinkedAdditionalDocument(d) || !d.reqName) {
+      if (docUrl) emittedUrls.add(docUrl);
+      unified.push({
+        ...d,
+        requirementId: null,
+        reqName: 'Additional Document',
+        name: d.name || d.reqName || 'Additional Document',
+        url: docUrl,
+        isExtra: true,
+        isAdditional: true,
+      });
+    }
+  }
+
   return unified;
 }
