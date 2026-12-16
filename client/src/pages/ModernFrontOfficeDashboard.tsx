@@ -191,16 +191,17 @@ export function ModernFrontOfficeDashboard({
       const bList: RoomBooking[] = bookingsRes.data.data || [];
       const hList: HostUser[] = hostsRes.data.data || [];
 
+      const scheduledBookings = bList.filter(b => ['confirmed', 'in_progress'].includes(b.status));
       setTodayVisitors(vList);
       setActiveVisitors(vList.filter(v => v.status === 'checked_in'));
       setRooms(rList);
-      setTodayBookings(bList.filter(b => b.status !== 'cancelled'));
+      setTodayBookings(scheduledBookings);
       setHosts(hList);
 
       setMetrics({
         todayVisitors: vStats.totalToday || vList.length,
         activeVisitors: vStats.activeNow || vList.filter(v => v.status === 'checked_in').length,
-        todayBookings: bList.filter(b => b.status !== 'cancelled').length,
+        todayBookings: scheduledBookings.length,
         totalRooms: rList.length,
         activeRooms: rList.filter(r => !r.isCurrentlyOccupied && r.status === 'active').length,
       });

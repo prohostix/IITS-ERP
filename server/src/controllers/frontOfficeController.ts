@@ -35,7 +35,17 @@ const BUSINESS_START_MINUTES = 9 * 60; // 09:00
 const BUSINESS_END_MINUTES = 18 * 60; // 18:00
 const MIN_BOOKING_DURATION_MINUTES = 30;
 const MAX_ADVANCE_BOOKING_DAYS = 30;
-const BLOCKING_BOOKING_STATUSES = ['pending', 'confirmed', 'in_progress'];
+export const BLOCKING_BOOKING_STATUSES = ['confirmed', 'in_progress'];
+
+function formatTime12h(hhmm: string): string {
+  const [hStr, mStr] = String(hhmm || '').split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+}
 
 function getDayBounds(dateInput: Date | string): { startOfDay: Date; endOfDay: Date; targetDate: Date } {
   const targetDate = typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())
@@ -48,7 +58,7 @@ function getDayBounds(dateInput: Date | string): { startOfDay: Date; endOfDay: D
   return { startOfDay, endOfDay, targetDate };
 }
 
-async function findRoomBookingConflict(params: {
+export async function findRoomBookingConflict(params: {
   organizationId: string;
   roomId: string;
   date: Date | string;
@@ -56,7 +66,9 @@ async function findRoomBookingConflict(params: {
   endMinutes: number;
   excludeBookingId?: string;
   statuses?: string[];
+  db?: any;
 }) {
+  const client = params.db || prisma;
   const { startOfDay, endOfDay } = getDayBounds(params.date);
   const where: any = {
     organizationId: params.organizationId,
@@ -68,7 +80,7 @@ async function findRoomBookingConflict(params: {
     where.id = { not: params.excludeBookingId };
   }
 
-  const existingBookings = await prisma.roomBooking.findMany({
+  const existingBookings = await client.roomBooking.findMany({
     where,
     include: {
       user: { select: { name: true } },
@@ -561,7 +573,7 @@ export const getMeetingRooms = asyncHandler(async (req: AuthRequest, res: Respon
   const todayBookings = await prisma.roomBooking.findMany({
     where: {
       organizationId: orgId,
-      status: { not: 'cancelled' },
+      status: { in: BLOCKING_BOOKING_STATUSES },
       date: {
         gte: new Date(todayStr + 'T00:00:00.000Z'),
         lte: new Date(todayStr + 'T23:59:59.999Z'),
@@ -840,7 +852,7 @@ export const getRoomsAvailability = asyncHandler(async (req: AuthRequest, res: R
     prisma.roomBooking.findMany({
       where: {
         organizationId: orgId,
-        status: { in: ['pending', 'confirmed', 'in_progress', 'completed'] },
+        status: { in: BLOCKING_BOOKING_STATUSES },
         date: { gte: rangeStart, lte: rangeEnd },
       },
       select: {
@@ -1050,63 +1062,81 @@ export const approveRoomBooking = asyncHandler(async (req: AuthRequest, res: Res
   }
 
   const { id } = req.params;
-  const existing = await prisma.roomBooking.findFirst({
-    where: { id, organizationId: orgId },
-    include: { room: true },
-  });
-
-  if (!existing) {
-    res.status(404).json({ success: false, message: 'Room booking not found' });
-    return;
-  }
-
-  if (existing.status !== 'pending') {
-    res.status(400).json({
-      success: false,
-      message: `Only pending requests can be approved (current status: ${existing.status})`,
-    });
-    return;
-  }
-
-  if (existing.room && existing.room.status !== 'active') {
-    res.status(400).json({
-      success: false,
-      message: `Cannot approve: ${existing.room.name} is currently ${existing.room.status}`,
-    });
-    return;
-  }
-
-  // Re-check clash against confirmed/in_progress bookings on the same room & day
-  const conflict = await findRoomBookingConflict({
-    organizationId: orgId,
-    roomId: existing.roomId,
-    date: existing.date,
-    startMinutes: timeToMinutes(existing.startTime),
-    endMinutes: timeToMinutes(existing.endTime),
-    excludeBookingId: existing.id,
-    statuses: ['confirmed', 'in_progress'],
-  });
-
-  if (conflict) {
-    res.status(409).json({
-      success: false,
-      message: `Cannot approve: conflicts with "${conflict.title}" (${conflict.startTime} – ${conflict.endTime})`,
-    });
-    return;
-  }
-
   const note = (req.body?.note ?? req.body?.decisionNote)?.trim() || null;
 
-  const updated = await prisma.roomBooking.update({
-    where: { id: existing.id },
-    data: {
-      status: 'confirmed',
-      decidedById: req.user.id,
-      decidedAt: new Date(),
-      decisionNote: note,
-    },
-    include: BOOKING_FULL_INCLUDE,
+  // Atomic check + lock + update inside one transaction so two simultaneous approvals cannot double-book
+  const txResult = await prisma.$transaction(async (tx: any) => {
+    const existing = await tx.roomBooking.findFirst({
+      where: { id, organizationId: orgId },
+      include: { room: true },
+    });
+
+    if (!existing) {
+      return { errorStatus: 404, errorMessage: 'Room booking not found' };
+    }
+
+    if (existing.status !== 'pending') {
+      return {
+        errorStatus: 400,
+        errorMessage: `Only pending requests can be approved (current status: ${existing.status})`,
+      };
+    }
+
+    if (existing.room && existing.room.status !== 'active') {
+      return {
+        errorStatus: 400,
+        errorMessage: `Cannot approve: ${existing.room.name} is currently ${existing.room.status}`,
+      };
+    }
+
+    // Serialize concurrent approvals for the same room on PostgreSQL
+    if (typeof tx.$queryRaw === 'function') {
+      await tx.$queryRaw`SELECT id FROM "MeetingRoom" WHERE id = ${existing.roomId} FOR UPDATE`;
+    }
+
+    const conflict = await findRoomBookingConflict({
+      organizationId: orgId,
+      roomId: existing.roomId,
+      date: existing.date,
+      startMinutes: timeToMinutes(existing.startTime),
+      endMinutes: timeToMinutes(existing.endTime),
+      excludeBookingId: existing.id,
+      statuses: BLOCKING_BOOKING_STATUSES,
+      db: tx,
+    });
+
+    if (conflict) {
+      const roomLabel = existing.room?.name || 'Meeting room';
+      const hostLabel = conflict.user?.name || 'Staff';
+      return {
+        errorStatus: 409,
+        errorMessage: `Cannot approve: ${roomLabel} is already booked ${formatTime12h(conflict.startTime)} - ${formatTime12h(conflict.endTime)} for "${conflict.title}" (Host: ${hostLabel}). Pick another slot or decline this request.`,
+      };
+    }
+
+    const updated = await tx.roomBooking.update({
+      where: { id: existing.id },
+      data: {
+        status: 'confirmed',
+        decidedById: req.user.id,
+        decidedAt: new Date(),
+        decisionNote: note,
+      },
+      include: BOOKING_FULL_INCLUDE,
+    });
+
+    return { existing, updated };
   });
+
+  if ('errorStatus' in txResult) {
+    res.status(txResult.errorStatus).json({
+      success: false,
+      message: txResult.errorMessage,
+    });
+    return;
+  }
+
+  const { existing, updated } = txResult;
 
   try {
     const formattedDate = new Date(existing.date).toLocaleDateString('en-IN', {
@@ -1479,7 +1509,7 @@ export const updateRoomBooking = asyncHandler(async (req: AuthRequest, res: Resp
   const endOfDay = new Date(targetDate);
   endOfDay.setHours(23, 59, 59, 999);
 
-  if (status !== 'cancelled' && status !== 'rejected') {
+  if (status !== 'cancelled' && status !== 'rejected' && status !== 'declined') {
     const conflict = await findRoomBookingConflict({
       organizationId: orgId,
       roomId: targetRoomId,

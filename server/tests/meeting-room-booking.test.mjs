@@ -9,6 +9,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-meeting-room
 
 const { default: prisma } = await import('../dist/lib/prisma.js');
 const { default: frontOfficeRoutes } = await import('../dist/routes/frontOfficeRoutes.js');
+const { BLOCKING_BOOKING_STATUSES, findRoomBookingConflict } = await import('../dist/controllers/frontOfficeController.js');
 
 const ORG_A = 'org-a-rooms';
 const ORG_B = 'org-b-rooms';
@@ -119,6 +120,12 @@ test('Meeting room self-service: availability, request rules, clash re-check, de
     notifications.push(data);
     return data;
   };
+  const origTx = prisma.$transaction;
+  prisma.$transaction = async (fn) =>
+    fn({
+      roomBooking: prisma.roomBooking,
+      meetingRoom: prisma.meetingRoom,
+    });
 
   const app = express();
   app.use(express.json());
@@ -160,7 +167,7 @@ test('Meeting room self-service: availability, request rules, clash re-check, de
     assert.equal(created.json.data.decisionNote, null);
     const bk1Id = created.json.data.id;
 
-    // 2. Overlapping pending request rejected (409)
+    // 2. Overlapping request while first is still pending IS ALLOWED (201) — pending never blocks a room
     const overlapPending = await req('POST', '/bookings/request', USERS.staffTwoA, {
       roomId: 'room-a1',
       title: 'Overlapping Call',
@@ -168,7 +175,8 @@ test('Meeting room self-service: availability, request rules, clash re-check, de
       startTime: '10:30',
       endTime: '11:30',
     });
-    assert.equal(overlapPending.status, 409);
+    assert.equal(overlapPending.status, 201);
+    assert.equal(overlapPending.json.data.status, 'pending');
 
     // 3. Out-of-hours, < 30 min, past date, 31 days ahead, and maintenance room rejected (400)
     const earlyReq = await req('POST', '/bookings/request', USERS.staffOneA, {
@@ -211,10 +219,10 @@ test('Meeting room self-service: availability, request rules, clash re-check, de
       assert.equal(extAvail.status, 403);
     }
 
-    // 5. HR admin reads queue (200) but cannot approve or decline (403)
+    // 5. HR admin reads queue (200) — both overlapping pending requests are in queue — but cannot approve or decline (403)
     const hrQueue = await req('GET', '/bookings?status=pending', USERS.hrAdminA);
     assert.equal(hrQueue.status, 200);
-    assert.equal(hrQueue.json.data.length, 1);
+    assert.equal(hrQueue.json.data.length, 2);
 
     const hrApprove = await req('PATCH', `/bookings/${bk1Id}/approve`, USERS.hrAdminA, {});
     assert.equal(hrApprove.status, 403);
@@ -258,11 +266,14 @@ test('Meeting room self-service: availability, request rules, clash re-check, de
 
     const clashApprove = await req('PATCH', `/bookings/${bk2Id}/approve`, USERS.frontOfficeA, {});
     assert.equal(clashApprove.status, 409);
+    assert.match(clashApprove.json.message, /Cannot approve:.*Executive Briefing/i);
 
     // 8. Org isolation: Org A availability only shows Org A rooms, cannot request Org B room or approve Org B booking
     const availA = await req('GET', `/rooms/availability?from=${tomorrow}&to=${tomorrow}`, USERS.staffOneA);
     assert.equal(availA.status, 200);
     assert.ok(availA.json.data.rooms.every((r) => r.id !== 'room-b1'));
+    // Availability endpoint must only return blocking (confirmed / in_progress) bookings, never pending/rejected
+    assert.ok(availA.json.data.bookings.every((b) => BLOCKING_BOOKING_STATUSES.includes(b.status)));
 
     const crossRoomReq = await req('POST', '/bookings/request', USERS.staffOneA, {
       roomId: 'room-b1', title: 'Cross Org', date: tomorrow, startTime: '11:00', endTime: '12:00',
@@ -290,7 +301,57 @@ test('Meeting room self-service: availability, request rules, clash re-check, de
     prisma.roomBooking.create = orig.bookingCreate;
     prisma.roomBooking.update = orig.bookingUpdate;
     prisma.notification.create = orig.notifCreate;
+    prisma.$transaction = origTx;
   }
+});
+
+test('findRoomBookingConflict: only confirmed and in_progress block (pending, declined/rejected, completed, cancelled, and self-exclusion never conflict)', async () => {
+  assert.deepEqual(BLOCKING_BOOKING_STATUSES, ['confirmed', 'in_progress']);
+
+  const day = isoOffsetDays(2);
+  const stored = [
+    { id: 'b-pending', organizationId: ORG_A, roomId: 'r-1', date: new Date(`${day}T00:00:00`), startTime: '10:00', endTime: '11:00', status: 'pending', title: 'Pending Req', user: { name: 'A' } },
+    { id: 'b-declined', organizationId: ORG_A, roomId: 'r-1', date: new Date(`${day}T00:00:00`), startTime: '11:00', endTime: '12:00', status: 'rejected', title: 'Declined Req', user: { name: 'B' } },
+    { id: 'b-completed', organizationId: ORG_A, roomId: 'r-1', date: new Date(`${day}T00:00:00`), startTime: '12:00', endTime: '13:00', status: 'completed', title: 'Done Meeting', user: { name: 'C' } },
+    { id: 'b-confirmed', organizationId: ORG_A, roomId: 'r-1', date: new Date(`${day}T00:00:00`), startTime: '14:00', endTime: '15:00', status: 'confirmed', title: 'Confirmed Meeting', user: { name: 'D' } },
+  ];
+
+  const fakeDb = {
+    roomBooking: {
+      findMany: async ({ where }) =>
+        stored.filter((b) => {
+          if (where.organizationId && b.organizationId !== where.organizationId) return false;
+          if (where.roomId && b.roomId !== where.roomId) return false;
+          if (where.status?.in && !where.status.in.includes(b.status)) return false;
+          if (where.id?.not && b.id === where.id.not) return false;
+          return true;
+        }),
+    },
+  };
+
+  // Pending slot -> NO conflict
+  assert.equal(
+    await findRoomBookingConflict({ organizationId: ORG_A, roomId: 'r-1', date: day, startMinutes: 10 * 60, endMinutes: 11 * 60, db: fakeDb }),
+    null
+  );
+  // Declined (rejected) slot -> NO conflict
+  assert.equal(
+    await findRoomBookingConflict({ organizationId: ORG_A, roomId: 'r-1', date: day, startMinutes: 11 * 60, endMinutes: 12 * 60, db: fakeDb }),
+    null
+  );
+  // Completed slot -> NO conflict
+  assert.equal(
+    await findRoomBookingConflict({ organizationId: ORG_A, roomId: 'r-1', date: day, startMinutes: 12 * 60, endMinutes: 13 * 60, db: fakeDb }),
+    null
+  );
+  // Confirmed slot -> CONFLICT
+  const hit = await findRoomBookingConflict({ organizationId: ORG_A, roomId: 'r-1', date: day, startMinutes: 14 * 60 + 30, endMinutes: 15 * 60 + 30, db: fakeDb });
+  assert.equal(hit?.id, 'b-confirmed');
+  // Self-exclusion on confirmed slot -> NO conflict
+  assert.equal(
+    await findRoomBookingConflict({ organizationId: ORG_A, roomId: 'r-1', date: day, startMinutes: 14 * 60, endMinutes: 15 * 60, excludeBookingId: 'b-confirmed', db: fakeDb }),
+    null
+  );
 });
 
 test('Migration 20261215100000_add_room_booking_approval_fields is strictly additive', () => {
