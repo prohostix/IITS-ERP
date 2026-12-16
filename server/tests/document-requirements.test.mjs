@@ -28,6 +28,8 @@ import {
   computeChecklistSummary,
   buildChecklistSubmissionsPayload,
   documentNamesMatch as clientDocumentNamesMatch,
+  getUncoveredCenterRequiredDocs,
+  computeUnifiedDocumentSummary,
 } from '../../client/src/lib/documentChecklist.ts';
 import { documentNamesMatch as serverDocumentNamesMatch } from '../dist/utils/academicQuestionsHelper.js';
 import { createEnrollment } from '../dist/controllers/enrollmentController.js';
@@ -804,6 +806,120 @@ test('Single upload area: normalized document matching and checklistSubmissions 
     });
     assert.equal(okRes.statusCode, 404);
     assert.equal(okRes.body.message, 'Program not found');
+  } finally {
+    restore();
+  }
+});
+
+test('Unified document count and submit gate: uncovered center-required doc is counted and blocks, covered center docs are deduped', async () => {
+  const ugReqs = [
+    { id: 'req-10', name: '10th Mark Sheet', isRequired: true },
+    { id: 'req-aadhaar', name: 'Aadhaar Card', isRequired: true },
+    { id: 'req-12', name: '+2 Marklist', isRequired: true },
+  ];
+
+  // 1. Center requires all 4 (aadhaar, 10th, 12th, degree) -> only Degree Certificate is uncovered (no double counting)
+  const centerWithDegree = {
+    doc_aadhaar: 'required',
+    doc_10th: 'required',
+    doc_12th: 'required',
+    doc_degree: 'required',
+  };
+  const uncovered = getUncoveredCenterRequiredDocs(centerWithDegree, ugReqs);
+  assert.deepEqual(uncovered.map((d) => d.key), ['doc_degree']);
+
+  // 0 uploaded -> 4 of 4 outstanding, blocked
+  const zeroSummary = computeUnifiedDocumentSummary({
+    requirements: ugReqs,
+    checklistMap: {},
+    enforceBlock: true,
+    uncoveredCenterDocs: uncovered,
+    uploadedDocuments: [],
+  });
+  assert.equal(zeroSummary.totalRequired, 4);
+  assert.equal(zeroSummary.outstandingCount, 4);
+  assert.equal(zeroSummary.blockingMissingCount, 4);
+  assert.equal(zeroSummary.blocked, true);
+
+  // All 3 category docs uploaded, Degree Certificate still missing -> 1 of 4 outstanding, STILL blocked
+  const threeSummary = computeUnifiedDocumentSummary({
+    requirements: ugReqs,
+    checklistMap: {
+      'req-10': { status: 'uploaded', fileUrl: '/uploads/10.pdf' },
+      'req-aadhaar': { status: 'uploaded', fileUrl: '/uploads/aadhaar.pdf' },
+      'req-12': { status: 'uploaded', fileUrl: '/uploads/12.pdf' },
+    },
+    enforceBlock: true,
+    uncoveredCenterDocs: uncovered,
+    uploadedDocuments: [],
+  });
+  assert.equal(threeSummary.totalRequired, 4);
+  assert.equal(threeSummary.outstandingCount, 1);
+  assert.equal(threeSummary.blockingMissingCount, 1);
+  assert.equal(threeSummary.blocked, true);
+
+  // Degree Certificate uploaded -> 0 of 4 outstanding, unblocked
+  const allFourSummary = computeUnifiedDocumentSummary({
+    requirements: ugReqs,
+    checklistMap: {
+      'req-10': { status: 'uploaded', fileUrl: '/uploads/10.pdf' },
+      'req-aadhaar': { status: 'uploaded', fileUrl: '/uploads/aadhaar.pdf' },
+      'req-12': { status: 'uploaded', fileUrl: '/uploads/12.pdf' },
+    },
+    enforceBlock: true,
+    uncoveredCenterDocs: uncovered,
+    uploadedDocuments: [{ name: 'deg.pdf', reqName: 'Degree Certificate', url: '/uploads/deg.pdf' }],
+  });
+  assert.equal(allFourSummary.totalRequired, 4);
+  assert.equal(allFourSummary.outstandingCount, 0);
+  assert.equal(allFourSummary.blocked, false);
+
+  // 2. Center requires only docs already covered by UG category -> 0 uncovered, totalRequired stays 3
+  const coveredOnly = getUncoveredCenterRequiredDocs(
+    { doc_aadhaar: 'required', doc_10th: 'required', doc_12th: 'required', doc_degree: 'optional' },
+    ugReqs
+  );
+  assert.equal(coveredOnly.length, 0);
+  const coveredSummary = computeUnifiedDocumentSummary({
+    requirements: ugReqs,
+    checklistMap: {},
+    enforceBlock: true,
+    uncoveredCenterDocs: coveredOnly,
+    uploadedDocuments: [],
+  });
+  assert.equal(coveredSummary.totalRequired, 3);
+  assert.equal(coveredSummary.outstandingCount, 3);
+
+  // 3. Server createEnrollment blocks when doc_degree is required and missing even if all 3 UG docs are submitted
+  const restore = patchPrisma({
+    studyCenter: {
+      findUnique: async () => ({ id: 'sc-1', customEnrollmentFields: centerWithDegree }),
+    },
+    documentRequirement: {
+      findMany: async () => ugReqs.map((r) => ({ id: r.id, name: r.name })),
+    },
+    program: { findUnique: async () => null },
+  });
+  try {
+    const serverBlocked = await invokeHandler(createEnrollment, {
+      user: { id: 'c-1', role: 'center_admin', organizationId: 'org-1', studyCenterId: 'sc-1' },
+      body: {
+        studentName: 'BCOM DEGREE CHECK',
+        studentEmail: 'bcom.deg@example.test',
+        studentPhone: '9999999999',
+        studentAddress: 'Calicut',
+        dob: '2002-01-01',
+        programId: 'prog-bcom',
+        documents: [],
+        checklistSubmissions: [
+          { requirementId: 'req-10', status: 'uploaded', fileUrl: '/uploads/10.pdf' },
+          { requirementId: 'req-aadhaar', status: 'uploaded', fileUrl: '/uploads/aadhaar.pdf' },
+          { requirementId: 'req-12', status: 'uploaded', fileUrl: '/uploads/12.pdf' },
+        ],
+      },
+    });
+    assert.equal(serverBlocked.statusCode, 400);
+    assert.match(serverBlocked.body.message, /Degree Certificate/);
   } finally {
     restore();
   }

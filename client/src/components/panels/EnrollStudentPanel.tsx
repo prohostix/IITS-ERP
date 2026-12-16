@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { GraduationCap, RefreshCw, Upload, Plus, Trash2, FileText, Edit, ShieldAlert, Check, FileSignature } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,8 @@ import {
   validateChecklistFile,
   applyChecklistUploadSuccess,
   applyChecklistUploadFailure,
-  computeChecklistSummary,
+  computeUnifiedDocumentSummary,
+  getUncoveredCenterRequiredDocs,
   buildChecklistSubmissionsPayload,
   documentNamesMatch,
   type ChecklistStateMap,
@@ -1050,13 +1051,29 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
       });
   }, [selectedProgram?.id]);
 
-  const checklistSummary = computeChecklistSummary(
-    docRequirements,
-    checklistMap,
-    Boolean(docReqCategory?.enforceBlock)
+  const hasCategoryChecklist = Boolean(docReqCategory && docRequirements.length > 0);
+  const uncoveredCenterRequiredDocs = useMemo(
+    () =>
+      hasCategoryChecklist
+        ? getUncoveredCenterRequiredDocs(centerConfig?.customEnrollmentFields, docRequirements)
+        : [],
+    [hasCategoryChecklist, centerConfig?.customEnrollmentFields, docRequirements]
   );
-  const checklistRequiredReqs = docRequirements.filter((r) => r.isRequired);
-  const checklistMissingReqs = checklistSummary.missingReqs;
+
+  const checklistSummary = useMemo(
+    () =>
+      computeUnifiedDocumentSummary({
+        requirements: docRequirements,
+        checklistMap,
+        enforceBlock: Boolean(docReqCategory?.enforceBlock),
+        uncoveredCenterDocs: uncoveredCenterRequiredDocs,
+        uploadedDocuments: documentList,
+      }),
+    [docRequirements, checklistMap, docReqCategory?.enforceBlock, uncoveredCenterRequiredDocs, documentList]
+  );
+  const checklistTotalRequired = checklistSummary.totalRequired;
+  const checklistOutstandingCount = checklistSummary.outstandingCount;
+  const checklistBlockingMissingCount = checklistSummary.blockingMissingCount;
   const checklistBlocked = checklistSummary.blocked;
 
   const handleChecklistUpload = async (reqItem: any, file: File) => {
@@ -1994,7 +2011,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                 {submitting
                   ? 'Enrolling...'
                   : checklistBlocked
-                    ? `Missing ${checklistMissingReqs.length} required ${checklistMissingReqs.length === 1 ? 'document' : 'documents'}`
+                    ? `Missing ${checklistBlockingMissingCount} required ${checklistBlockingMissingCount === 1 ? 'document' : 'documents'}`
                     : 'Submit Application'}
               </Button>
             )}
@@ -2005,7 +2022,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
         </CardContent>
       </Card>
 
-      {docReqCategory && docRequirements.length > 0 && (
+      {hasCategoryChecklist && (
         <Card className="border shadow-sm rounded-2xl lg:sticky lg:top-4">
           <CardHeader className="pb-3 border-b border-border">
             <div className="flex items-start justify-between gap-2">
@@ -2018,16 +2035,16 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                 </p>
               </div>
               <Badge variant={checklistBlocked ? 'destructive' : 'secondary'} className="text-[10px] shrink-0">
-                {checklistMissingReqs.length === 0
-                  ? `0 of ${checklistRequiredReqs.length} outstanding`
-                  : `${checklistMissingReqs.length} of ${checklistRequiredReqs.length} outstanding`}
+                {checklistOutstandingCount === 0
+                  ? `0 of ${checklistTotalRequired} outstanding`
+                  : `${checklistOutstandingCount} of ${checklistTotalRequired} outstanding`}
               </Badge>
             </div>
-            {checklistMissingReqs.length > 0 && (
-              <p className={cn('text-xs mt-1', docReqCategory.enforceBlock ? 'text-destructive font-medium' : 'text-muted-foreground')}>
-                {docReqCategory.enforceBlock
-                  ? `${checklistMissingReqs.length} required ${checklistMissingReqs.length === 1 ? 'document is' : 'documents are'} missing — upload before submitting.`
-                  : `${checklistMissingReqs.length} required ${checklistMissingReqs.length === 1 ? 'document is' : 'documents are'} still outstanding, but enrolment is allowed.`}
+            {checklistOutstandingCount > 0 && (
+              <p className={cn('text-xs mt-1', checklistBlocked ? 'text-destructive font-medium' : 'text-muted-foreground')}>
+                {checklistBlocked
+                  ? `${checklistBlockingMissingCount} required ${checklistBlockingMissingCount === 1 ? 'document is' : 'documents are'} missing — upload before submitting.`
+                  : `${checklistOutstandingCount} required ${checklistOutstandingCount === 1 ? 'document is' : 'documents are'} still outstanding, but enrolment is allowed.`}
               </p>
             )}
           </CardHeader>
@@ -2132,22 +2149,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                 </div>
               );
             })}
-            {(() => {
-              const config = centerConfig?.customEnrollmentFields;
-              const cConfig = typeof config === 'string' ? JSON.parse(config) : (config || {});
-              const branchDocs = [
-                { key: 'doc_aadhaar', label: 'Aadhaar Card' },
-                { key: 'doc_10th', label: '10th Certificate' },
-                { key: 'doc_12th', label: '12th Certificate' },
-                { key: 'doc_degree', label: 'Degree Certificate' },
-              ];
-              const uncoveredBranchRequired = branchDocs.filter(
-                (doc) =>
-                  cConfig[doc.key] === 'required' &&
-                  !docRequirements.some((r) => documentNamesMatch(r.name, doc.label))
-              );
-              if (uncoveredBranchRequired.length === 0) return null;
-              return uncoveredBranchRequired.map((doc) => {
+            {uncoveredCenterRequiredDocs.map((doc) => {
                 const existingDoc = documentList.find(
                   (d) => d.reqName === doc.label || documentNamesMatch(d.reqName || d.name, doc.label)
                 );
@@ -2193,8 +2195,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                     </div>
                   </div>
                 );
-              });
-            })()}
+              })}
           </CardContent>
         </Card>
       )}

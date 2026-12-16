@@ -148,3 +148,80 @@ export function documentNamesMatch(a: string | null | undefined, b: string | nul
   const kb = normalizeDocumentCanonicalKey(b);
   return Boolean(ka && kb && ka === kb);
 }
+
+export interface BranchDocDef {
+  key: string;
+  label: string;
+}
+
+export const BRANCH_DOCUMENT_DEFS: readonly BranchDocDef[] = [
+  { key: 'doc_aadhaar', label: 'Aadhaar Card' },
+  { key: 'doc_10th', label: '10th Certificate' },
+  { key: 'doc_12th', label: '12th Certificate' },
+  { key: 'doc_degree', label: 'Degree Certificate' },
+];
+
+export function getUncoveredCenterRequiredDocs(
+  customEnrollmentFields: unknown,
+  categoryRequirements: Array<{ name: string }>
+): BranchDocDef[] {
+  if (!customEnrollmentFields) return [];
+  let config: Record<string, any> = {};
+  if (typeof customEnrollmentFields === 'string') {
+    try {
+      config = JSON.parse(customEnrollmentFields) || {};
+    } catch {
+      return [];
+    }
+  } else if (typeof customEnrollmentFields === 'object' && !Array.isArray(customEnrollmentFields)) {
+    config = customEnrollmentFields as Record<string, any>;
+  }
+  const reqs = Array.isArray(categoryRequirements) ? categoryRequirements : [];
+  return BRANCH_DOCUMENT_DEFS.filter(
+    (doc) =>
+      config[doc.key] === 'required' &&
+      !reqs.some((r) => documentNamesMatch(r.name, doc.label))
+  );
+}
+
+export function computeUnifiedDocumentSummary(params: {
+  requirements: ChecklistRequirement[];
+  checklistMap: ChecklistStateMap;
+  enforceBlock: boolean;
+  uncoveredCenterDocs: BranchDocDef[];
+  uploadedDocuments: Array<{ name?: string; reqName?: string; url?: string }>;
+}) {
+  const { requirements, checklistMap, enforceBlock, uncoveredCenterDocs, uploadedDocuments } = params;
+  const docs = Array.isArray(uploadedDocuments) ? uploadedDocuments : [];
+  const requiredReqs = (requirements || []).filter((r) => Boolean(r.isRequired));
+
+  const missingCategoryReqs = requiredReqs.filter((r) => {
+    const st = (checklistMap[r.id]?.status || '').toLowerCase();
+    if (['uploaded', 'verified', 'exempt'].includes(st)) return false;
+    const draftMatch = docs.some((d) => Boolean(d?.url) && documentNamesMatch(d.reqName || d.name, r.name));
+    return !draftMatch;
+  });
+
+  const missingCenterDocs = (uncoveredCenterDocs || []).filter(
+    (doc) =>
+      !docs.some(
+        (d) =>
+          Boolean(d?.url) &&
+          (d.reqName === doc.label || documentNamesMatch(d.reqName || d.name, doc.label))
+      )
+  );
+
+  const totalRequired = requiredReqs.length + (uncoveredCenterDocs || []).length;
+  const outstandingCount = missingCategoryReqs.length + missingCenterDocs.length;
+  const blockingMissingCount = (enforceBlock ? missingCategoryReqs.length : 0) + missingCenterDocs.length;
+  const blocked = blockingMissingCount > 0;
+
+  return {
+    totalRequired,
+    outstandingCount,
+    blockingMissingCount,
+    missingCategoryReqs,
+    missingCenterDocs,
+    blocked,
+  };
+}
