@@ -708,6 +708,7 @@ export const enrollmentDraftSchema = z
     sessionId: optId,
     specialisation: optNullableStr,
     documents: jsonVal,
+    checklistMap: jsonVal,
     educationalDetails: jsonVal,
     formData: jsonVal,
     form: jsonVal,

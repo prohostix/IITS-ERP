@@ -9,6 +9,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { cn, formatDateDMY } from '@/lib/utils';
 import api from '@/lib/api';
 import { PrivateUploadImg } from '@/lib/privateUploads';
+import {
+  validateChecklistFile,
+  applyChecklistUploadSuccess,
+  applyChecklistUploadFailure,
+  computeChecklistSummary,
+  buildChecklistSubmissionsPayload,
+  type ChecklistStateMap,
+} from '@/lib/documentChecklist';
 import { toast } from 'sonner';
 
 interface Program {
@@ -211,7 +219,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
   const [documentList, setDocumentList] = useState<DocumentFile[]>([]);
   const [docReqCategory, setDocReqCategory] = useState<{ id: string; name: string; code: string; enforceBlock: boolean } | null>(null);
   const [docRequirements, setDocRequirements] = useState<any[]>([]);
-  const [checklistMap, setChecklistMap] = useState<Record<string, { status: string; fileUrl?: string; fileName?: string; mimeType?: string; sizeBytes?: number; formData?: Record<string, string>; note?: string }>>({});
+  const [checklistMap, setChecklistMap] = useState<ChecklistStateMap>({});
   const [uploadingChecklistId, setUploadingChecklistId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'installment' | 'full_payment' | 'yearly' | 'semester'>('installment');
 
@@ -294,6 +302,9 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
             if (sig && (!parsed.form || !parsed.form.studentSignature)) {
               setForm(f => ({ ...f, studentSignature: sig.url }));
             }
+          }
+          if (parsed.checklistMap && typeof parsed.checklistMap === 'object') {
+            setChecklistMap(parsed.checklistMap);
           }
           if (parsed.paymentMethod) setPaymentMethod(parsed.paymentMethod);
           if (parsed.activeStep) setActiveStep(parsed.activeStep);
@@ -709,6 +720,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
       educationList: currentEduList,
       academicDetails,
       documentList,
+      checklistMap,
       paymentMethod,
       activeStep: stepToSave,
       studentName: form.studentName,
@@ -782,17 +794,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
     try {
       const currentEduList = structuredToEducationList(academicDetails);
       const { studentSignature: _omitStudentSignature, ...formPayload } = form;
-      const checklistSubmissions = Object.entries(checklistMap)
-        .filter(([, v]) => v && (v.fileUrl || (v.formData && Object.keys(v.formData).length > 0)))
-        .map(([requirementId, v]) => ({
-          requirementId,
-          status: v.status,
-          fileUrl: v.fileUrl || null,
-          fileName: v.fileName || null,
-          mimeType: v.mimeType || null,
-          sizeBytes: v.sizeBytes ?? null,
-          formData: v.formData || null,
-        }));
+      const checklistSubmissions = buildChecklistSubmissionsPayload(checklistMap);
       await api.post('/enrollment/enroll', { 
         ...formPayload, 
         programId: selectedProgram.id,
@@ -1000,37 +1002,51 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
       });
   }, [selectedProgram?.id]);
 
+  const checklistSummary = computeChecklistSummary(
+    docRequirements,
+    checklistMap,
+    Boolean(docReqCategory?.enforceBlock)
+  );
   const checklistRequiredReqs = docRequirements.filter((r) => r.isRequired);
-  const checklistMissingReqs = checklistRequiredReqs.filter((r) => {
-    const entry = checklistMap[r.id];
-    const st = (entry?.status || '').toLowerCase();
-    return !['uploaded', 'verified', 'exempt'].includes(st);
-  });
-  const checklistBlocked = Boolean(docReqCategory?.enforceBlock) && checklistMissingReqs.length > 0;
+  const checklistMissingReqs = checklistSummary.missingReqs;
+  const checklistBlocked = checklistSummary.blocked;
 
   const handleChecklistUpload = async (reqItem: any, file: File) => {
+    const check = validateChecklistFile(file, reqItem);
+    if (!check.valid) {
+      const errMsg = check.error || 'Invalid file';
+      setChecklistMap((prev) => applyChecklistUploadFailure(prev, reqItem.id, errMsg));
+      toast.error(errMsg);
+      return;
+    }
+
     setUploadingChecklistId(reqItem.id);
+    setChecklistMap((prev) => ({
+      ...prev,
+      [reqItem.id]: {
+        ...(prev[reqItem.id] || { status: 'pending' }),
+        error: undefined,
+      },
+    }));
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const res = await api.post('/uploads', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const res = await api.post('/enrollment/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       const fileUrl = res.data?.url || res.data?.data?.url || res.data?.fileUrl;
-      if (!fileUrl) throw new Error('Upload did not return a file URL');
-      setChecklistMap((prev) => ({
-        ...prev,
-        [reqItem.id]: {
-          ...prev[reqItem.id],
-          status: 'uploaded',
+      if (!fileUrl) throw new Error(res.data?.message || 'Upload did not return a file URL');
+      setChecklistMap((prev) =>
+        applyChecklistUploadSuccess(prev, reqItem.id, {
           fileUrl,
-          fileName: file.name,
+          fileName: res.data?.filename || file.name,
           mimeType: file.type,
           sizeBytes: file.size,
-          note: undefined,
-        },
-      }));
+        })
+      );
       toast.success(`${reqItem.name} uploaded`);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || err.message || 'Upload failed');
+      const errMsg = err.response?.data?.message || err.message || 'Upload failed';
+      setChecklistMap((prev) => applyChecklistUploadFailure(prev, reqItem.id, errMsg));
+      toast.error(errMsg);
     } finally {
       setUploadingChecklistId(null);
     }
@@ -1855,6 +1871,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
           <CardContent className="p-4 space-y-3 max-h-[70vh] overflow-y-auto">
             {docRequirements.map((r) => {
               const entry = checklistMap[r.id];
+              const isUploadingRow = uploadingChecklistId === r.id;
               const status = (entry?.status || 'pending').toLowerCase();
               const isSatisfied = ['uploaded', 'verified', 'exempt'].includes(status);
               return (
@@ -1863,9 +1880,12 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-xs font-semibold text-foreground">{r.name}</span>
-                        {!r.isRequired && (
-                          <Badge variant="outline" className="text-[10px] px-1.5 py-0">Optional</Badge>
-                        )}
+                        <Badge
+                          variant={r.isRequired ? 'secondary' : 'outline'}
+                          className="text-[10px] px-1.5 py-0"
+                        >
+                          {r.isRequired ? 'Required' : 'Optional'}
+                        </Badge>
                       </div>
                       {r.helpText && <p className="text-[11px] text-muted-foreground mt-0.5">{r.helpText}</p>}
                     </div>
@@ -1873,13 +1893,19 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                       variant={status === 'rejected' ? 'destructive' : isSatisfied ? 'default' : 'secondary'}
                       className="text-[10px] capitalize shrink-0"
                     >
-                      {status}
+                      {isUploadingRow ? 'Uploading...' : status}
                     </Badge>
                   </div>
 
                   {status === 'rejected' && (
                     <p className="text-[11px] text-destructive">
                       Rejected — must be replaced.{entry?.note ? ` (${entry.note})` : ''}
+                    </p>
+                  )}
+
+                  {entry?.error && (
+                    <p className="text-[11px] text-destructive font-medium">
+                      {entry.error}
                     </p>
                   )}
 
@@ -1904,12 +1930,12 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                       <span className="text-[11px] text-muted-foreground truncate">
                         {entry?.fileName || `${(r.allowedTypes || ['pdf', 'jpg', 'png']).join(', ').toUpperCase()} · max ${r.maxSizeMb || 5}MB`}
                       </span>
-                      <label className="text-xs font-medium text-primary cursor-pointer hover:underline shrink-0">
-                        {uploadingChecklistId === r.id ? 'Uploading...' : entry?.fileUrl ? 'Re-upload' : 'Upload'}
+                      <label className={cn('text-xs font-medium text-primary shrink-0', isUploadingRow ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:underline')}>
+                        {isUploadingRow ? 'Uploading...' : entry?.fileUrl ? 'Re-upload' : 'Upload'}
                         <input
                           type="file"
                           className="hidden"
-                          disabled={uploadingChecklistId === r.id}
+                          disabled={isUploadingRow}
                           onChange={(e) => {
                             const f = e.target.files?.[0];
                             if (f) handleChecklistUpload(r, f);

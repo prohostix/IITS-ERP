@@ -12,6 +12,13 @@ import {
   getEnrollmentDocuments,
   updateEnrollmentDocumentStatus,
 } from '../dist/controllers/documentRequirementsController.js';
+import {
+  validateChecklistFile,
+  applyChecklistUploadSuccess,
+  applyChecklistUploadFailure,
+  computeChecklistSummary,
+  buildChecklistSubmissionsPayload,
+} from '../../client/src/lib/documentChecklist.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationPath = path.resolve(
@@ -295,4 +302,68 @@ test('Static JSX import guard: every capitalised JSX tag in Document Requirement
       `Unresolved JSX component(s) in ${relPath}: ${unresolved.join(', ')}`
     );
   }
+});
+
+test('Checklist upload state: success flips row to uploaded and drops outstanding count, failure keeps pending with error, optional never counts, disallowed file rejected pre-upload', () => {
+  const reqs = [
+    { id: 'r-1', name: '10th Marksheet', isRequired: true, allowedTypes: ['pdf', 'jpg'], maxSizeMb: 5 },
+    { id: 'r-2', name: '12th Marksheet', isRequired: true, allowedTypes: ['pdf'], maxSizeMb: 2 },
+    { id: 'r-opt', name: 'Migration Certificate', isRequired: false, allowedTypes: ['pdf'], maxSizeMb: 5 },
+  ];
+
+  // Initial: 2 required outstanding; optional row never counts
+  let state = {};
+  let summary = computeChecklistSummary(reqs, state, true);
+  assert.equal(summary.totalRequired, 2);
+  assert.equal(summary.outstandingCount, 2);
+  assert.equal(summary.blocked, true);
+
+  // Disallowed file type rejected BEFORE upload
+  const badExt = validateChecklistFile({ name: 'script.exe', size: 1024 }, reqs[0]);
+  assert.equal(badExt.valid, false);
+  assert.match(badExt.error || '', /not allowed/i);
+
+  // Oversized file rejected BEFORE upload
+  const tooBig = validateChecklistFile({ name: 'big.pdf', size: 3 * 1024 * 1024 }, reqs[1]);
+  assert.equal(tooBig.valid, false);
+  assert.match(tooBig.error || '', /too large/i);
+
+  // Upload failure keeps row pending with error preserved
+  state = applyChecklistUploadFailure(state, 'r-1', 'Network timeout');
+  assert.equal(state['r-1'].status, 'pending');
+  assert.equal(state['r-1'].error, 'Network timeout');
+  assert.equal(computeChecklistSummary(reqs, state, true).outstandingCount, 2);
+
+  // Upload success flips row to uploaded, clears error, drops outstanding count to 1
+  state = applyChecklistUploadSuccess(state, 'r-1', {
+    fileUrl: '/uploads/file-123.pdf',
+    fileName: '10th.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 12000,
+  });
+  assert.equal(state['r-1'].status, 'uploaded');
+  assert.equal(state['r-1'].fileName, '10th.pdf');
+  assert.equal(state['r-1'].error, undefined);
+  summary = computeChecklistSummary(reqs, state, true);
+  assert.equal(summary.outstandingCount, 1);
+
+  // Uploading second required doc clears block even while optional remains pending
+  state = applyChecklistUploadSuccess(state, 'r-2', {
+    fileUrl: '/uploads/file-456.pdf',
+    fileName: '12th.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 15000,
+  });
+  summary = computeChecklistSummary(reqs, state, true);
+  assert.equal(summary.outstandingCount, 0);
+  assert.equal(summary.blocked, false);
+
+  // Payload carries fileUrl, fileName, mimeType, sizeBytes for server persistence
+  const payload = buildChecklistSubmissionsPayload(state);
+  assert.equal(payload.length, 2);
+  assert.equal(payload[0].requirementId, 'r-1');
+  assert.equal(payload[0].fileUrl, '/uploads/file-123.pdf');
+  assert.equal(payload[0].fileName, '10th.pdf');
+  assert.equal(payload[0].mimeType, 'application/pdf');
+  assert.equal(payload[0].sizeBytes, 12000);
 });
