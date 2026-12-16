@@ -16,7 +16,11 @@ import {
   normalizeJsonStringList,
 } from '../utils/teamPermissions.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
-import { documentMatchesRequirement, normalizeDocumentCanonicalKey } from '../utils/academicQuestionsHelper.js';
+import {
+  buildUnifiedEnrollmentDocuments,
+  documentMatchesRequirement,
+  normalizeDocumentCanonicalKey,
+} from '../utils/academicQuestionsHelper.js';
 
 const MAIN_OFFICE_UNASSIGNED_REVIEW_ROLES = new Set(['ops_admin', 'org_admin', 'superadmin']);
 
@@ -67,7 +71,26 @@ export const getPendingReviews = asyncHandler(async (req: AuthRequest, res: Resp
 
   const enrollments = await prisma.enrollment.findMany({
     where,
-    include: { program: { include: { university: true } }, studyCenter: true, session: true }
+    include: {
+      program: {
+        include: {
+          university: true,
+          category: {
+            include: {
+              requirements: {
+                where: { isActive: true },
+                orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+              },
+            },
+          },
+        },
+      },
+      studyCenter: true,
+      session: true,
+      enrollmentDocuments: {
+        include: { requirement: { select: { id: true, name: true } } },
+      },
+    }
   });
   const mapped = enrollments.map((e: any) => {
     const cid = e.studyCenterId || e.studyCenter?.id || '';
@@ -76,6 +99,7 @@ export const getPendingReviews = asyncHandler(async (req: AuthRequest, res: Resp
     const branchId = resolvedBranch?.branchId || null;
     return {
       ...e,
+      documents: buildUnifiedEnrollmentDocuments(e),
       branchId,
       branchName,
       studyCenter: e.studyCenter ? { ...e.studyCenter, branchName: e.studyCenter.branchName || branchName, branchId } : e.studyCenter
@@ -103,7 +127,26 @@ export const getDeptReviewEnrollments = asyncHandler(async (req: AuthRequest, re
   }
   const enrollments = await prisma.enrollment.findMany({
     where,
-    include: { program: { include: { university: true } }, studyCenter: true, session: true }
+    include: {
+      program: {
+        include: {
+          university: true,
+          category: {
+            include: {
+              requirements: {
+                where: { isActive: true },
+                orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+              },
+            },
+          },
+        },
+      },
+      studyCenter: true,
+      session: true,
+      enrollmentDocuments: {
+        include: { requirement: { select: { id: true, name: true } } },
+      },
+    }
   });
   const mapped = enrollments.map((e: any) => {
     const cid = e.studyCenterId || e.studyCenter?.id || '';
@@ -112,6 +155,7 @@ export const getDeptReviewEnrollments = asyncHandler(async (req: AuthRequest, re
     const branchId = resolvedBranch?.branchId || null;
     return {
       ...e,
+      documents: buildUnifiedEnrollmentDocuments(e),
       branchId,
       branchName,
       studyCenter: e.studyCenter ? { ...e.studyCenter, branchName: e.studyCenter.branchName || branchName, branchId } : e.studyCenter
@@ -192,10 +236,41 @@ export const updateDocumentStatus = asyncHandler(async (req: AuthRequest, res: R
     return;
   }
 
-  const enrollment = await prisma.enrollment.findUnique({ where: { id: req.params.id } });
+  const enrollment = await prisma.enrollment.findUnique({
+    where: { id: req.params.id },
+    include: {
+      enrollmentDocuments: {
+        include: { requirement: { select: { id: true, name: true } } },
+      },
+    },
+  });
   if (!enrollment) {
     res.status(404).json({ success: false, message: 'Enrollment not found' });
     return;
+  }
+
+  // Also check enrollment_documents rows so reviewing checklist-backed docs stays in sync
+  const checklistDocs = Array.isArray((enrollment as any).enrollmentDocuments)
+    ? (enrollment as any).enrollmentDocuments
+    : [];
+  let matchedChecklistDoc = null;
+  if (requirementId) {
+    matchedChecklistDoc = checklistDocs.find((d: any) => d.requirementId === String(requirementId)) || null;
+  }
+  if (!matchedChecklistDoc && docName) {
+    matchedChecklistDoc =
+      checklistDocs.find(
+        (d: any) => d.fileName === docName || d.requirement?.name === docName
+      ) || null;
+  }
+  if (!matchedChecklistDoc && docName) {
+    const targetKey = normalizeDocumentCanonicalKey(docName);
+    if (targetKey) {
+      matchedChecklistDoc =
+        checklistDocs.find(
+          (d: any) => normalizeDocumentCanonicalKey(d.requirement?.name || d.fileName) === targetKey
+        ) || null;
+    }
   }
 
   const documents = Array.isArray(enrollment.documents) ? [...enrollment.documents] : [];
@@ -216,18 +291,34 @@ export const updateDocumentStatus = asyncHandler(async (req: AuthRequest, res: R
       );
     }
   }
-  
-  if (docIndex === -1) {
+
+  if (docIndex === -1 && !matchedChecklistDoc) {
     res.status(404).json({ success: false, message: 'Document not found' });
     return;
   }
 
-  documents[docIndex] = { ...documents[docIndex], status, remarks: remarks || null };
+  if (matchedChecklistDoc && prisma.enrollmentDocument?.update) {
+    const checklistStatus =
+      status === 'approved' ? 'verified' : status === 'rejected' ? 'rejected' : String(status).toLowerCase();
+    await prisma.enrollmentDocument.update({
+      where: { id: matchedChecklistDoc.id },
+      data: {
+        status: checklistStatus,
+        note: remarks || null,
+        verifiedBy: req.user?.id || null,
+        verifiedAt: new Date(),
+      },
+    });
+  }
 
-  const updatedEnrollment = await prisma.enrollment.update({
-    where: { id: req.params.id },
-    data: { documents: documents as any },
-  });
+  let updatedEnrollment: any = enrollment;
+  if (docIndex !== -1) {
+    documents[docIndex] = { ...documents[docIndex], status, remarks: remarks || null };
+    updatedEnrollment = await prisma.enrollment.update({
+      where: { id: req.params.id },
+      data: { documents: documents as any },
+    });
+  }
 
   res.json({ success: true, data: updatedEnrollment });
 });

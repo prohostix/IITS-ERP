@@ -158,13 +158,36 @@ export function normalizeDocumentCanonicalKey(rawName: string | null | undefined
     .trim();
 }
 
-const EXCLUDED_CANONICAL_KEYS = new Set(['signature']);
+const EXCLUDED_CANONICAL_KEYS = new Set([
+  'signature',
+  'additional',
+  'additional document',
+  'additional documents',
+  'other',
+  'refund receipt',
+]);
 
 export function hasDocumentFile(doc: Record<string, any> | null | undefined): boolean {
   if (!doc) return false;
   const url = typeof doc.url === 'string' ? doc.url.trim() : '';
   const fileUrl = typeof doc.fileUrl === 'string' ? doc.fileUrl.trim() : '';
   return Boolean(url || fileUrl);
+}
+
+function isUnlinkedAdditionalDocument(doc: Record<string, any> | null | undefined): boolean {
+  if (!doc) return false;
+  if (doc.isAdditional === true) return true;
+  const docType = String(doc.type || '').trim().toLowerCase();
+  if (docType === 'additional' || docType === 'additional_document' || docType === 'refund_receipt') {
+    return true;
+  }
+  const docCategory = String(doc.category || '').trim().toLowerCase();
+  if (docCategory === 'additional') return true;
+  if (typeof doc.reqName === 'string' && doc.reqName.trim()) {
+    const reqKey = normalizeDocumentCanonicalKey(doc.reqName);
+    if (EXCLUDED_CANONICAL_KEYS.has(reqKey)) return true;
+  }
+  return false;
 }
 
 function isSignatureDocument(doc: Record<string, any> | null | undefined): boolean {
@@ -212,7 +235,7 @@ export function documentMatchesRequirement(
   requirement: { id: string; name: string } | null | undefined
 ): boolean {
   if (!doc || !requirement) return false;
-  if (isSignatureDocument(doc)) return false;
+  if (isSignatureDocument(doc) || isUnlinkedAdditionalDocument(doc)) return false;
 
   if (typeof doc.requirementId === 'string' && doc.requirementId.trim()) {
     return doc.requirementId.trim() === requirement.id;
@@ -240,7 +263,7 @@ export function matchDocumentByRequirementIdFirst<T extends Record<string, any>>
   if (!Array.isArray(documents) || !requirement) return undefined;
 
   const isAvailable = (d: T | null | undefined): d is T =>
-    Boolean(d) && (!usedDocs || !usedDocs.has(d)) && !isSignatureDocument(d);
+    Boolean(d) && (!usedDocs || !usedDocs.has(d)) && !isSignatureDocument(d) && !isUnlinkedAdditionalDocument(d);
 
   const byId = documents.find(
     (d) => isAvailable(d) && typeof d.requirementId === 'string' && d.requirementId.trim() === requirement.id
@@ -287,6 +310,7 @@ export function matchDocumentsToRequirements<T extends Record<string, any>>(
         d &&
         !used.has(d) &&
         !isSignatureDocument(d) &&
+        !isUnlinkedAdditionalDocument(d) &&
         typeof d.requirementId === 'string' &&
         d.requirementId.trim() === req.id
     );
@@ -304,6 +328,7 @@ export function matchDocumentsToRequirements<T extends Record<string, any>>(
         d &&
         !used.has(d) &&
         !isSignatureDocument(d) &&
+        !isUnlinkedAdditionalDocument(d) &&
         (d.requirementId === null || d.requirementId === undefined || d.requirementId === '') &&
         documentMatchesRequirement(d, req)
     );
@@ -350,4 +375,96 @@ export function resolveRequirementDocStatus(
     return 'uploaded';
   }
   return 'pending';
+}
+
+function mapChecklistStatusToDrawerStatus(rawStatus: string | null | undefined): string {
+  const s = String(rawStatus || '').toLowerCase();
+  if (s === 'verified' || s === 'exempt') return 'approved';
+  if (s === 'rejected') return 'rejected';
+  if (s === 'uploaded') return 'uploaded';
+  return 'pending';
+}
+
+/**
+ * Single source of truth for displaying an enrollment's documents in the ops review drawer
+ * and the student detail drawer.
+ * Reads `enrollmentDocuments` rows first (matching the checklist and Documents Pending report),
+ * falling back to the legacy `Enrollment.documents` list only when no `enrollmentDocuments`
+ * rows exist (or for a category requirement that has no `enrollmentDocuments` row yet).
+ */
+export function buildUnifiedEnrollmentDocuments(enrollment: {
+  enrollmentDocuments?: Array<{
+    id?: string;
+    requirementId: string;
+    status?: string | null;
+    fileUrl?: string | null;
+    fileName?: string | null;
+    note?: string | null;
+    requirement?: { id: string; name: string } | null;
+  }> | null;
+  documents?: any;
+  program?: {
+    category?: {
+      requirements?: Array<{ id: string; name: string; isActive?: boolean; sortOrder?: number }> | null;
+    } | null;
+  } | null;
+}): Array<Record<string, any>> {
+  const checklistRows = Array.isArray(enrollment?.enrollmentDocuments) ? enrollment.enrollmentDocuments : [];
+  const legacyDocs = Array.isArray(enrollment?.documents) ? (enrollment.documents as Array<Record<string, any>>) : [];
+
+  if (checklistRows.length === 0) {
+    return legacyDocs;
+  }
+
+  const reqs = (enrollment?.program?.category?.requirements || []).filter((r) => r.isActive !== false);
+  const reqNameById = new Map<string, string>();
+  for (const r of reqs) {
+    reqNameById.set(r.id, r.name);
+  }
+  for (const row of checklistRows) {
+    if (row.requirement?.id && row.requirement?.name) {
+      reqNameById.set(row.requirement.id, row.requirement.name);
+    }
+  }
+
+  const allReqsForMatching = Array.from(reqNameById.entries()).map(([id, name]) => ({ id, name }));
+  const legacyByReqId = matchDocumentsToRequirements(legacyDocs, allReqsForMatching);
+  const checklistByReqId = new Map(checklistRows.map((row) => [row.requirementId, row]));
+
+  const unified: Array<Record<string, any>> = [];
+  const emittedReqIds = new Set<string>();
+
+  for (const row of checklistRows) {
+    emittedReqIds.add(row.requirementId);
+    const reqName = row.requirement?.name || reqNameById.get(row.requirementId) || row.fileName || 'Document';
+    const matchedLegacy = legacyByReqId.get(row.requirementId) || null;
+    unified.push({
+      id: row.id,
+      requirementId: row.requirementId,
+      reqName,
+      name: row.fileName || matchedLegacy?.name || reqName,
+      url: row.fileUrl || matchedLegacy?.url || null,
+      status: mapChecklistStatusToDrawerStatus(row.status),
+      remarks: row.note || matchedLegacy?.remarks || null,
+    });
+  }
+
+  // For category requirements with no enrollment_documents row yet (e.g. SGVU TEST +2 Marklist),
+  // include the matched legacy document if it has a file so drawers match the checklist and report.
+  for (const req of reqs) {
+    if (emittedReqIds.has(req.id)) continue;
+    const legacyDoc = legacyByReqId.get(req.id);
+    if (legacyDoc && hasDocumentFile(legacyDoc)) {
+      unified.push({
+        ...legacyDoc,
+        requirementId: req.id,
+        reqName: req.name,
+        name: legacyDoc.name || req.name,
+        url: legacyDoc.url || legacyDoc.fileUrl || null,
+        status: resolveRequirementDocStatus(null, legacyDoc) === 'verified' ? 'approved' : (legacyDoc.status || 'uploaded'),
+      });
+    }
+  }
+
+  return unified;
 }

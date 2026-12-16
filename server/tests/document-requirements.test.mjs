@@ -32,6 +32,7 @@ import {
   computeUnifiedDocumentSummary,
 } from '../../client/src/lib/documentChecklist.ts';
 import {
+  buildUnifiedEnrollmentDocuments,
   documentNamesMatch as serverDocumentNamesMatch,
   documentMatchesRequirement,
   matchDocumentsToRequirements,
@@ -1063,4 +1064,73 @@ test('documentMatchesRequirement & matchDocumentsToRequirements: signature exclu
   // Legacy entry without a file URL must still report pending (missing), even if marked approved
   assert.equal(resolveRequirementDocStatus(null, { status: 'approved', url: '' }), 'pending');
   assert.equal(resolveRequirementDocStatus(null, { status: 'uploaded', url: null }), 'pending');
+});
+
+test('Unlinked files never satisfy a requirement, and buildUnifiedEnrollmentDocuments agrees with Documents Pending report', () => {
+  const aadhaarReq = { id: 'r-aadhaar', name: 'Aadhaar Card' };
+  const tenthReq = { id: 'r-10', name: '10th Mark Sheet' };
+  const twelfthReq = { id: 'r-12', name: '+2 Marklist' };
+
+  // 1. Unlinked / Additional Documents files must never satisfy a required document
+  const unlinkedCandidates = [
+    { name: 'scan_001.pdf', url: '/uploads/scan1.pdf', requirementId: null },
+    { name: 'aadhaar_copy.pdf', reqName: 'Additional Documents', url: '/uploads/add1.pdf', requirementId: null },
+    { name: 'aadhaar_copy.pdf', isAdditional: true, url: '/uploads/add2.pdf', requirementId: null },
+    { name: 'aadhaar_copy.pdf', type: 'additional', url: '/uploads/add3.pdf', requirementId: null },
+    { name: 'Refund Receipt', type: 'refund_receipt', url: '/uploads/rec.pdf', requirementId: null },
+  ];
+  for (const doc of unlinkedCandidates) {
+    assert.equal(
+      documentMatchesRequirement(doc, aadhaarReq),
+      false,
+      `Unlinked/additional doc ${JSON.stringify(doc)} must not satisfy Aadhaar Card`
+    );
+  }
+  const matchedUnlinked = matchDocumentsToRequirements(unlinkedCandidates, [tenthReq, twelfthReq, aadhaarReq]);
+  assert.equal(matchedUnlinked.size, 0, 'No unlinked file may satisfy any requirement');
+
+  // 2. Drawer list and checklist/report agree for enrollment with enrollment_documents rows
+  //    (e.g. MOHAMMAD YOUSAF K A: Aadhaar in enrollment_documents, not in legacy Enrollment.documents)
+  const yousafRecord = {
+    enrollmentDocuments: [
+      { id: 'ed-1', requirementId: 'r-10', status: 'uploaded', fileName: 'SSLC.pdf', fileUrl: '/uploads/sslc.pdf', requirement: tenthReq },
+      { id: 'ed-2', requirementId: 'r-aadhaar', status: 'uploaded', fileName: 'Aadhaar.pdf', fileUrl: '/uploads/aadhaar.pdf', requirement: aadhaarReq },
+      { id: 'ed-3', requirementId: 'r-12', status: 'uploaded', fileName: 'HSC.pdf', fileUrl: '/uploads/hsc.pdf', requirement: twelfthReq },
+    ],
+    documents: [
+      { name: 'Signature', reqName: 'Signature', url: '/uploads/sig.jpg', requirementId: null },
+      { name: 'SSLC.pdf', reqName: '10th Certificate', url: '/uploads/sslc.pdf', requirementId: null },
+      { name: 'HSC.pdf', reqName: '12th Certificate', url: '/uploads/hsc.pdf', requirementId: null },
+    ],
+    program: { category: { requirements: [tenthReq, twelfthReq, aadhaarReq] } },
+  };
+  const drawerDocs = buildUnifiedEnrollmentDocuments(yousafRecord);
+  const drawerReqIds = new Set(drawerDocs.map((d) => d.requirementId));
+  assert.equal(drawerDocs.length, 3);
+  assert.equal(drawerReqIds.has('r-aadhaar'), true, 'Drawer must include Aadhaar from enrollment_documents');
+  assert.equal(drawerDocs.find((d) => d.requirementId === 'r-aadhaar')?.url, '/uploads/aadhaar.pdf');
+
+  // Verify report status agrees: all 3 satisfied -> 0 missing
+  const docByReq = new Map(yousafRecord.enrollmentDocuments.map((d) => [d.requirementId, d]));
+  const missingInReport = [tenthReq, twelfthReq, aadhaarReq].filter((r) => {
+    const status = resolveRequirementDocStatus(docByReq.get(r.id), null);
+    return status !== 'uploaded' && status !== 'verified' && status !== 'exempt';
+  });
+  assert.equal(missingInReport.length, 0);
+
+  // 3. Mixed record (SGVU TEST): 2 verified rows in enrollment_documents + 1 legacy 12th Certificate fallback
+  const sgvuRecord = {
+    enrollmentDocuments: [
+      { id: 'ed-10', requirementId: 'r-10', status: 'verified', fileName: null, fileUrl: null, requirement: tenthReq },
+      { id: 'ed-aa', requirementId: 'r-aadhaar', status: 'verified', fileName: null, fileUrl: null, requirement: aadhaarReq },
+    ],
+    documents: [
+      { name: '19782_Student_Signature.jpg', reqName: '12th Certificate', url: '/uploads/12th.jpg', requirementId: null },
+    ],
+    program: { category: { requirements: [tenthReq, twelfthReq, aadhaarReq] } },
+  };
+  const sgvuDrawer = buildUnifiedEnrollmentDocuments(sgvuRecord);
+  assert.equal(sgvuDrawer.length, 3);
+  assert.equal(sgvuDrawer.find((d) => d.requirementId === 'r-12')?.url, '/uploads/12th.jpg');
+  assert.equal(sgvuDrawer.find((d) => d.requirementId === 'r-10')?.status, 'approved');
 });

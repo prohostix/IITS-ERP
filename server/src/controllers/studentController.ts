@@ -4,6 +4,7 @@ import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
+import { buildUnifiedEnrollmentDocuments } from '../utils/academicQuestionsHelper.js';
 import { getCanonicalStudentCounts } from '../utils/metricsCounter.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser, intersectAllowedIds } from '../utils/branchScope.js';
@@ -174,9 +175,20 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
               include: {
                 programFeeStructure: true,
                 feeStructure: true,
-                university: true
+                university: true,
+                category: {
+                  include: {
+                    requirements: {
+                      where: { isActive: true },
+                      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+                    },
+                  },
+                },
               }
-            }
+            },
+            enrollmentDocuments: {
+              include: { requirement: { select: { id: true, name: true } } },
+            },
           }
         },
         universityFeePayments: true,
@@ -208,8 +220,15 @@ export const getStudents = asyncHandler(async (req: AuthRequest, res: Response) 
     const reregObj = (typeof s.reregStatus === 'object' && s.reregStatus !== null) ? (s.reregStatus as any) : {};
     const universityRejection = reregObj.universityRejection || null;
     const universityChangeRequest = reregObj.universityChangeRequest || null;
+    const unifiedEnrollments = Array.isArray(s.enrollments)
+      ? s.enrollments.map((enr: any) => ({
+          ...enr,
+          documents: buildUnifiedEnrollmentDocuments(enr),
+        }))
+      : s.enrollments;
     return {
       ...s,
+      enrollments: unifiedEnrollments,
       branchId,
       branchName,
       center: enrichedCenter,
@@ -254,9 +273,20 @@ export const getStudent = asyncHandler(async (req: AuthRequest, res: Response) =
           program: {
             include: {
               programFeeStructure: true,
-              university: true
+              university: true,
+              category: {
+                include: {
+                  requirements: {
+                    where: { isActive: true },
+                    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+                  },
+                },
+              },
             }
-          }
+          },
+          enrollmentDocuments: {
+            include: { requirement: { select: { id: true, name: true } } },
+          },
         }
       },
       center: true,
@@ -284,8 +314,15 @@ export const getStudent = asyncHandler(async (req: AuthRequest, res: Response) =
   }
 
   const reregObj = (typeof student.reregStatus === 'object' && student.reregStatus !== null) ? (student.reregStatus as any) : {};
+  const unifiedEnrollments = Array.isArray(student.enrollments)
+    ? student.enrollments.map((enr: any) => ({
+        ...enr,
+        documents: buildUnifiedEnrollmentDocuments(enr),
+      }))
+    : student.enrollments;
   const mappedStudent = {
     ...student,
+    enrollments: unifiedEnrollments,
     centerId: student.center,
     programId: student.program,
     universityRejection: reregObj.universityRejection || null,
