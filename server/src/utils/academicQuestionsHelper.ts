@@ -123,53 +123,35 @@ export function findMissingAcademicQuestions(
 }
 
 /**
- * Matches an uploaded document entry from Enrollment.documents against a DocumentRequirement.
- * Rule (Defect 5): match by requirementId first; fall back to name ONLY when requirementId is null/absent.
- * This ensures renaming a requirement never breaks matching for already-uploaded documents.
- */
-export function matchDocumentByRequirementIdFirst<T extends Record<string, any>>(
-  documents: T[] | null | undefined,
-  requirement: { id: string; name: string }
-): T | undefined {
-  if (!Array.isArray(documents) || !requirement) return undefined;
-
-  // 1. Primary: stable requirementId match
-  const byId = documents.find(
-    (d) => d && typeof d.requirementId === 'string' && d.requirementId === requirement.id
-  );
-  if (byId) return byId;
-
-  // 2. Fallback: name match ONLY for legacy entries where requirementId is null/undefined
-  const targetName = String(requirement.name || '').trim().toLowerCase();
-  if (!targetName) return undefined;
-  return documents.find((d) => {
-    if (!d) return false;
-    if (d.requirementId !== null && d.requirementId !== undefined && d.requirementId !== '') {
-      return false;
-    }
-    const storedName = String(d.reqName || d.name || '').trim().toLowerCase();
-    return storedName === targetName;
-  });
-}
-
-/**
- * Canonicalizes document names so equivalent labels (e.g. "Aadhaar Card" / "Aadhar",
- * "10th Certificate" / "10th Mark Sheet" / "SSLC", "12th Certificate" / "+2 Marklist",
- * "Degree Certificate" / "Graduation") match consistently across center config and category requirements.
+ * Canonicalizes document names so equivalent labels match reliably:
+ * - 10th / tenth / SSLC / Matric -> "tenth"
+ * - 12th / twelfth / +2 / Plus Two / Inter / PUC / Higher Secondary -> "twelfth"
+ * - Aadhaar / Aadhar / Adhar -> "aadhaar"
+ * - Degree / Graduation -> "degree"
+ * Normalises case, spaces and punctuation, and strips filler words like
+ * Certificate, Mark Sheet, Marklist (including common typos like Certifiacte).
  */
 export function normalizeDocumentCanonicalKey(rawName: string | null | undefined): string {
   const s = String(rawName || '')
     .toLowerCase()
-    .replace(/[_-]+/g, ' ')
+    .replace(/[^a-z0-9+]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (!s) return '';
-  if (/\baadhaa?r\b/.test(s)) return 'doc_aadhaar';
-  if (/\b(10th|tenth|sslc)\b/.test(s) || /\bclass\s*(10|x)\b/.test(s)) return 'doc_10th';
-  if (/\b(12th|twelfth|plus\s*two)\b/.test(s) || /(^|\s)\+2(\s|$)/.test(s) || /\bclass\s*(12|xii)\b/.test(s)) return 'doc_12th';
-  if (/\b(degree|graduation)\b/.test(s)) return 'doc_degree';
+  if (/\baadhaa?r\b|\badhar\b/.test(s)) return 'aadhaar';
+  if (/\b(10th|tenth|sslc|matric|matriculation)\b/.test(s) || /\bclass\s*(10|x)\b/.test(s)) {
+    return 'tenth';
+  }
+  if (
+    /\b(12th|twelfth|plus\s*two|inter|intermediate|puc|higher\s*secondary|hsc)\b/.test(s) ||
+    /(^|\s)\+2(\s|$)/.test(s) ||
+    /\bclass\s*(12|xii)\b/.test(s)
+  ) {
+    return 'twelfth';
+  }
+  if (/\b(degree|graduation)\b/.test(s)) return 'degree';
   return s
-    .replace(/\b(mark\s*sheet|mark\s*list|marksheet|marklist|certificate)\b/g, 'certificate')
+    .replace(/\b(mark\s*sheet|mark\s*list|marksheet|marklist|certifi?cate|certifiacte|card)\b/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -178,4 +160,72 @@ export function documentNamesMatch(a: string | null | undefined, b: string | nul
   const ka = normalizeDocumentCanonicalKey(a);
   const kb = normalizeDocumentCanonicalKey(b);
   return Boolean(ka && kb && ka === kb);
+}
+
+/**
+ * Single matcher deciding whether a stored document entry satisfies a DocumentRequirement:
+ * 1. If the document carries a non-empty requirementId, match strictly by requirementId
+ *    (beats any name mismatch when a requirement is renamed).
+ * 2. Otherwise match by canonical key derived from reqName/name vs requirement.name.
+ */
+export function documentMatchesRequirement(
+  doc: Record<string, any> | null | undefined,
+  requirement: { id: string; name: string } | null | undefined
+): boolean {
+  if (!doc || !requirement) return false;
+
+  if (typeof doc.requirementId === 'string' && doc.requirementId.trim()) {
+    return doc.requirementId.trim() === requirement.id;
+  }
+
+  const reqKey = normalizeDocumentCanonicalKey(requirement.name);
+  if (!reqKey) return false;
+  const candidates = [doc.reqName, doc.name].filter((c) => typeof c === 'string' && c.trim());
+  return candidates.some((c) => normalizeDocumentCanonicalKey(c) === reqKey);
+}
+
+/**
+ * Finds the matching document entry in Enrollment.documents for a DocumentRequirement.
+ * Prefers an exact requirementId match first, then falls back to canonical key match
+ * on legacy entries where requirementId is null/absent.
+ */
+export function matchDocumentByRequirementIdFirst<T extends Record<string, any>>(
+  documents: T[] | null | undefined,
+  requirement: { id: string; name: string }
+): T | undefined {
+  if (!Array.isArray(documents) || !requirement) return undefined;
+
+  const byId = documents.find(
+    (d) => d && typeof d.requirementId === 'string' && d.requirementId.trim() === requirement.id
+  );
+  if (byId) return byId;
+
+  return documents.find(
+    (d) =>
+      d &&
+      (d.requirementId === null || d.requirementId === undefined || d.requirementId === '') &&
+      documentMatchesRequirement(d, requirement)
+  );
+}
+
+/**
+ * Resolves the effective checklist status for a requirement from either its
+ * EnrollmentDocument row or a matched legacy Enrollment.documents entry.
+ * Legacy "approved" status maps to "verified" so approved legacy uploads count as verified.
+ */
+export function resolveRequirementDocStatus(
+  checklistDoc: { status?: string | null } | null | undefined,
+  legacyDoc: { status?: string | null; url?: string | null } | null | undefined
+): string {
+  if (checklistDoc?.status) {
+    return String(checklistDoc.status).toLowerCase();
+  }
+  if (legacyDoc) {
+    const legacyStatus = String(legacyDoc.status || '').toLowerCase();
+    if (legacyStatus === 'approved' || legacyStatus === 'verified') return 'verified';
+    if (legacyStatus === 'rejected') return 'rejected';
+    if (legacyStatus === 'exempt') return 'exempt';
+    if (legacyDoc.url) return 'uploaded';
+  }
+  return 'pending';
 }

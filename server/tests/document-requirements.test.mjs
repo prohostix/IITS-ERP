@@ -31,7 +31,12 @@ import {
   getUncoveredCenterRequiredDocs,
   computeUnifiedDocumentSummary,
 } from '../../client/src/lib/documentChecklist.ts';
-import { documentNamesMatch as serverDocumentNamesMatch } from '../dist/utils/academicQuestionsHelper.js';
+import {
+  documentNamesMatch as serverDocumentNamesMatch,
+  documentMatchesRequirement,
+  normalizeDocumentCanonicalKey,
+  resolveRequirementDocStatus,
+} from '../dist/utils/academicQuestionsHelper.js';
 import { createEnrollment } from '../dist/controllers/enrollmentController.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -935,4 +940,53 @@ test('Category with requirements is sole source of truth (ignores centre doc_deg
   } finally {
     restore();
   }
+});
+
+test('documentMatchesRequirement: canonical matching (10th/SSLC/Matric, 12th/+2/Plus Two/Inter/PUC/Higher Secondary, Aadhaar/Adhar, Degree/typo) and requirementId beating name mismatch', () => {
+  // Canonical keys
+  for (const label of ['10th Mark Sheet', '10th Certificate', '10th Mark List', 'SSLC', 'Matric Certificate']) {
+    assert.equal(normalizeDocumentCanonicalKey(label), 'tenth', `Expected tenth for "${label}"`);
+  }
+  for (const label of ['12th Certificate', '+2 Marklist', 'Plus Two Marklist', 'Inter Marksheet', 'PUC Certificate', 'Higher Secondary']) {
+    assert.equal(normalizeDocumentCanonicalKey(label), 'twelfth', `Expected twelfth for "${label}"`);
+  }
+  for (const label of ['Aadhaar Card', 'Aadhar', 'Adhar Card']) {
+    assert.equal(normalizeDocumentCanonicalKey(label), 'aadhaar', `Expected aadhaar for "${label}"`);
+  }
+  for (const label of ['Degree Certificate', 'Degree Certifiacte', 'Graduation Marklist']) {
+    assert.equal(normalizeDocumentCanonicalKey(label), 'degree', `Expected degree for "${label}"`);
+  }
+
+  // Legacy null requirementId matches by canonical key
+  assert.equal(
+    documentMatchesRequirement({ reqName: '10th Certificate', requirementId: null }, { id: 'r-10', name: '10th Mark Sheet' }),
+    true
+  );
+  assert.equal(
+    documentMatchesRequirement({ reqName: '12th Certificate', requirementId: null }, { id: 'r-12', name: '+2 Marklist' }),
+    true
+  );
+  assert.equal(
+    documentMatchesRequirement({ reqName: 'Adhar Card', requirementId: null }, { id: 'r-aadhaar', name: 'Aadhaar Card' }),
+    true
+  );
+  assert.equal(
+    documentMatchesRequirement({ reqName: 'Degree Certifiacte', requirementId: null }, { id: 'r-deg', name: 'Degree Certificate' }),
+    true
+  );
+
+  // requirementId beats a name mismatch
+  assert.equal(
+    documentMatchesRequirement({ reqName: 'Completely Different Name', requirementId: 'r-10' }, { id: 'r-10', name: '10th Mark Sheet' }),
+    true
+  );
+  assert.equal(
+    documentMatchesRequirement({ reqName: '10th Mark Sheet', requirementId: 'r-other' }, { id: 'r-10', name: '10th Mark Sheet' }),
+    false
+  );
+
+  // Status resolution: legacy approved -> verified; legacy url without status -> uploaded
+  assert.equal(resolveRequirementDocStatus(null, { status: 'approved', url: '/uploads/10.pdf' }), 'verified');
+  assert.equal(resolveRequirementDocStatus(null, { url: '/uploads/12.pdf' }), 'uploaded');
+  assert.equal(resolveRequirementDocStatus(null, null), 'pending');
 });

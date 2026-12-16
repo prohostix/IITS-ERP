@@ -9,6 +9,7 @@ import {
   ACADEMIC_LEVELS,
   ACADEMIC_ANSWER_TYPES,
   matchDocumentByRequirementIdFirst,
+  resolveRequirementDocStatus,
 } from '../utils/academicQuestionsHelper.js';
 import { advanceAfterDocumentReview } from './enrollmentReviewController.js';
 
@@ -611,7 +612,7 @@ export const getEnrollmentDocuments = asyncHandler(async (req: AuthRequest, res:
           { id: r.id, name: r.name }
         )
       : null;
-    const resolvedStatus = doc?.status || (legacyDoc?.url ? 'uploaded' : 'pending');
+    const resolvedStatus = resolveRequirementDocStatus(doc, legacyDoc);
     return {
       requirementId: r.id,
       name: r.name,
@@ -629,7 +630,7 @@ export const getEnrollmentDocuments = asyncHandler(async (req: AuthRequest, res:
       mimeType: doc?.mimeType || null,
       sizeBytes: doc?.sizeBytes ?? null,
       formData: doc?.formData ?? null,
-      note: doc?.note || null,
+      note: doc?.note || legacyDoc?.remarks || null,
       uploadedBy: doc?.uploadedBy || null,
       uploadedAt: doc?.uploadedAt || null,
       verifiedBy: doc?.verifiedBy || null,
@@ -884,14 +885,16 @@ export const updateEnrollmentDocumentStatus = asyncHandler(async (req: AuthReque
       );
 
       if (category && requiredReqs.length > 0 && fullEnrollment.status === 'pending_doc_review') {
-        const docStatusByReq = new Map(
-          (fullEnrollment.enrollmentDocuments || []).map((d: any) => [
-            d.requirementId,
-            String(d.status || '').toLowerCase(),
-          ])
+        const docByReq = new Map(
+          (fullEnrollment.enrollmentDocuments || []).map((d: any) => [d.requirementId, d])
         );
+        const legacyDocs = Array.isArray(fullEnrollment.documents) ? (fullEnrollment.documents as any[]) : [];
         const outstanding = requiredReqs.filter((r: any) => {
-          const docStatus = docStatusByReq.get(r.id);
+          const checklistDoc = docByReq.get(r.id) || null;
+          const legacyDoc = !checklistDoc
+            ? matchDocumentByRequirementIdFirst(legacyDocs, { id: r.id, name: r.name })
+            : null;
+          const docStatus = resolveRequirementDocStatus(checklistDoc, legacyDoc);
           return docStatus !== 'verified' && docStatus !== 'exempt';
         });
 
@@ -995,13 +998,13 @@ export const getDocumentsPendingReport = asyncHandler(async (req: AuthRequest, r
             { id: r.id, name: r.name }
           )
         : null;
-      const status = (doc?.status || (legacyDoc?.url ? 'uploaded' : 'pending')).toLowerCase();
+      const status = resolveRequirementDocStatus(doc, legacyDoc);
       if (!SATISFYING_DOC_STATUSES.has(status)) {
         missing.push({
           requirementId: r.id,
           name: r.name,
           status,
-          note: doc?.note || null,
+          note: doc?.note || legacyDoc?.remarks || null,
         });
       }
     }

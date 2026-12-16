@@ -16,6 +16,7 @@ import {
   normalizeJsonStringList,
 } from '../utils/teamPermissions.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
+import { documentMatchesRequirement, normalizeDocumentCanonicalKey } from '../utils/academicQuestionsHelper.js';
 
 const MAIN_OFFICE_UNASSIGNED_REVIEW_ROLES = new Set(['ops_admin', 'org_admin', 'superadmin']);
 
@@ -185,9 +186,9 @@ export const getUnassignedPendingReviewCount = asyncHandler(async (req: AuthRequ
 });
 
 export const updateDocumentStatus = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { docName, status, remarks } = req.body;
-  if (!docName || !status) {
-    res.status(400).json({ success: false, message: 'Document name and status are required' });
+  const { docName, requirementId, status, remarks } = req.body;
+  if ((!docName && !requirementId) || !status) {
+    res.status(400).json({ success: false, message: 'Document name or requirementId and status are required' });
     return;
   }
 
@@ -198,7 +199,23 @@ export const updateDocumentStatus = asyncHandler(async (req: AuthRequest, res: R
   }
 
   const documents = Array.isArray(enrollment.documents) ? [...enrollment.documents] : [];
-  const docIndex = documents.findIndex((d: any) => d.name === docName);
+  let docIndex = -1;
+  if (requirementId) {
+    docIndex = documents.findIndex((d: any) =>
+      documentMatchesRequirement(d, { id: String(requirementId), name: String(docName || '') })
+    );
+  }
+  if (docIndex === -1 && docName) {
+    docIndex = documents.findIndex((d: any) => d?.name === docName || d?.reqName === docName);
+  }
+  if (docIndex === -1 && docName) {
+    const targetKey = normalizeDocumentCanonicalKey(docName);
+    if (targetKey) {
+      docIndex = documents.findIndex(
+        (d: any) => normalizeDocumentCanonicalKey(d?.reqName || d?.name) === targetKey
+      );
+    }
+  }
   
   if (docIndex === -1) {
     res.status(404).json({ success: false, message: 'Document not found' });
