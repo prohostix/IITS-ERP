@@ -6,6 +6,8 @@ import { TasksPanel } from '@/components/panels/TasksPanel';
 import { StudentsPanel } from '@/components/panels/StudentsPanel';
 import { UniversitiesPanel } from '@/components/panels/UniversitiesPanel';
 import { ProgramsPanel } from '@/components/panels/ProgramsPanel';
+import { DocumentRequirementsPanel } from '@/components/panels/DocumentRequirementsPanel';
+import { DocumentsPendingPanel } from '@/components/panels/DocumentsPendingPanel';
 import { StudyCentersPanel } from '@/components/panels/StudyCentersPanel';
 import { InvoicesPanel } from '@/components/panels/InvoicesPanel';
 import { PaymentsPanel } from '@/components/panels/PaymentsPanel';
@@ -320,6 +322,8 @@ import { cn } from '@/lib/utils';export function ModernOrgAdminDashboard({ initi
         <TabsContent value="pending_verification"><OpsCenterVerificationPanel /></TabsContent>
         <TabsContent value="pending_payment"><FinanceCenterVerificationPanel /></TabsContent>
         <TabsContent value="employee_performance"><EmployeePerformancePanel /></TabsContent>
+        <TabsContent value="document_requirements"><DocumentRequirementsPanel /></TabsContent>
+        <TabsContent value="documents_pending"><DocumentsPendingPanel /></TabsContent>
       </Tabs>
     </div>
   );

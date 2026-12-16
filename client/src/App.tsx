@@ -61,6 +61,10 @@ const TABLE_TO_TAB: Record<string, string> = {
   refer: 'refer',
   products: 'products',
   referrals: 'referrals',
+  document_requirements: 'document_requirements',
+  'document-requirements': 'document_requirements',
+  documents_pending: 'documents_pending',
+  'documents-pending': 'documents_pending',
   // HR
   employees: 'employees',
   'resigned-staff': 'resigned-staff',
@@ -468,6 +472,8 @@ function App() {
         { id: 'referrals', label: 'Referrals', group: 'Business' },
         { id: 'study_centers', label: 'Study Centers', group: 'Academics' },
         { id: 'center_admissions', label: 'Centers Admissions', group: 'Academics' },
+        { id: 'documents_pending', label: 'Documents Pending', group: 'Academics' },
+        { id: 'document_requirements', label: 'Document Requirements', group: 'Settings' },
         // Finance
         { id: 'student_ledger', label: 'Student Ledger', group: 'Finance' },
         { id: 'center_ledger', label: 'Center Ledger', group: 'Finance' },
@@ -537,6 +543,7 @@ function App() {
         { id: 'enroll_student', label: 'Enroll Student' },
         { id: 'center_drafts', label: 'Drafts' },
         { id: 'center_enrollments', label: 'My Enrollments' },
+        { id: 'documents_pending', label: 'Documents Pending' },
         { id: '__academics', label: 'Academics', isSection: true },
         { id: 'students', label: 'Students' },
         { id: 'center_rereg_report', label: 'Re-Registration Report' },

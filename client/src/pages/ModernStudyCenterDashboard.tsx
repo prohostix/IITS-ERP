@@ -7,6 +7,7 @@ import { StudyCenterEnrollmentsPanel } from '@/components/panels/StudyCenterEnro
 import { StudentsPanel } from '@/components/panels/StudentsPanel';
 import { InternalMarksPanel } from '@/components/panels/InternalMarksPanel';
 import { ProgramsPanel } from '@/components/panels/ProgramsPanel';
+import { DocumentsPendingPanel } from '@/components/panels/DocumentsPendingPanel';
 import { FinanceReregReportWrapper } from '@/components/panels/FinanceReregReportWrapper';
 import api from '@/lib/api';
 import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
@@ -101,6 +102,7 @@ export function ModernStudyCenterDashboard({ initialTab, onNavigate }: { initial
       {activeTab === 'marks' && centerConfig?.allowInternalMarks && <InternalMarksPanel />}
       {activeTab === 'programs' && <ProgramsPanel />}
       {activeTab === 'center_commission' && <CenterCommissionsPanel />}
+      {activeTab === 'documents_pending' && <DocumentsPendingPanel />}
       {activeTab === 'documents' && <MyDocumentsPanel />}
     </div>
   );

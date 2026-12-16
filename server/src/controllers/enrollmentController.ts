@@ -7,6 +7,7 @@ import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
+import { checkEnrollmentDocumentGate, persistInitialEnrollmentDocuments } from '../utils/documentRequirementsGate.js';
 import bcrypt from 'bcryptjs';
 
 class EnrollmentBusinessError extends Error {
@@ -325,6 +326,7 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
     studentAddress: rawStudentAddress,
     programId,
     documents,
+    checklistSubmissions,
     educationalDetails: rawEducationalDetails,
     sessionId,
     specialisation: rawSpecialisation,
@@ -490,6 +492,20 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
     return;
   }
 
+  // Category-based Document Requirements gate (only blocks when category.enforceBlock is true)
+  const parsedChecklist = Array.isArray(checklistSubmissions)
+    ? checklistSubmissions
+    : (typeof checklistSubmissions === 'string' ? JSON.parse(checklistSubmissions) : []);
+  const docGate = await checkEnrollmentDocumentGate(programId, organizationId, parsedChecklist);
+  if (docGate.blocked) {
+    res.status(400).json({
+      success: false,
+      message: docGate.message || 'Missing required documents',
+      missingDocuments: docGate.missingRequired.map(r => ({ id: r.id, name: r.name })),
+    });
+    return;
+  }
+
   const enrollment = await prisma.$transaction(async (tx) => {
     // 1. Create or find User
     let user = await tx.user.findUnique({ where: { email: studentEmail } });
@@ -637,6 +653,20 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
 
     return enrollment;
   });
+
+  // Persist any inline document checklist submissions into enrollment_documents
+  if (parsedChecklist.length > 0 && docGate.requirements.length > 0) {
+    try {
+      await persistInitialEnrollmentDocuments({
+        enrollmentId: enrollment.id,
+        requirements: docGate.requirements,
+        submissions: parsedChecklist,
+        uploadedBy: req.user.id,
+      });
+    } catch (docErr) {
+      console.error('Failed to persist initial enrollment documents:', docErr);
+    }
+  }
 
   // Notify Operations Users and the Sales Chain owning this Study Center
   try {
@@ -838,6 +868,7 @@ export const updateEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
     studentAddress: rawStudentAddress,
     programId,
     documents,
+    checklistSubmissions,
     educationalDetails: rawEducationalDetails,
     sessionId,
     specialisation: rawSpecialisation,

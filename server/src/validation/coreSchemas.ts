@@ -661,6 +661,7 @@ export const enrollmentCreateSchema = z
     studentAddress: optNullableStr,
     programId: idStr,
     documents: jsonVal,
+    checklistSubmissions: jsonVal,
     educationalDetails: jsonVal,
     sessionId: optId,
     specialisation: optNullableStr,

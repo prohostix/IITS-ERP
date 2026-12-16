@@ -42,6 +42,8 @@ interface Program {
   id: string; name: string; code: string; courseType: CourseType;
   duration: number; hasSemesters: boolean; semesters: Semester[];
   status: string; universityId: any; subDepartmentId?: any;
+  categoryId?: string | null;
+  category?: { id: string; name: string; code: string; enforceBlock?: boolean } | null;
   specialisations?: string[];
   certificateRequirements?: CertificateRequirement[];
 }
@@ -63,6 +65,7 @@ export function ProgramsPanel() {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [universities, setUniversities] = useState<any[]>([]);
   const [subDepartments, setSubDepartments] = useState<SubDepartment[]>([]);
+  const [categories, setCategories] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -80,6 +83,7 @@ export function ProgramsPanel() {
   const [form, setForm] = useState({
     name: '', code: '', universityId: '',
     subDepartmentId: '',
+    categoryId: '',
     courseType: 'Online Degree' as CourseType,
     duration: 12, status: 'active',
     hasSemesters: false,
@@ -88,7 +92,12 @@ export function ProgramsPanel() {
   });
   const [semesters, setSemesters] = useState<Semester[]>([]);
 
-  useEffect(() => { fetchPrograms(); fetchUniversities(); fetchSubDepartments(); }, []);
+  useEffect(() => {
+    fetchPrograms();
+    fetchUniversities();
+    fetchSubDepartments();
+    api.get('/document-categories').then(r => setCategories(r.data.data || [])).catch(() => {});
+  }, []);
 
   const fetchPrograms = async () => {
     setLoading(true);
@@ -196,6 +205,7 @@ export function ProgramsPanel() {
       const payload = {
         ...form,
         subDepartmentId: form.subDepartmentId || null,
+        categoryId: form.categoryId && form.categoryId !== 'none' ? form.categoryId : null,
         semesters: form.hasSemesters ? semesters : [],
       };
       if (editingId) {
@@ -219,6 +229,7 @@ export function ProgramsPanel() {
       name: p.name, code: p.code,
       universityId: uniId?.toString() || '',
       subDepartmentId: subDeptId?.toString() || '',
+      categoryId: p.categoryId || p.category?.id || '',
       courseType: p.courseType || 'Online Degree',
       duration: p.duration,
       status: p.status,
@@ -245,7 +256,7 @@ export function ProgramsPanel() {
     setEditingId(null);
     setForm({ 
       name: '', code: '', universityId: '', 
-      subDepartmentId: '', courseType: 'Online Degree', 
+      subDepartmentId: '', categoryId: '', courseType: 'Online Degree', 
       duration: 12, status: 'active', hasSemesters: false,
       specialisations: [],
       certificateRequirements: []
@@ -315,6 +326,11 @@ export function ProgramsPanel() {
                               style={{ background: meta.bg, color: meta.color }}>
                               {p.courseType}
                             </span>
+                            {p.category?.name && (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                                {p.category.name}
+                              </Badge>
+                            )}
                           </div>
                           <div className="flex items-center gap-3 mt-0.5 text-xs text-muted-foreground">
                             <span className="flex items-center gap-1">
@@ -523,6 +539,31 @@ export function ProgramsPanel() {
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Program Category */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <Label>Category</Label>
+                <a
+                  href="/document-requirements"
+                  className="text-xs text-primary hover:underline"
+                >
+                  Manage categories
+                </a>
+              </div>
+              <Select
+                value={form.categoryId || 'none'}
+                onValueChange={(v) => setForm(f => ({ ...f, categoryId: v === 'none' ? '' : v }))}
+              >
+                <SelectTrigger><SelectValue placeholder="No category" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No category</SelectItem>
+                  {categories.map(c => (
+                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Course Type */}

@@ -672,6 +672,7 @@ export const programSchema = z
     semesters: jsonVal,
     specialisations: jsonVal,
     certificateRequirements: jsonVal,
+    categoryId: optId,
     subDepartmentId: optId,
     status: optStr,
     description: optNullableStr,

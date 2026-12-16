@@ -58,6 +58,8 @@ export const LEGACY_SLUG_REDIRECTS: Record<string, string> = {
   my_subdept: 'my-subdept',
   sales_admission_report: 'sales-admission-report',
   student_payment_log: 'student-payment-log',
+  document_requirements: 'document-requirements',
+  documents_pending: 'documents-pending',
 };
 
 export function toCanonicalSlug(rawSlug: string): string {

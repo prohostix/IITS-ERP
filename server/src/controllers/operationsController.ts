@@ -205,7 +205,10 @@ export const getPrograms = asyncHandler(async (req: AuthRequest, res: Response) 
   }
   const programs = await prisma.program.findMany({ 
     where, 
-    include: { university: true } 
+    include: {
+      university: true,
+      category: { select: { id: true, name: true, code: true, enforceBlock: true } }
+    }
   });
   const mapped = programs.map(p => ({
     ...p,
@@ -215,7 +218,13 @@ export const getPrograms = asyncHandler(async (req: AuthRequest, res: Response) 
   res.json({ success: true, count: mapped.length, data: mapped });
 });
 export const getProgram = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const program = await prisma.program.findUnique({ where: { id: req.params.id }, include: { university: true } });
+  const program = await prisma.program.findUnique({
+    where: { id: req.params.id },
+    include: {
+      university: true,
+      category: { select: { id: true, name: true, code: true, enforceBlock: true } }
+    }
+  });
   if (program) {
     (program as any)._id = program.id;
     program.courseType = mapPrismaToFrontendCourseType(program.courseType);
@@ -234,10 +243,21 @@ export const createProgram = asyncHandler(async (req: AuthRequest, res: Response
     }
   }
   const data: any = { organizationId: req.user.organizationId, universityId };
-  for (const field of ['subDepartmentId', 'name', 'code', 'courseType', 'duration', 'hasSemesters', 'semesters', 'status', 'specialisations', 'certificateRequirements']) {
+  for (const field of ['subDepartmentId', 'categoryId', 'name', 'code', 'courseType', 'duration', 'hasSemesters', 'semesters', 'status', 'specialisations', 'certificateRequirements']) {
     if (req.body[field] !== undefined) data[field] = req.body[field];
   }
-  const program = await prisma.program.create({ data });
+  if (data.categoryId === '' || data.categoryId === 'none') data.categoryId = null;
+  if (data.categoryId) {
+    const cat = await prisma.programCategory.findFirst({ where: { id: data.categoryId, organizationId: req.user.organizationId }, select: { id: true } });
+    if (!cat) {
+      res.status(400).json({ success: false, message: 'Selected program category not found' });
+      return;
+    }
+  }
+  const program = await prisma.program.create({
+    data,
+    include: { university: true, category: { select: { id: true, name: true, code: true, enforceBlock: true } } }
+  });
   program.courseType = mapPrismaToFrontendCourseType(program.courseType);
   res.status(201).json({ success: true, data: { ...program, _id: program.id } });
 });
@@ -246,10 +266,22 @@ export const updateProgram = asyncHandler(async (req: AuthRequest, res: Response
     req.body.courseType = mapFrontendToPrismaCourseType(req.body.courseType);
   }
   const data: any = {};
-  for (const field of ['universityId', 'subDepartmentId', 'name', 'code', 'courseType', 'duration', 'hasSemesters', 'semesters', 'status', 'specialisations', 'certificateRequirements']) {
+  for (const field of ['universityId', 'subDepartmentId', 'categoryId', 'name', 'code', 'courseType', 'duration', 'hasSemesters', 'semesters', 'status', 'specialisations', 'certificateRequirements']) {
     if (req.body[field] !== undefined) data[field] = req.body[field];
   }
-  const program = await prisma.program.update({ where: { id: req.params.id }, data });
+  if (data.categoryId === '' || data.categoryId === 'none') data.categoryId = null;
+  if (data.categoryId) {
+    const cat = await prisma.programCategory.findFirst({ where: { id: data.categoryId, organizationId: req.user.organizationId }, select: { id: true } });
+    if (!cat) {
+      res.status(400).json({ success: false, message: 'Selected program category not found' });
+      return;
+    }
+  }
+  const program = await prisma.program.update({
+    where: { id: req.params.id },
+    data,
+    include: { university: true, category: { select: { id: true, name: true, code: true, enforceBlock: true } } }
+  });
   program.courseType = mapPrismaToFrontendCourseType(program.courseType);
   res.json({ success: true, data: { ...program, _id: program.id } });
 });

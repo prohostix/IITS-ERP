@@ -64,6 +64,12 @@ import healthRoutes from './routes/healthRoutes.js';
 import teamPermissionRoutes from './routes/teamPermissionRoutes.js';
 import usageRoutes from './routes/usageRoutes.js';
 import performanceRoutes from './routes/performanceRoutes.js';
+import {
+  documentCategoriesRouter,
+  documentRequirementsRouter,
+  enrollmentDocumentsRouter,
+  documentReportsRouter,
+} from './routes/documentRequirementsRoutes.js';
 
 const app: Application = express();
 app.set('trust proxy', 1);
@@ -194,6 +200,10 @@ app.use(`/api/${API_VERSION}/uploads`, uploadRoutes);
 app.use(`/api/${API_VERSION}/team-permissions`, teamPermissionRoutes);
 app.use(`/api/${API_VERSION}/usage`, usageRoutes);
 app.use(`/api/${API_VERSION}/performance`, performanceRoutes);
+app.use(`/api/${API_VERSION}/document-categories`, documentCategoriesRouter);
+app.use(`/api/${API_VERSION}/document-requirements`, documentRequirementsRouter);
+app.use(`/api/${API_VERSION}/enrollments`, enrollmentDocumentsRouter);
+app.use(`/api/${API_VERSION}/reports`, documentReportsRouter);
 
 // Never mount debug routes in production
 if (process.env.NODE_ENV !== 'production') {

@@ -209,6 +209,10 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
   // Dynamic lists for documents and education details
   const [educationList, setEducationList] = useState<EducationDetail[]>([]);
   const [documentList, setDocumentList] = useState<DocumentFile[]>([]);
+  const [docReqCategory, setDocReqCategory] = useState<{ id: string; name: string; code: string; enforceBlock: boolean } | null>(null);
+  const [docRequirements, setDocRequirements] = useState<any[]>([]);
+  const [checklistMap, setChecklistMap] = useState<Record<string, { status: string; fileUrl?: string; fileName?: string; mimeType?: string; sizeBytes?: number; formData?: Record<string, string>; note?: string }>>({});
+  const [uploadingChecklistId, setUploadingChecklistId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'installment' | 'full_payment' | 'yearly' | 'semester'>('installment');
 
   // Fixed 3 structured levels for educational details
@@ -778,15 +782,28 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
     try {
       const currentEduList = structuredToEducationList(academicDetails);
       const { studentSignature: _omitStudentSignature, ...formPayload } = form;
+      const checklistSubmissions = Object.entries(checklistMap)
+        .filter(([, v]) => v && (v.fileUrl || (v.formData && Object.keys(v.formData).length > 0)))
+        .map(([requirementId, v]) => ({
+          requirementId,
+          status: v.status,
+          fileUrl: v.fileUrl || null,
+          fileName: v.fileName || null,
+          mimeType: v.mimeType || null,
+          sizeBytes: v.sizeBytes ?? null,
+          formData: v.formData || null,
+        }));
       await api.post('/enrollment/enroll', { 
         ...formPayload, 
         programId: selectedProgram.id,
         sessionId: selectedSessionId,
         documents: documentList,
+        checklistSubmissions,
         educationalDetails: currentEduList,
         paymentMethod: paymentMethod,
         totalFee: getTotalFee(selectedProgram)
       });
+      setChecklistMap({});
       if (draftIdRef.current) {
         api.delete(`/enrollment/drafts/${draftIdRef.current}`).catch(() => {});
       }
@@ -965,6 +982,79 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
     return true;
   };
 
+  useEffect(() => {
+    if (!selectedProgram?.id) {
+      setDocReqCategory(null);
+      setDocRequirements([]);
+      return;
+    }
+    api.get(`/document-requirements/program/${selectedProgram.id}`)
+      .then((res) => {
+        const payload = res.data?.data;
+        setDocReqCategory(payload?.category || null);
+        setDocRequirements(Array.isArray(payload?.requirements) ? payload.requirements : []);
+      })
+      .catch(() => {
+        setDocReqCategory(null);
+        setDocRequirements([]);
+      });
+  }, [selectedProgram?.id]);
+
+  const checklistRequiredReqs = docRequirements.filter((r) => r.isRequired);
+  const checklistMissingReqs = checklistRequiredReqs.filter((r) => {
+    const entry = checklistMap[r.id];
+    const st = (entry?.status || '').toLowerCase();
+    return !['uploaded', 'verified', 'exempt'].includes(st);
+  });
+  const checklistBlocked = Boolean(docReqCategory?.enforceBlock) && checklistMissingReqs.length > 0;
+
+  const handleChecklistUpload = async (reqItem: any, file: File) => {
+    setUploadingChecklistId(reqItem.id);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await api.post('/uploads', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const fileUrl = res.data?.url || res.data?.data?.url || res.data?.fileUrl;
+      if (!fileUrl) throw new Error('Upload did not return a file URL');
+      setChecklistMap((prev) => ({
+        ...prev,
+        [reqItem.id]: {
+          ...prev[reqItem.id],
+          status: 'uploaded',
+          fileUrl,
+          fileName: file.name,
+          mimeType: file.type,
+          sizeBytes: file.size,
+          note: undefined,
+        },
+      }));
+      toast.success(`${reqItem.name} uploaded`);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || err.message || 'Upload failed');
+    } finally {
+      setUploadingChecklistId(null);
+    }
+  };
+
+  const handleChecklistFormChange = (reqItem: any, fieldLabel: string, value: string) => {
+    setChecklistMap((prev) => {
+      const curr = prev[reqItem.id] || { status: 'pending', formData: {} };
+      const nextFormData = { ...(curr.formData || {}), [fieldLabel]: value };
+      const fields = Array.isArray(reqItem.formFields) ? reqItem.formFields : [];
+      const allRequiredFilled = fields.every(
+        (f: any) => !f.required || (nextFormData[f.label] && String(nextFormData[f.label]).trim() !== '')
+      );
+      return {
+        ...prev,
+        [reqItem.id]: {
+          ...curr,
+          formData: nextFormData,
+          status: allRequiredFilled && Object.values(nextFormData).some((v) => String(v || '').trim() !== '') ? 'uploaded' : 'pending',
+        },
+      };
+    });
+  };
+
   const balance = wallet?.balance || 0;
 
   return (
@@ -1035,8 +1125,9 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
         </div>
       </div>
 
-      {/* Active Step Panel Content */}
-      <Card className="border shadow-sm rounded-2xl">
+      {/* Active Step Panel Content + Optional Category Documents Checklist */}
+      <div className={cn(docReqCategory && docRequirements.length > 0 ? 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start' : '')}>
+      <Card className="border shadow-sm rounded-2xl min-w-0">
         <CardContent className="p-6">
           {activeStep === 1 && (
             <div className="space-y-6">
@@ -1712,11 +1803,20 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
               <Button
                 type="button"
                 onClick={triggerConfirm}
-                disabled={!selectedProgram || submitting || (selectedProgram?.university?.category === 'direct_iits' && balance < getTotalFee(selectedProgram))}
+                disabled={
+                  !selectedProgram ||
+                  submitting ||
+                  checklistBlocked ||
+                  (selectedProgram?.university?.category === 'direct_iits' && balance < getTotalFee(selectedProgram))
+                }
                 className="bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1.5 font-semibold w-full sm:w-auto"
               >
                 <GraduationCap className="w-4.5 h-4.5" />
-                {submitting ? 'Enrolling...' : 'Submit Application'}
+                {submitting
+                  ? 'Enrolling...'
+                  : checklistBlocked
+                    ? `Missing ${checklistMissingReqs.length} required ${checklistMissingReqs.length === 1 ? 'document' : 'documents'}`
+                    : 'Submit Application'}
               </Button>
             )}
           </div>
@@ -1725,6 +1825,98 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
           )}
         </CardContent>
       </Card>
+
+      {docReqCategory && docRequirements.length > 0 && (
+        <Card className="border shadow-sm rounded-2xl sticky top-4">
+          <CardHeader className="pb-3 border-b border-border">
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-sm font-semibold">Documents ({docReqCategory.name})</CardTitle>
+              <Badge variant={checklistBlocked ? 'destructive' : 'secondary'} className="text-[10px]">
+                {checklistRequiredReqs.length - checklistMissingReqs.length} of {checklistRequiredReqs.length} required
+              </Badge>
+            </div>
+            {checklistMissingReqs.length > 0 && (
+              <p className={cn('text-xs mt-1', docReqCategory.enforceBlock ? 'text-destructive font-medium' : 'text-muted-foreground')}>
+                {docReqCategory.enforceBlock
+                  ? `${checklistMissingReqs.length} required ${checklistMissingReqs.length === 1 ? 'document is' : 'documents are'} missing — upload before submitting.`
+                  : `${checklistMissingReqs.length} required ${checklistMissingReqs.length === 1 ? 'document is' : 'documents are'} still outstanding, but enrolment is allowed.`}
+              </p>
+            )}
+          </CardHeader>
+          <CardContent className="p-4 space-y-3 max-h-[70vh] overflow-y-auto">
+            {docRequirements.map((r) => {
+              const entry = checklistMap[r.id];
+              const status = (entry?.status || 'pending').toLowerCase();
+              const isSatisfied = ['uploaded', 'verified', 'exempt'].includes(status);
+              return (
+                <div key={r.id} className="p-3 rounded-lg border border-border bg-card space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-semibold text-foreground">{r.name}</span>
+                        {!r.isRequired && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0">Optional</Badge>
+                        )}
+                      </div>
+                      {r.helpText && <p className="text-[11px] text-muted-foreground mt-0.5">{r.helpText}</p>}
+                    </div>
+                    <Badge
+                      variant={status === 'rejected' ? 'destructive' : isSatisfied ? 'default' : 'secondary'}
+                      className="text-[10px] capitalize shrink-0"
+                    >
+                      {status}
+                    </Badge>
+                  </div>
+
+                  {status === 'rejected' && (
+                    <p className="text-[11px] text-destructive">
+                      Rejected — must be replaced.{entry?.note ? ` (${entry.note})` : ''}
+                    </p>
+                  )}
+
+                  {r.kind === 'form' ? (
+                    <div className="space-y-2 pt-1">
+                      {(Array.isArray(r.formFields) ? r.formFields : []).map((f: any, idx: number) => (
+                        <div key={idx}>
+                          <Label className="text-[11px]">
+                            {f.label}{f.required ? ' *' : ''}
+                          </Label>
+                          <Input
+                            type={f.type === 'number' || f.type === 'date' ? f.type : 'text'}
+                            value={entry?.formData?.[f.label] || ''}
+                            onChange={(e) => handleChecklistFormChange(r, f.label, e.target.value)}
+                            className="h-8 text-xs mt-0.5"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[11px] text-muted-foreground truncate">
+                        {entry?.fileName || `${(r.allowedTypes || ['pdf', 'jpg', 'png']).join(', ').toUpperCase()} · max ${r.maxSizeMb || 5}MB`}
+                      </span>
+                      <label className="text-xs font-medium text-primary cursor-pointer hover:underline shrink-0">
+                        {uploadingChecklistId === r.id ? 'Uploading...' : entry?.fileUrl ? 'Re-upload' : 'Upload'}
+                        <input
+                          type="file"
+                          className="hidden"
+                          disabled={uploadingChecklistId === r.id}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleChecklistUpload(r, f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+      </div>
 
       {/* Confirmation & Edit Dialog */}
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>

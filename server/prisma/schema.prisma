@@ -95,6 +95,7 @@ model Organization {
   bankTransactions      BankTransaction[]
   products              Product[]
   clientReferrals       ClientReferral[]
+  programCategories     ProgramCategory[]
 
   @@index([status])
 }
@@ -405,6 +406,7 @@ model Program {
   universityId            String
   organizationId          String
   subDepartmentId         String?
+  categoryId              String?               @map("category_id")
   name                    String
   code                    String
   courseType              CourseType            @default(OnlineDegree)
@@ -420,6 +422,7 @@ model Program {
   materials               ProgramMaterial[]
   feeStructure            FeeStructure?
   organization            Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  category                ProgramCategory?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   university              University            @relation(fields: [universityId], references: [id])
   programAllocations      ProgramAllocation[]
   programFeeStructure     ProgramFeeStructure[]
@@ -983,6 +986,7 @@ model Enrollment {
   payment              EnrollmentPayment?
   commissionIn         CommissionIn[]
   studentFeeReceipts   StudentFeeReceipt[]
+  enrollmentDocuments  EnrollmentDocument[]
   extraFees            Json?               @default("[]")
 
   @@unique([studentId, programId, sessionId])
@@ -2405,4 +2409,70 @@ model ClientReferral {
   @@index([organizationId, referredByUserId])
   @@index([organizationId, productId, status])
   @@map("client_referrals")
+}
+
+model ProgramCategory {
+  id             String                @id @default(uuid())
+  organizationId String                @map("organization_id")
+  name           String
+  code           String
+  sortOrder      Int                   @default(0) @map("sort_order")
+  isActive       Boolean               @default(true) @map("is_active")
+  enforceBlock   Boolean               @default(false) @map("enforce_block")
+  createdAt      DateTime              @default(now()) @map("created_at")
+  updatedAt      DateTime              @updatedAt @map("updated_at")
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  programs       Program[]
+  requirements   DocumentRequirement[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("program_categories")
+}
+
+model DocumentRequirement {
+  id           String               @id @default(uuid())
+  categoryId   String               @map("category_id")
+  name         String
+  helpText     String?              @map("help_text")
+  kind         String               @default("upload") // "upload" | "form"
+  isRequired   Boolean              @default(true) @map("is_required")
+  allowedTypes String[]             @default(["pdf", "jpg", "jpeg", "png"]) @map("allowed_types")
+  maxSizeMb    Int                  @default(5) @map("max_size_mb")
+  formFields   Json                 @default("[]") @map("form_fields")
+  sortOrder    Int                  @default(0) @map("sort_order")
+  isActive     Boolean              @default(true) @map("is_active")
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+  category     ProgramCategory      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  documents    EnrollmentDocument[]
+
+  @@index([categoryId, sortOrder])
+  @@map("document_requirements")
+}
+
+model EnrollmentDocument {
+  id            String              @id @default(uuid())
+  enrollmentId  String              @map("enrollment_id")
+  requirementId String              @map("requirement_id")
+  status        String              @default("pending") // "pending" | "uploaded" | "verified" | "rejected" | "exempt"
+  fileUrl       String?             @map("file_url")
+  fileName      String?             @map("file_name")
+  mimeType      String?             @map("mime_type")
+  sizeBytes     Int?                @map("size_bytes")
+  formData      Json?               @map("form_data")
+  note          String?
+  uploadedBy    String?             @map("uploaded_by")
+  uploadedAt    DateTime?           @map("uploaded_at")
+  verifiedBy    String?             @map("verified_by")
+  verifiedAt    DateTime?           @map("verified_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+  enrollment    Enrollment          @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  requirement   DocumentRequirement @relation(fields: [requirementId], references: [id], onDelete: Restrict)
+
+  @@unique([enrollmentId, requirementId])
+  @@index([enrollmentId])
+  @@index([requirementId])
+  @@map("enrollment_documents")
 }
