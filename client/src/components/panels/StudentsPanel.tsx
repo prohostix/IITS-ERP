@@ -2542,83 +2542,146 @@ export function StudentsPanel() {
                     </div>
                   </div>
 
-                  {/* Educational History & Uploaded Documents */}
-                  {selectedStudent.enrollments && selectedStudent.enrollments.length > 0 && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Educational Details */}
-                      <div className="rounded-xl border bg-card shadow-2xs overflow-hidden flex flex-col">
-                        <div className="px-4 py-2.5 bg-muted/40 border-b flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <GraduationCap className="w-4 h-4 text-primary" />
-                            <h4 className="font-bold text-xs uppercase tracking-wider text-foreground">Educational History</h4>
-                          </div>
-                          {(
-                            ['org_admin', 'superadmin', 'ops_admin', 'ops_sub_admin'].includes(user?.role || '') ||
-                            (user?.role === 'center_admin' &&
-                              Boolean((user as any)?.studyCenterId) &&
-                              (selectedStudent.centerId === (user as any).studyCenterId ||
-                                selectedStudent.center?.id === (user as any).studyCenterId ||
-                                enrollment.studyCenterId === (user as any).studyCenterId))
-                          ) && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-[11px] px-2.5 gap-1"
-                              onClick={() => setAcademicEditOpen(true)}
-                            >
-                              <Edit className="w-3 h-3" />
-                              Edit academic details
-                            </Button>
-                          )}
-                        </div>
-                        <div className="p-4 flex-1">
-                          {Array.isArray(enrollment.academicAnswers) && enrollment.academicAnswers.length > 0 ? (
-                            <div className="space-y-3">
-                              {LEVEL_ORDER.map((lvl) => {
-                                const levelAnswers = enrollment.academicAnswers.filter((a: any) => a?.level === lvl);
-                                if (levelAnswers.length === 0) return null;
-                                return (
-                                  <div key={lvl} className="bg-muted/20 p-3 rounded-xl border text-xs space-y-1.5">
-                                    <span className="font-bold text-[11px] uppercase tracking-wider text-primary block">
-                                      {LEVEL_TITLES[lvl] || lvl}
-                                    </span>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
-                                      {levelAnswers.map((ans: any, aIdx: number) => (
-                                        <div key={ans.questionId || aIdx} className="flex justify-between gap-2 border-b border-border/40 pb-1 last:border-b-0">
-                                          <span className="text-muted-foreground">{ans.label}:</span>
-                                          <span className="font-medium text-foreground text-right">{ans.value}</span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ) : enrollment.educationalDetails && enrollment.educationalDetails.length > 0 ? (
-                            <div className="space-y-2.5">
-                              {enrollment.educationalDetails.map((edu: any, idx: number) => (
-                                <div key={idx} className="bg-muted/20 p-3 rounded-xl border text-xs flex items-center justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <span className="font-bold text-foreground block">{edu.qualification}</span>
-                                    <span className="text-muted-foreground truncate block">
-                                      {edu.boardUniversity || edu.institution || '-'} {edu.subject ? `(${edu.subject})` : ''}
-                                    </span>
-                                  </div>
-                                  <div className="text-right shrink-0">
-                                    <Badge variant="secondary" className="text-[10px] font-mono">
-                                      {edu.year || edu.passingYear || '-'} {edu.percentage ? `· ${edu.percentage}%` : ''}
-                                    </Badge>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="text-xs text-muted-foreground italic">No educational credentials added.</p>
-                          )}
-                        </div>
-                      </div>
+                  {/* Academic Details (full width) + Educational History & Uploaded Documents */}
+                  {selectedStudent.enrollments && selectedStudent.enrollments.length > 0 && (() => {
+                    const resolvedCategoryName =
+                      enrollment.program?.category?.name ||
+                      selectedStudent.program?.category?.name ||
+                      null;
+                    const academicAnswersList = Array.isArray(enrollment.academicAnswers)
+                      ? enrollment.academicAnswers
+                      : [];
+                    const canEditAcademicDetails =
+                      ['org_admin', 'superadmin', 'ops_admin', 'ops_sub_admin'].includes(user?.role || '') ||
+                      (user?.role === 'center_admin' &&
+                        Boolean((user as any)?.studyCenterId) &&
+                        (selectedStudent.centerId === (user as any).studyCenterId ||
+                          selectedStudent.center?.id === (user as any).studyCenterId ||
+                          enrollment.studyCenterId === (user as any).studyCenterId));
 
-                      {/* Uploaded Documents */}
+                    return (
+                      <div className="space-y-4">
+                        {/* Academic Details (from program category) */}
+                        <div className="rounded-xl border bg-card shadow-2xs overflow-hidden flex flex-col">
+                          <div className="px-4 py-2.5 bg-muted/40 border-b flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <GraduationCap className="w-4 h-4 text-primary shrink-0" />
+                              <h4 className="font-bold text-xs uppercase tracking-wider text-foreground">Academic Details</h4>
+                              {resolvedCategoryName && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] font-medium bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/30"
+                                >
+                                  From program category: {resolvedCategoryName}
+                                </Badge>
+                              )}
+                            </div>
+                            {canEditAcademicDetails && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-[11px] px-2.5 gap-1 shrink-0"
+                                onClick={() => setAcademicEditOpen(true)}
+                              >
+                                <Edit className="w-3 h-3" />
+                                Edit academic details
+                              </Button>
+                            )}
+                          </div>
+                          <div className="p-4">
+                            {academicAnswersList.length > 0 ? (
+                              <div className="space-y-4">
+                                {LEVEL_ORDER.map((lvl) => {
+                                  const levelAnswers = academicAnswersList.filter((a: any) => a?.level === lvl);
+                                  if (levelAnswers.length === 0) return null;
+                                  return (
+                                    <div key={lvl} className="space-y-2">
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-[10.5px] font-bold uppercase tracking-wider text-violet-700 dark:text-violet-300 shrink-0">
+                                          {LEVEL_TITLES[lvl] || lvl}
+                                        </span>
+                                        <div className="h-px flex-1 bg-border" />
+                                      </div>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                                        {levelAnswers.map((ans: any, aIdx: number) => {
+                                          const hasValue = String(ans?.value ?? '').trim().length > 0;
+                                          return (
+                                            <div
+                                              key={ans?.questionId || aIdx}
+                                              className="rounded-lg border bg-muted/20 px-3 py-2 min-w-0"
+                                            >
+                                              <p className="text-[10.5px] text-muted-foreground leading-snug break-words">
+                                                {ans?.label || 'Question'}
+                                              </p>
+                                              {hasValue ? (
+                                                <p className="text-[12.5px] font-semibold text-foreground mt-0.5 break-words">
+                                                  {ans.value}
+                                                </p>
+                                              ) : (
+                                                <p className="text-[12.5px] font-medium text-amber-600 dark:text-amber-400 mt-0.5">
+                                                  Not answered
+                                                </p>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-muted-foreground italic">No academic answers recorded yet.</p>
+                            )}
+                            <p className="text-[10.5px] text-muted-foreground pt-3 mt-3 border-t border-border/60">
+                              Answers keep the question text as it was when saved. Renaming or deleting a question later does not change this record.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {/* Educational History (original admission record) */}
+                          <div className="rounded-xl border bg-card shadow-2xs overflow-hidden flex flex-col">
+                            <div className="px-4 py-2.5 bg-muted/40 border-b flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <GraduationCap className="w-4 h-4 text-primary shrink-0" />
+                                <h4 className="font-bold text-xs uppercase tracking-wider text-foreground">Educational History</h4>
+                                <Badge variant="secondary" className="text-[10px] font-medium">
+                                  Original record
+                                </Badge>
+                              </div>
+                            </div>
+                            <div className="p-4 flex-1 flex flex-col justify-between">
+                              <div>
+                                {enrollment.educationalDetails && enrollment.educationalDetails.length > 0 ? (
+                                  <div className="space-y-2.5">
+                                    {enrollment.educationalDetails.map((edu: any, idx: number) => (
+                                      <div key={idx} className="bg-muted/20 p-3 rounded-xl border text-xs flex items-center justify-between gap-2">
+                                        <div className="min-w-0">
+                                          <span className="font-bold text-foreground block">{edu.qualification}</span>
+                                          <span className="text-muted-foreground truncate block">
+                                            {edu.boardUniversity || edu.institution || '-'} {edu.subject ? `(${edu.subject})` : ''}
+                                          </span>
+                                        </div>
+                                        <div className="text-right shrink-0">
+                                          <Badge variant="secondary" className="text-[10px] font-mono">
+                                            {edu.year || edu.passingYear || '-'} {edu.percentage ? `· ${edu.percentage}%` : ''}
+                                          </Badge>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-xs text-muted-foreground italic">No educational credentials added.</p>
+                                )}
+                              </div>
+                              <p className="text-[10.5px] text-muted-foreground pt-3 mt-3 border-t border-border/60">
+                                Recorded at admission and kept exactly as entered. It is not edited by the new answers above.
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Uploaded Documents */}
                       <div className="rounded-xl border bg-card shadow-2xs overflow-hidden flex flex-col">
                         <div className="px-4 py-2.5 bg-muted/40 border-b flex items-center justify-between">
                           <div className="flex items-center gap-2">
@@ -2668,7 +2731,9 @@ export function StudentsPanel() {
                         </div>
                       </div>
                     </div>
-                  )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <DialogFooter className="px-6 py-3.5 bg-muted/30 border-t">
