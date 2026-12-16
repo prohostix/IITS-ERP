@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { RefreshCw, Search, School, Building2 } from 'lucide-react';
+import { RefreshCw, Search, School, Building2, CheckCircle2 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -60,6 +60,22 @@ export function CentersAdmissionsPanel() {
   const [statusFilter, setStatusFilter] = useState('');
   const [branchFilter, setBranchFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'latest' | 'branch_asc' | 'branch_desc'>('latest');
+  const [advancingId, setAdvancingId] = useState<string | null>(null);
+  const canApproveDocuments = ['org_admin', 'superadmin'].includes(user?.role || '');
+
+  const handleApproveDocuments = async (enrollment: Enrollment) => {
+    setAdvancingId(enrollment.id);
+    try {
+      const res = await api.post(`/enrollments/${enrollment.id}/advance-document-review`);
+      const nextStage = String(res.data?.enrollmentStatus || res.data?.data?.status || 'next stage').replace(/_/g, ' ');
+      toast.success(`Documents approved for ${enrollment.studentName}. Moved to ${nextStage}.`);
+      await fetch();
+    } catch (e: any) {
+      toast.error(e.response?.data?.message || 'Failed to approve documents');
+    } finally {
+      setAdvancingId(null);
+    }
+  };
 
   const fetch = async () => {
     setLoading(true);
@@ -231,6 +247,20 @@ export function CentersAdmissionsPanel() {
                       <p>{e.studentEmail}</p>
                       <p>{e.studentPhone}</p>
                     </div>
+                    {canApproveDocuments && e.status === 'pending_doc_review' && (
+                      <div className="pt-3 flex justify-end">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5"
+                          disabled={advancingId === e.id}
+                          onClick={() => handleApproveDocuments(e)}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                          {advancingId === e.id ? 'Approving...' : 'Approve documents'}
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </CardContent>

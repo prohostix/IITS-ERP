@@ -3,7 +3,13 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
+import {
+  getBranchScope,
+  getBranchScopeByBranchId,
+  getAllBranchesScope,
+  getUnassignedBranchCenterIds,
+  isBranchScopedUser,
+} from '../utils/branchScope.js';
 import {
   getOpsReviewAssignment,
   buildOpsAssignmentWhereClause,
@@ -11,15 +17,34 @@ import {
 } from '../utils/teamPermissions.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
 
+const MAIN_OFFICE_UNASSIGNED_REVIEW_ROLES = new Set(['ops_admin', 'org_admin', 'superadmin']);
+
+async function resolvePendingReviewCenterIds(
+  user: any,
+  allBranchesScope: Awaited<ReturnType<typeof getAllBranchesScope>>
+): Promise<string[]> {
+  const scope = await getBranchScope(user);
+  if (!MAIN_OFFICE_UNASSIGNED_REVIEW_ROLES.has(user?.role)) {
+    return scope.centerIds;
+  }
+  const unassignedCenterIds = await getUnassignedBranchCenterIds(
+    user.organizationId,
+    allBranchesScope
+  );
+  return Array.from(new Set([...scope.centerIds, ...unassignedCenterIds]));
+}
+
 export const getPendingReviews = asyncHandler(async (req: AuthRequest, res: Response) => {
   const isHistory = req.query.history === 'true';
   const where: any = {
     organizationId: req.user.organizationId
   };
 
+  const allBranchesScope = await getAllBranchesScope(req.user.organizationId);
+
   if (isBranchScopedUser(req.user)) {
-    const scope = await getBranchScope(req.user);
-    where.studyCenterId = { in: scope.centerIds };
+    const allowedCenterIds = await resolvePendingReviewCenterIds(req.user, allBranchesScope);
+    where.studyCenterId = { in: allowedCenterIds };
   } else if (req.query.branchId && req.query.branchId !== 'all') {
     const scope = await getBranchScopeByBranchId(req.user.organizationId, String(req.query.branchId));
     where.studyCenterId = { in: scope.centerIds };
@@ -39,13 +64,10 @@ export const getPendingReviews = asyncHandler(async (req: AuthRequest, res: Resp
     where.status = 'pending_doc_review';
   }
 
-  const [enrollments, allBranchesScope] = await Promise.all([
-    prisma.enrollment.findMany({
-      where,
-      include: { program: { include: { university: true } }, studyCenter: true, session: true }
-    }),
-    getAllBranchesScope(req.user.organizationId)
-  ]);
+  const enrollments = await prisma.enrollment.findMany({
+    where,
+    include: { program: { include: { university: true } }, studyCenter: true, session: true }
+  });
   const mapped = enrollments.map((e: any) => {
     const cid = e.studyCenterId || e.studyCenter?.id || '';
     const resolvedBranch = (cid && allBranchesScope.centerBranchMap[cid]) || (e.studyCenter?.referredBy ? allBranchesScope.staffBranchMap[e.studyCenter.referredBy] : null);
@@ -63,9 +85,10 @@ export const getPendingReviews = asyncHandler(async (req: AuthRequest, res: Resp
 
 export const getDeptReviewEnrollments = asyncHandler(async (req: AuthRequest, res: Response) => {
   const where: any = { organizationId: req.user.organizationId, status: 'pending_doc_review' };
+  const allBranchesScope = await getAllBranchesScope(req.user.organizationId);
   if (isBranchScopedUser(req.user)) {
-    const scope = await getBranchScope(req.user);
-    where.studyCenterId = { in: scope.centerIds };
+    const allowedCenterIds = await resolvePendingReviewCenterIds(req.user, allBranchesScope);
+    where.studyCenterId = { in: allowedCenterIds };
   } else if (req.query.branchId && req.query.branchId !== 'all') {
     const scope = await getBranchScopeByBranchId(req.user.organizationId, String(req.query.branchId));
     where.studyCenterId = { in: scope.centerIds };
@@ -77,10 +100,10 @@ export const getDeptReviewEnrollments = asyncHandler(async (req: AuthRequest, re
       where.AND = [...(where.AND || []), opsClause];
     }
   }
-  const [enrollments, allBranchesScope] = await Promise.all([
-    prisma.enrollment.findMany({ where, include: { program: { include: { university: true } }, studyCenter: true, session: true } }),
-    getAllBranchesScope(req.user.organizationId)
-  ]);
+  const enrollments = await prisma.enrollment.findMany({
+    where,
+    include: { program: { include: { university: true } }, studyCenter: true, session: true }
+  });
   const mapped = enrollments.map((e: any) => {
     const cid = e.studyCenterId || e.studyCenter?.id || '';
     const resolvedBranch = (cid && allBranchesScope.centerBranchMap[cid]) || (e.studyCenter?.referredBy ? allBranchesScope.staffBranchMap[e.studyCenter.referredBy] : null);
@@ -192,46 +215,118 @@ export const updateDocumentStatus = asyncHandler(async (req: AuthRequest, res: R
   res.json({ success: true, data: updatedEnrollment });
 });
 
-export const approveDeptEnrollment = asyncHandler(async (req: AuthRequest, res: Response) => {
+export async function advanceAfterDocumentReview(
+  enrollmentId: string,
+  actorUserId: string,
+  organizationId?: string
+): Promise<
+  | { ok: true; enrollment: any; nextStatus: 'pending_finance_review' | 'payment_pending' }
+  | { ok: false; status: number; message: string }
+> {
   const currentEnrollment = await prisma.enrollment.findUnique({
-    where: { id: req.params.id },
+    where: { id: enrollmentId },
     include: { program: { include: { university: true } } }
   });
 
-  if (!currentEnrollment || !currentEnrollment.program?.university) {
-    res.status(404).json({ success: false, message: 'Enrollment or University not found' });
-    return;
+  if (
+    !currentEnrollment ||
+    (organizationId && currentEnrollment.organizationId !== organizationId) ||
+    !currentEnrollment.program?.university
+  ) {
+    return { ok: false, status: 404, message: 'Enrollment or University not found' };
   }
 
   const category = (currentEnrollment.program.university as any).category || 'team_lease';
   const isDirectToUni = currentEnrollment.paymentType === 'direct_to_university';
-  const nextStatus = (category === 'team_lease' || category === 'direct_iits' || isDirectToUni) ? 'pending_finance_review' : 'payment_pending';
+  const nextStatus: 'pending_finance_review' | 'payment_pending' =
+    (category === 'team_lease' || category === 'direct_iits' || isDirectToUni)
+      ? 'pending_finance_review'
+      : 'payment_pending';
 
   const enrollment = await prisma.enrollment.update({
-    where: { id: req.params.id },
-    data: { status: nextStatus, departmentReviewer: { connect: { id: req.user.id } }, departmentReviewedAt: new Date() },
+    where: { id: enrollmentId },
+    data: {
+      status: nextStatus,
+      departmentReviewer: { connect: { id: actorUserId } },
+      departmentReviewedAt: new Date()
+    },
     include: { program: true }
   });
 
   // Notify Finance Admins - batch insert instead of N+1
+  const notifOrgId = organizationId || currentEnrollment.organizationId;
   try {
     const financeAdmins = await prisma.user.findMany({
-      where: { organizationId: req.user.organizationId, role: 'finance_admin' as any }
+      where: { organizationId: notifOrgId, role: 'finance_admin' as any }
     });
-    await prisma.notification.createMany({
-      data: financeAdmins.map(admin => ({
-        organizationId: req.user.organizationId,
-        userId: admin.id,
-        title: '📄 Enrollment Pending Fee Verification',
-        message: `${enrollment.studentName} has been approved by Operations and is pending fee verification for ${enrollment.program.name}.`,
-        type: 'general' as any,
-        priority: 'medium' as any,
-        link: 'enrollments_finance'
-      }))
-    });
+    if (financeAdmins.length > 0) {
+      await prisma.notification.createMany({
+        data: financeAdmins.map(admin => ({
+          organizationId: notifOrgId,
+          userId: admin.id,
+          title: '📄 Enrollment Pending Fee Verification',
+          message: `${enrollment.studentName} has been approved by Operations and is pending fee verification for ${enrollment.program.name}.`,
+          type: 'general' as any,
+          priority: 'medium' as any,
+          link: 'enrollments_finance'
+        }))
+      });
+    }
   } catch (notifErr) { console.error('Notification dispatch failed:', notifErr); }
 
-  res.json({ success: true, data: enrollment });
+  return { ok: true, enrollment, nextStatus };
+}
+
+export const approveDeptEnrollment = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const result = await advanceAfterDocumentReview(
+    req.params.id,
+    req.user.id,
+    req.user.organizationId
+  );
+
+  if (!result.ok) {
+    res.status(result.status).json({ success: false, message: result.message });
+    return;
+  }
+
+  res.json({ success: true, data: result.enrollment });
+});
+
+export const advanceEnrollmentDocumentReview = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const existing = await prisma.enrollment.findFirst({
+    where: { id: req.params.id, organizationId: req.user.organizationId },
+    select: { id: true, status: true },
+  });
+
+  if (!existing) {
+    res.status(404).json({ success: false, message: 'Enrollment not found' });
+    return;
+  }
+
+  if (existing.status !== 'pending_doc_review') {
+    res.status(400).json({
+      success: false,
+      message: `Enrollment is already in "${existing.status}" stage and cannot be advanced from document review`,
+    });
+    return;
+  }
+
+  const result = await advanceAfterDocumentReview(
+    existing.id,
+    req.user.id,
+    req.user.organizationId
+  );
+
+  if (!result.ok) {
+    res.status(result.status).json({ success: false, message: result.message });
+    return;
+  }
+
+  res.json({
+    success: true,
+    data: result.enrollment,
+    enrollmentStatus: result.nextStatus,
+  });
 });
 
 export const rejectDeptEnrollment = asyncHandler(async (req: AuthRequest, res: Response) => {

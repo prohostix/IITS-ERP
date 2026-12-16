@@ -5,6 +5,7 @@ import prisma from '../lib/prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { evaluateDocumentGate, SATISFYING_DOC_STATUSES } from '../utils/documentRequirementsGate.js';
+import { advanceAfterDocumentReview } from './enrollmentReviewController.js';
 
 const VALID_KINDS = new Set(['upload', 'form']);
 const VALID_STATUS_UPDATES = new Set(['verified', 'rejected', 'exempt']);
@@ -795,7 +796,7 @@ export const updateEnrollmentDocumentStatus = asyncHandler(async (req: AuthReque
   }
 
   const [enrollment, requirement] = await Promise.all([
-    prisma.enrollment.findFirst({ where: { id: enrollmentId, organizationId }, select: { id: true } }),
+    prisma.enrollment.findFirst({ where: { id: enrollmentId, organizationId }, select: { id: true, status: true } }),
     prisma.documentRequirement.findFirst({ where: { id: requirementId, category: { organizationId } }, select: { id: true } }),
   ]);
 
@@ -829,7 +830,67 @@ export const updateEnrollmentDocumentStatus = asyncHandler(async (req: AuthReque
     },
   });
 
-  res.json({ success: true, data: updated });
+  let enrollmentStatus: string | undefined = enrollment.status;
+  let stageAdvanced = false;
+
+  if (status === 'verified') {
+    const fullEnrollment = await prisma.enrollment.findFirst({
+      where: { id: enrollmentId, organizationId },
+      include: {
+        program: {
+          include: {
+            university: true,
+            category: {
+              include: {
+                requirements: {
+                  where: { isActive: true },
+                  orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+                },
+              },
+            },
+          },
+        },
+        enrollmentDocuments: {
+          select: { requirementId: true, status: true },
+        },
+      },
+    });
+
+    if (fullEnrollment) {
+      enrollmentStatus = fullEnrollment.status;
+      const category = fullEnrollment.program?.category || null;
+      const requiredReqs = (category?.requirements || []).filter(
+        (r: any) => r.isActive !== false && Boolean(r.isRequired)
+      );
+
+      if (category && requiredReqs.length > 0 && fullEnrollment.status === 'pending_doc_review') {
+        const docStatusByReq = new Map(
+          (fullEnrollment.enrollmentDocuments || []).map((d: any) => [
+            d.requirementId,
+            String(d.status || '').toLowerCase(),
+          ])
+        );
+        const outstanding = requiredReqs.filter((r: any) => {
+          const docStatus = docStatusByReq.get(r.id);
+          return docStatus !== 'verified' && docStatus !== 'exempt';
+        });
+
+        if (outstanding.length === 0) {
+          const advanceResult = await advanceAfterDocumentReview(
+            enrollmentId,
+            req.user.id,
+            organizationId
+          );
+          if (advanceResult.ok) {
+            enrollmentStatus = advanceResult.nextStatus;
+            stageAdvanced = true;
+          }
+        }
+      }
+    }
+  }
+
+  res.json({ success: true, data: updated, enrollmentStatus, stageAdvanced });
 });
 
 // ============================================================

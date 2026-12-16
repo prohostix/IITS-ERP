@@ -143,10 +143,17 @@ export function DocumentsPendingPanel() {
       return;
     }
     try {
-      await api.patch(`/enrollments/${selectedRow.enrollmentId}/documents/${requirementId}/status`, {
+      const res = await api.patch(`/enrollments/${selectedRow.enrollmentId}/documents/${requirementId}/status`, {
         status,
         note: note || undefined,
       });
+      if (res.data?.stageAdvanced && res.data?.enrollmentStatus) {
+        const nextStageLabel = String(res.data.enrollmentStatus).replace(/_/g, ' ');
+        toast.success(`All required documents verified. Enrollment moved to ${nextStageLabel}.`);
+        setSelectedRow(null);
+        fetchReport();
+        return;
+      }
       toast.success(`Marked as ${status}`);
       await openChecklist(selectedRow);
       fetchReport();

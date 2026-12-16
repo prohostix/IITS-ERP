@@ -409,6 +409,32 @@ export async function getAllBranchesScope(organizationId: string) {
 }
 
 /**
+ * Returns IDs of study centers in the organization that are not mapped to any branch.
+ */
+export async function getUnassignedBranchCenterIds(
+  organizationId: string,
+  precomputedAllBranches?: Awaited<ReturnType<typeof getAllBranchesScope>>
+): Promise<string[]> {
+  const [allCenters, allBranches] = await Promise.all([
+    prisma.studyCenter.findMany({
+      where: { organizationId },
+      select: { id: true, referredBy: true },
+    }),
+    precomputedAllBranches
+      ? Promise.resolve(precomputedAllBranches)
+      : getAllBranchesScope(organizationId),
+  ]);
+
+  return allCenters
+    .filter((c: any) => {
+      if (allBranches.centerBranchMap[c.id]) return false;
+      if (c.referredBy && allBranches.staffBranchMap[c.referredBy]) return false;
+      return true;
+    })
+    .map((c: any) => c.id);
+}
+
+/**
  * Route guard: when the caller is a Branch Manager, ensure the study center in
  * `req.params[param]` belongs to their branch. Other roles pass straight through.
  */

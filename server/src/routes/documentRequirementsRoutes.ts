@@ -18,6 +18,7 @@ import {
   updateEnrollmentDocumentStatus,
   getDocumentsPendingReport,
 } from '../controllers/documentRequirementsController.js';
+import { advanceEnrollmentDocumentReview } from '../controllers/enrollmentReviewController.js';
 
 const MANAGE_ROLES = new Set(['org_admin', 'superadmin']);
 const UPLOAD_ROLES = new Set([
@@ -95,6 +96,11 @@ enrollmentDocumentsRouter.patch(
   '/:id/documents/:requirementId/status',
   requireVerifyRole,
   updateEnrollmentDocumentStatus
+);
+enrollmentDocumentsRouter.post(
+  '/:id/advance-document-review',
+  requireManageRole,
+  advanceEnrollmentDocumentReview
 );
 
 // /api/v1/reports

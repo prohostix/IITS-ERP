@@ -13,6 +13,10 @@ import {
   updateEnrollmentDocumentStatus,
 } from '../dist/controllers/documentRequirementsController.js';
 import {
+  advanceEnrollmentDocumentReview,
+  getPendingReviews,
+} from '../dist/controllers/enrollmentReviewController.js';
+import {
   validateChecklistFile,
   applyChecklistUploadSuccess,
   applyChecklistUploadFailure,
@@ -245,6 +249,7 @@ test('Static JSX import guard: every capitalised JSX tag in Document Requirement
     '../../client/src/components/panels/EnrollStudentPanel.tsx',
     '../../client/src/components/panels/DocumentRequirementsPanel.tsx',
     '../../client/src/components/panels/DocumentsPendingPanel.tsx',
+    '../../client/src/components/panels/CentersAdmissionsPanel.tsx',
     '../../client/src/components/panels/ProgramsPanel.tsx',
     '../../client/src/components/panels/StudyCentersPanel.tsx',
     '../../client/src/components/ui/dialog.tsx',
@@ -366,4 +371,202 @@ test('Checklist upload state: success flips row to uploaded and drops outstandin
   assert.equal(payload[0].fileName, '10th.pdf');
   assert.equal(payload[0].mimeType, 'application/pdf');
   assert.equal(payload[0].sizeBytes, 12000);
+});
+
+test('Auto-advance on last verified required document and manual advanceEnrollmentDocumentReview', async () => {
+  let enrollmentStatus = 'pending_doc_review';
+  const docStatuses = { 'r-1': 'uploaded', 'r-2': 'uploaded' };
+  let notifiedUsers = [];
+  let reviewerRecorded = null;
+
+  const restore = patchPrisma({
+    enrollment: {
+      findFirst: async () => ({
+        id: 'enr-10',
+        organizationId: 'org-1',
+        status: enrollmentStatus,
+        studentName: 'SGVU TEST',
+        paymentType: 'center_wallet',
+        program: {
+          id: 'prog-10',
+          name: 'BBA',
+          university: { id: 'uni-1', name: 'SGVU', category: 'team_lease' },
+          category: {
+            id: 'cat-ug',
+            name: 'UG',
+            requirements: [
+              { id: 'r-1', name: '10th Marksheet', isRequired: true, isActive: true },
+              { id: 'r-2', name: '12th Marksheet', isRequired: true, isActive: true },
+              { id: 'r-opt', name: 'Migration', isRequired: false, isActive: true },
+            ],
+          },
+        },
+        enrollmentDocuments: Object.entries(docStatuses).map(([requirementId, status]) => ({
+          requirementId,
+          status,
+        })),
+      }),
+      findUnique: async () => ({
+        id: 'enr-10',
+        organizationId: 'org-1',
+        status: enrollmentStatus,
+        studentName: 'SGVU TEST',
+        paymentType: 'center_wallet',
+        program: {
+          id: 'prog-10',
+          name: 'BBA',
+          university: { id: 'uni-1', name: 'SGVU', category: 'team_lease' },
+        },
+      }),
+      update: async (args) => {
+        enrollmentStatus = args.data.status;
+        reviewerRecorded = args.data.departmentReviewer?.connect?.id || null;
+        return {
+          id: 'enr-10',
+          studentName: 'SGVU TEST',
+          status: enrollmentStatus,
+          program: { id: 'prog-10', name: 'BBA' },
+        };
+      },
+    },
+    documentRequirement: {
+      findFirst: async ({ where }) => ({ id: where.id }),
+    },
+    enrollmentDocument: {
+      upsert: async ({ where, update }) => {
+        const reqId = where.enrollmentId_requirementId.requirementId;
+        docStatuses[reqId] = update.status;
+        return { id: `doc-${reqId}`, requirementId: reqId, status: update.status };
+      },
+    },
+    user: {
+      findMany: async () => [{ id: 'fin-1' }, { id: 'fin-2' }],
+    },
+    notification: {
+      createMany: async ({ data }) => {
+        notifiedUsers = data.map((n) => n.userId);
+        return { count: data.length };
+      },
+    },
+  });
+
+  try {
+    // 1. Verify first required doc -> second still uploaded -> stays pending_doc_review
+    const firstRes = await invokeHandler(updateEnrollmentDocumentStatus, {
+      user: { id: 'org-admin-1', role: 'org_admin', organizationId: 'org-1' },
+      params: { id: 'enr-10', requirementId: 'r-1' },
+      body: { status: 'verified' },
+    });
+    assert.equal(firstRes.statusCode, 200);
+    assert.equal(firstRes.body.stageAdvanced, false);
+    assert.equal(firstRes.body.enrollmentStatus, 'pending_doc_review');
+    assert.equal(enrollmentStatus, 'pending_doc_review');
+    assert.equal(notifiedUsers.length, 0);
+
+    // 2. Verify second (last) required doc -> optional still pending -> auto-advances to pending_finance_review
+    const secondRes = await invokeHandler(updateEnrollmentDocumentStatus, {
+      user: { id: 'org-admin-1', role: 'org_admin', organizationId: 'org-1' },
+      params: { id: 'enr-10', requirementId: 'r-2' },
+      body: { status: 'verified' },
+    });
+    assert.equal(secondRes.statusCode, 200);
+    assert.equal(secondRes.body.stageAdvanced, true);
+    assert.equal(secondRes.body.enrollmentStatus, 'pending_finance_review');
+    assert.equal(enrollmentStatus, 'pending_finance_review');
+    assert.equal(reviewerRecorded, 'org-admin-1');
+    assert.deepEqual(notifiedUsers, ['fin-1', 'fin-2']);
+
+    // 3. Manual advance rejects enrollment no longer in pending_doc_review
+    const alreadyMoved = await invokeHandler(advanceEnrollmentDocumentReview, {
+      user: { id: 'org-admin-1', role: 'org_admin', organizationId: 'org-1' },
+      params: { id: 'enr-10' },
+    });
+    assert.equal(alreadyMoved.statusCode, 400);
+
+    // 4. Manual advance moves an enrollment in pending_doc_review
+    enrollmentStatus = 'pending_doc_review';
+    notifiedUsers = [];
+    const manualRes = await invokeHandler(advanceEnrollmentDocumentReview, {
+      user: { id: 'org-admin-1', role: 'org_admin', organizationId: 'org-1' },
+      params: { id: 'enr-10' },
+    });
+    assert.equal(manualRes.statusCode, 200);
+    assert.equal(manualRes.body.enrollmentStatus, 'pending_finance_review');
+    assert.equal(enrollmentStatus, 'pending_finance_review');
+    assert.deepEqual(notifiedUsers, ['fin-1', 'fin-2']);
+  } finally {
+    restore();
+  }
+});
+
+test('getPendingReviews includes unassigned centers for ops_admin while keeping ops_sub_admin and branch_manager strictly branch-scoped', async () => {
+  const seenCenterFilters = {};
+
+  const restore = patchPrisma({
+    branch: {
+      findMany: async () => [{ id: 'br-1', name: 'Calicut', salesDeptId: null, operationsDeptId: null, branchManagerId: null, additionalDepts: [] }],
+      findFirst: async () => ({ id: 'br-1', organizationId: 'org-1', name: 'Calicut', salesDeptId: null, operationsDeptId: null, branchManagerId: null, additionalDepts: [] }),
+      findUnique: async () => ({ id: 'br-1', organizationId: 'org-1', name: 'Calicut', salesDeptId: null, operationsDeptId: null, branchManagerId: null, additionalDepts: [] }),
+    },
+    user: {
+      findMany: async () => [],
+    },
+    designation: {
+      findMany: async () => [],
+    },
+    studyCenterInvite: {
+      findMany: async () => [],
+    },
+    studyCenter: {
+      findMany: async (args) => {
+        if (args?.where?.OR) {
+          // Branch-mapped centers only
+          return [{ id: 'center-calicut' }];
+        }
+        // All org centers: one mapped to Calicut, one unassigned (Online Test)
+        return [
+          { id: 'center-calicut', referredBy: null },
+          { id: 'center-online-test', referredBy: null },
+        ];
+      },
+    },
+    teamPermission: {
+      findFirst: async () => null,
+      findUnique: async () => null,
+    },
+    enrollment: {
+      findMany: async (args) => {
+        seenCenterFilters.last = args.where.studyCenterId?.in || null;
+        return [];
+      },
+    },
+  });
+
+  try {
+    // ops_admin with branchId -> sees branch center + unassigned center
+    const opsAdminRes = await invokeHandler(getPendingReviews, {
+      user: { id: 'u-ops', role: 'ops_admin', organizationId: 'org-1', branchId: 'br-1' },
+      query: {},
+    });
+    assert.equal(opsAdminRes.statusCode, 200);
+    assert.deepEqual([...seenCenterFilters.last].sort(), ['center-calicut', 'center-online-test']);
+
+    // ops_sub_admin with branchId -> strictly branch-scoped (NO unassigned center)
+    const opsSubRes = await invokeHandler(getPendingReviews, {
+      user: { id: 'u-sub', role: 'ops_sub_admin', organizationId: 'org-1', branchId: 'br-1' },
+      query: {},
+    });
+    assert.equal(opsSubRes.statusCode, 200);
+    assert.deepEqual(seenCenterFilters.last, ['center-calicut']);
+
+    // branch_manager with branchId -> strictly branch-scoped (NO unassigned center)
+    const bmRes = await invokeHandler(getPendingReviews, {
+      user: { id: 'u-bm', role: 'branch_manager', organizationId: 'org-1', branchId: 'br-1' },
+      query: {},
+    });
+    assert.equal(bmRes.statusCode, 200);
+    assert.deepEqual(seenCenterFilters.last, ['center-calicut']);
+  } finally {
+    restore();
+  }
 });
