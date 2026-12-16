@@ -8,7 +8,7 @@ import { evaluateDocumentGate, SATISFYING_DOC_STATUSES } from '../utils/document
 import {
   ACADEMIC_LEVELS,
   ACADEMIC_ANSWER_TYPES,
-  matchDocumentByRequirementIdFirst,
+  matchDocumentsToRequirements,
   resolveRequirementDocStatus,
 } from '../utils/academicQuestionsHelper.js';
 import { advanceAfterDocumentReview } from './enrollmentReviewController.js';
@@ -603,15 +603,15 @@ export const getEnrollmentDocuments = asyncHandler(async (req: AuthRequest, res:
   const category = enrollment.program?.category || null;
   const requirements = category?.requirements || [];
   const docByReqId = new Map((enrollment.enrollmentDocuments || []).map((d) => [d.requirementId, d]));
+  const unmatchedReqs = requirements.filter((r) => !docByReqId.has(r.id)).map((r) => ({ id: r.id, name: r.name }));
+  const legacyByReqId = matchDocumentsToRequirements(
+    Array.isArray(enrollment.documents) ? (enrollment.documents as any[]) : [],
+    unmatchedReqs
+  );
 
   const items = requirements.map((r) => {
     const doc = docByReqId.get(r.id) || null;
-    const legacyDoc = !doc
-      ? matchDocumentByRequirementIdFirst(
-          Array.isArray(enrollment.documents) ? (enrollment.documents as any[]) : [],
-          { id: r.id, name: r.name }
-        )
-      : null;
+    const legacyDoc = !doc ? legacyByReqId.get(r.id) || null : null;
     const resolvedStatus = resolveRequirementDocStatus(doc, legacyDoc);
     return {
       requirementId: r.id,
@@ -872,7 +872,7 @@ export const updateEnrollmentDocumentStatus = asyncHandler(async (req: AuthReque
           },
         },
         enrollmentDocuments: {
-          select: { requirementId: true, status: true },
+          select: { requirementId: true, status: true, fileUrl: true, formData: true },
         },
       },
     });
@@ -889,11 +889,13 @@ export const updateEnrollmentDocumentStatus = asyncHandler(async (req: AuthReque
           (fullEnrollment.enrollmentDocuments || []).map((d: any) => [d.requirementId, d])
         );
         const legacyDocs = Array.isArray(fullEnrollment.documents) ? (fullEnrollment.documents as any[]) : [];
+        const unmatchedReqs = requiredReqs
+          .filter((r: any) => !docByReq.has(r.id))
+          .map((r: any) => ({ id: r.id, name: r.name }));
+        const legacyByReq = matchDocumentsToRequirements(legacyDocs, unmatchedReqs);
         const outstanding = requiredReqs.filter((r: any) => {
           const checklistDoc = docByReq.get(r.id) || null;
-          const legacyDoc = !checklistDoc
-            ? matchDocumentByRequirementIdFirst(legacyDocs, { id: r.id, name: r.name })
-            : null;
+          const legacyDoc = !checklistDoc ? legacyByReq.get(r.id) || null : null;
           const docStatus = resolveRequirementDocStatus(checklistDoc, legacyDoc);
           return docStatus !== 'verified' && docStatus !== 'exempt';
         });
@@ -975,7 +977,7 @@ export const getDocumentsPendingReport = asyncHandler(async (req: AuthRequest, r
         },
       },
       enrollmentDocuments: {
-        select: { requirementId: true, status: true, note: true },
+        select: { requirementId: true, status: true, note: true, fileUrl: true, formData: true },
       },
     },
     orderBy: { createdAt: 'desc' },
@@ -988,16 +990,18 @@ export const getDocumentsPendingReport = asyncHandler(async (req: AuthRequest, r
     if (requiredReqs.length === 0) continue;
 
     const docByReq = new Map((e.enrollmentDocuments || []).map((d) => [d.requirementId, d]));
+    const unmatchedReqs = requiredReqs
+      .filter((r) => !docByReq.has(r.id))
+      .map((r) => ({ id: r.id, name: r.name }));
+    const legacyByReq = matchDocumentsToRequirements(
+      Array.isArray(e.documents) ? (e.documents as any[]) : [],
+      unmatchedReqs
+    );
     const missing: Array<{ requirementId: string; name: string; status: string; note: string | null }> = [];
 
     for (const r of requiredReqs) {
       const doc = docByReq.get(r.id);
-      const legacyDoc = !doc
-        ? matchDocumentByRequirementIdFirst(
-            Array.isArray(e.documents) ? (e.documents as any[]) : [],
-            { id: r.id, name: r.name }
-          )
-        : null;
+      const legacyDoc = !doc ? legacyByReq.get(r.id) || null : null;
       const status = resolveRequirementDocStatus(doc, legacyDoc);
       if (!SATISFYING_DOC_STATUSES.has(status)) {
         missing.push({

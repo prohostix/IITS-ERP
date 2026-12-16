@@ -34,6 +34,7 @@ import {
 import {
   documentNamesMatch as serverDocumentNamesMatch,
   documentMatchesRequirement,
+  matchDocumentsToRequirements,
   normalizeDocumentCanonicalKey,
   resolveRequirementDocStatus,
 } from '../dist/utils/academicQuestionsHelper.js';
@@ -989,4 +990,77 @@ test('documentMatchesRequirement: canonical matching (10th/SSLC/Matric, 12th/+2/
   assert.equal(resolveRequirementDocStatus(null, { status: 'approved', url: '/uploads/10.pdf' }), 'verified');
   assert.equal(resolveRequirementDocStatus(null, { url: '/uploads/12.pdf' }), 'uploaded');
   assert.equal(resolveRequirementDocStatus(null, null), 'pending');
+});
+
+test('documentMatchesRequirement & matchDocumentsToRequirements: signature excluded, 1-to-1 file consumption, and no-file/missing requirement stays pending', () => {
+  // 1. Signature has its own canonical key and never satisfies Aadhaar or any other requirement
+  assert.equal(normalizeDocumentCanonicalKey('Signature'), 'signature');
+  assert.equal(normalizeDocumentCanonicalKey('Student Sign'), 'signature');
+  assert.equal(
+    documentMatchesRequirement(
+      { name: 'Signature', reqName: 'Signature', url: '/uploads/sig.jpg', requirementId: null },
+      { id: 'r-aadhaar', name: 'Aadhaar Card' }
+    ),
+    false
+  );
+  assert.equal(
+    documentMatchesRequirement(
+      { name: 'Signature', reqName: 'Signature', url: '/uploads/sig.jpg', requirementId: 'r-aadhaar' },
+      { id: 'r-aadhaar', name: 'Aadhaar Card' }
+    ),
+    false
+  );
+  assert.equal(
+    documentMatchesRequirement(
+      { name: 'Signature', reqName: 'Signature', url: '/uploads/sig.jpg', requirementId: null },
+      { id: 'r-sig', name: 'Signature' }
+    ),
+    false
+  );
+
+  // 2. Two requirements never consume one file: only the requirement matching the document's canonical key takes it
+  const ugReqs = [
+    { id: 'r-10', name: '10th Mark Sheet' },
+    { id: 'r-12', name: '+2 Marklist' },
+    { id: 'r-aadhaar', name: 'Aadhaar Card' },
+  ];
+  const singleAmbiguousFile = [
+    {
+      name: '20433_Inter_Marksheet_0.jpeg',
+      reqName: '10th Certificate',
+      url: '/uploads/10th-only.jpg',
+      requirementId: null,
+    },
+  ];
+  const matchedSingle = matchDocumentsToRequirements(singleAmbiguousFile, ugReqs);
+  assert.equal(matchedSingle.get('r-10')?.url, '/uploads/10th-only.jpg');
+  assert.equal(matchedSingle.get('r-12'), undefined, '+2 Marklist must not reuse the 10th file');
+  assert.equal(matchedSingle.get('r-aadhaar'), undefined);
+
+  // Even when two requirements share the same canonical key, one stored file satisfies at most one
+  const dupKeyReqs = [
+    { id: 'r-10a', name: '10th Mark Sheet' },
+    { id: 'r-10b', name: 'SSLC Certificate' },
+  ];
+  const matchedDupKey = matchDocumentsToRequirements(
+    [{ name: 'sslc.pdf', reqName: '10th Certificate', url: '/uploads/sslc.pdf', requirementId: null }],
+    dupKeyReqs
+  );
+  assert.equal(matchedDupKey.size, 1, 'One stored file may satisfy at most one requirement');
+
+  // 3. Requirement with no matching document with a file stays missing (never paired with leftover Signature)
+  const yousafLegacy = [
+    { name: 'Signature', reqName: 'Signature', url: '/uploads/sig.jpeg', requirementId: null },
+    { name: 'SSLC_Certificate.pdf', reqName: '10th Certificate', url: '/uploads/sslc.pdf', requirementId: null },
+    { name: 'Higher_Secondary_Certificate.pdf', reqName: '12th Certificate', url: '/uploads/hsc.pdf', requirementId: null },
+  ];
+  const matchedYousaf = matchDocumentsToRequirements(yousafLegacy, ugReqs);
+  assert.equal(matchedYousaf.get('r-10')?.url, '/uploads/sslc.pdf');
+  assert.equal(matchedYousaf.get('r-12')?.url, '/uploads/hsc.pdf');
+  assert.equal(matchedYousaf.get('r-aadhaar'), undefined, 'Aadhaar must not pair with leftover Signature');
+  assert.equal(resolveRequirementDocStatus(null, matchedYousaf.get('r-aadhaar') || null), 'pending');
+
+  // Legacy entry without a file URL must still report pending (missing), even if marked approved
+  assert.equal(resolveRequirementDocStatus(null, { status: 'approved', url: '' }), 'pending');
+  assert.equal(resolveRequirementDocStatus(null, { status: 'uploaded', url: null }), 'pending');
 });

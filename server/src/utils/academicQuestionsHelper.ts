@@ -124,6 +124,7 @@ export function findMissingAcademicQuestions(
 
 /**
  * Canonicalizes document names so equivalent labels match reliably:
+ * - Signature / Sign -> "signature" (excluded from document requirement matching)
  * - 10th / tenth / SSLC / Matric -> "tenth"
  * - 12th / twelfth / +2 / Plus Two / Inter / PUC / Higher Secondary -> "twelfth"
  * - Aadhaar / Aadhar / Adhar -> "aadhaar"
@@ -138,6 +139,7 @@ export function normalizeDocumentCanonicalKey(rawName: string | null | undefined
     .replace(/\s+/g, ' ')
     .trim();
   if (!s) return '';
+  if (/\bsign(ature)?\b/.test(s)) return 'signature';
   if (/\baadhaa?r\b|\badhar\b/.test(s)) return 'aadhaar';
   if (/\b(10th|tenth|sslc|matric|matriculation)\b/.test(s) || /\bclass\s*(10|x)\b/.test(s)) {
     return 'tenth';
@@ -156,76 +158,199 @@ export function normalizeDocumentCanonicalKey(rawName: string | null | undefined
     .trim();
 }
 
+const EXCLUDED_CANONICAL_KEYS = new Set(['signature']);
+
+export function hasDocumentFile(doc: Record<string, any> | null | undefined): boolean {
+  if (!doc) return false;
+  const url = typeof doc.url === 'string' ? doc.url.trim() : '';
+  const fileUrl = typeof doc.fileUrl === 'string' ? doc.fileUrl.trim() : '';
+  return Boolean(url || fileUrl);
+}
+
+function isSignatureDocument(doc: Record<string, any> | null | undefined): boolean {
+  if (!doc) return false;
+  const labels = [doc.reqName, doc.name, doc.fileName].filter(
+    (c): c is string => typeof c === 'string' && c.trim().length > 0
+  );
+  return labels.some((label) => normalizeDocumentCanonicalKey(label) === 'signature');
+}
+
+function getDocumentCanonicalKey(doc: Record<string, any> | null | undefined): string {
+  if (!doc) return '';
+  // Prefer reqName (the document type slot) when present so a filename like
+  // "20433_Inter_Marksheet_0.jpeg" uploaded under reqName "10th Certificate"
+  // only gets the canonical key of its slot ("tenth"), not a second key from the filename.
+  if (typeof doc.reqName === 'string' && doc.reqName.trim()) {
+    const key = normalizeDocumentCanonicalKey(doc.reqName);
+    if (key) return key;
+  }
+  for (const fallback of [doc.name, doc.fileName]) {
+    if (typeof fallback === 'string' && fallback.trim()) {
+      const key = normalizeDocumentCanonicalKey(fallback);
+      if (key) return key;
+    }
+  }
+  return '';
+}
+
 export function documentNamesMatch(a: string | null | undefined, b: string | null | undefined): boolean {
   const ka = normalizeDocumentCanonicalKey(a);
   const kb = normalizeDocumentCanonicalKey(b);
-  return Boolean(ka && kb && ka === kb);
+  if (!ka || !kb || EXCLUDED_CANONICAL_KEYS.has(ka) || EXCLUDED_CANONICAL_KEYS.has(kb)) {
+    return false;
+  }
+  return ka === kb;
 }
 
 /**
  * Single matcher deciding whether a stored document entry satisfies a DocumentRequirement:
- * 1. If the document carries a non-empty requirementId, match strictly by requirementId
+ * 1. Signature documents are never allowed to satisfy any document requirement.
+ * 2. If the document carries a non-empty requirementId, match strictly by requirementId
  *    (beats any name mismatch when a requirement is renamed).
- * 2. Otherwise match by canonical key derived from reqName/name vs requirement.name.
+ * 3. Otherwise match by the document's single canonical key (reqName preferred over name)
+ *    against requirement.name.
  */
 export function documentMatchesRequirement(
   doc: Record<string, any> | null | undefined,
   requirement: { id: string; name: string } | null | undefined
 ): boolean {
   if (!doc || !requirement) return false;
+  if (isSignatureDocument(doc)) return false;
 
   if (typeof doc.requirementId === 'string' && doc.requirementId.trim()) {
     return doc.requirementId.trim() === requirement.id;
   }
 
   const reqKey = normalizeDocumentCanonicalKey(requirement.name);
-  if (!reqKey) return false;
-  const candidates = [doc.reqName, doc.name].filter((c) => typeof c === 'string' && c.trim());
-  return candidates.some((c) => normalizeDocumentCanonicalKey(c) === reqKey);
+  if (!reqKey || EXCLUDED_CANONICAL_KEYS.has(reqKey)) return false;
+
+  const docKey = getDocumentCanonicalKey(doc);
+  if (!docKey || EXCLUDED_CANONICAL_KEYS.has(docKey)) return false;
+  return docKey === reqKey;
 }
 
 /**
  * Finds the matching document entry in Enrollment.documents for a DocumentRequirement.
  * Prefers an exact requirementId match first, then falls back to canonical key match
  * on legacy entries where requirementId is null/absent.
+ * Optional `usedDocs` prevents one stored document from satisfying more than one requirement.
  */
 export function matchDocumentByRequirementIdFirst<T extends Record<string, any>>(
   documents: T[] | null | undefined,
-  requirement: { id: string; name: string }
+  requirement: { id: string; name: string },
+  usedDocs?: Set<T>
 ): T | undefined {
   if (!Array.isArray(documents) || !requirement) return undefined;
 
-  const byId = documents.find(
-    (d) => d && typeof d.requirementId === 'string' && d.requirementId.trim() === requirement.id
-  );
-  if (byId) return byId;
+  const isAvailable = (d: T | null | undefined): d is T =>
+    Boolean(d) && (!usedDocs || !usedDocs.has(d)) && !isSignatureDocument(d);
 
-  return documents.find(
+  const byId = documents.find(
+    (d) => isAvailable(d) && typeof d.requirementId === 'string' && d.requirementId.trim() === requirement.id
+  );
+  if (byId) {
+    if (usedDocs) usedDocs.add(byId);
+    return byId;
+  }
+
+  const byCanonical = documents.find(
     (d) =>
-      d &&
+      isAvailable(d) &&
       (d.requirementId === null || d.requirementId === undefined || d.requirementId === '') &&
       documentMatchesRequirement(d, requirement)
   );
+  if (byCanonical && usedDocs) {
+    usedDocs.add(byCanonical);
+  }
+  return byCanonical;
+}
+
+/**
+ * Assigns stored documents to requirements 1-to-1 so one stored document can satisfy
+ * at most one requirement.
+ * Pass 1: exact requirementId matches (beats name mismatches).
+ * Pass 2: canonical-key matches on remaining unused legacy entries without requirementId.
+ * Signature documents are excluded, and unmatched requirements receive no leftover document.
+ */
+export function matchDocumentsToRequirements<T extends Record<string, any>>(
+  documents: T[] | null | undefined,
+  requirements: Array<{ id: string; name: string }>
+): Map<string, T> {
+  const matched = new Map<string, T>();
+  if (!Array.isArray(documents) || !Array.isArray(requirements) || requirements.length === 0) {
+    return matched;
+  }
+
+  const used = new Set<T>();
+
+  // Pass 1: exact requirementId match
+  for (const req of requirements) {
+    const byId = documents.find(
+      (d) =>
+        d &&
+        !used.has(d) &&
+        !isSignatureDocument(d) &&
+        typeof d.requirementId === 'string' &&
+        d.requirementId.trim() === req.id
+    );
+    if (byId) {
+      used.add(byId);
+      matched.set(req.id, byId);
+    }
+  }
+
+  // Pass 2: canonical key match on remaining unused legacy entries (requirementId null/empty)
+  for (const req of requirements) {
+    if (matched.has(req.id)) continue;
+    const byCanonical = documents.find(
+      (d) =>
+        d &&
+        !used.has(d) &&
+        !isSignatureDocument(d) &&
+        (d.requirementId === null || d.requirementId === undefined || d.requirementId === '') &&
+        documentMatchesRequirement(d, req)
+    );
+    if (byCanonical) {
+      used.add(byCanonical);
+      matched.set(req.id, byCanonical);
+    }
+  }
+
+  return matched;
 }
 
 /**
  * Resolves the effective checklist status for a requirement from either its
  * EnrollmentDocument row or a matched legacy Enrollment.documents entry.
- * Legacy "approved" status maps to "verified" so approved legacy uploads count as verified.
+ * Legacy "approved" status maps to "verified" so approved legacy uploads count as verified,
+ * provided the legacy entry actually has a file attached.
+ * If no matching document with a file exists (and it is not explicitly verified/exempt/rejected),
+ * returns "pending" (missing).
  */
 export function resolveRequirementDocStatus(
-  checklistDoc: { status?: string | null } | null | undefined,
-  legacyDoc: { status?: string | null; url?: string | null } | null | undefined
+  checklistDoc: { status?: string | null; fileUrl?: string | null; formData?: any } | null | undefined,
+  legacyDoc: { status?: string | null; url?: string | null; fileUrl?: string | null } | null | undefined
 ): string {
   if (checklistDoc?.status) {
-    return String(checklistDoc.status).toLowerCase();
+    const status = String(checklistDoc.status).toLowerCase();
+    if (
+      status === 'uploaded' &&
+      checklistDoc.fileUrl !== undefined &&
+      !hasDocumentFile(checklistDoc) &&
+      !checklistDoc.formData &&
+      !hasDocumentFile(legacyDoc)
+    ) {
+      return 'pending';
+    }
+    return status;
   }
   if (legacyDoc) {
     const legacyStatus = String(legacyDoc.status || '').toLowerCase();
-    if (legacyStatus === 'approved' || legacyStatus === 'verified') return 'verified';
     if (legacyStatus === 'rejected') return 'rejected';
     if (legacyStatus === 'exempt') return 'exempt';
-    if (legacyDoc.url) return 'uploaded';
+    if (!hasDocumentFile(legacyDoc)) return 'pending';
+    if (legacyStatus === 'approved' || legacyStatus === 'verified') return 'verified';
+    return 'uploaded';
   }
   return 'pending';
 }
