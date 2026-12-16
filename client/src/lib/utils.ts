@@ -32,3 +32,54 @@ export function formatDateDMY(value?: string | Date | null): string {
   const yyyy = parsed.getFullYear();
   return `${dd}/${mm}/${yyyy}`;
 }
+
+/**
+ * Formats a visitor's check-out timestamp in Asia/Kolkata (12-hour with am/pm).
+ * Prefers the UTC DateTime `checkOutAt` so legacy UTC `checkOutTime` strings display
+ * accurately in IST without mutating stored data. Includes the IST date (e.g. "3 Dec, 3:04 pm")
+ * when check-out occurs on a different calendar day from check-in.
+ */
+export function formatVisitorCheckOut(visitor?: {
+  checkOutAt?: string | Date | null;
+  checkOutTime?: string | null;
+  checkInAt?: string | Date | null;
+  visitDate?: string | Date | null;
+} | null): string {
+  if (!visitor) return '';
+  if (visitor.checkOutAt) {
+    const outDate = visitor.checkOutAt instanceof Date ? visitor.checkOutAt : new Date(visitor.checkOutAt);
+    if (!Number.isNaN(outDate.getTime())) {
+      const timeStr = outDate
+        .toLocaleTimeString('en-IN', {
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+          timeZone: 'Asia/Kolkata',
+        })
+        .toLowerCase();
+
+      const outDayIST = outDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      let inDayIST = '';
+      if (visitor.checkInAt) {
+        const inDate = visitor.checkInAt instanceof Date ? visitor.checkInAt : new Date(visitor.checkInAt);
+        if (!Number.isNaN(inDate.getTime())) {
+          inDayIST = inDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        }
+      } else if (visitor.visitDate) {
+        const vd = visitor.visitDate instanceof Date ? visitor.visitDate.toISOString() : String(visitor.visitDate);
+        inDayIST = vd.slice(0, 10);
+      }
+
+      if (inDayIST && outDayIST !== inDayIST) {
+        const dateLabel = outDate.toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          timeZone: 'Asia/Kolkata',
+        });
+        return `${dateLabel}, ${timeStr}`;
+      }
+      return timeStr;
+    }
+  }
+  return visitor.checkOutTime || '';
+}

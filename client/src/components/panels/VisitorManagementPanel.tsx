@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { formatVisitorCheckOut } from '@/lib/utils';
 
 interface HostUser {
   id: string;
@@ -286,7 +287,7 @@ export function VisitorManagementPanel() {
       `"${(v.company || '').replace(/"/g, '""')}"`,
       v.visitDate ? v.visitDate.split('T')[0] : '',
       `"${v.checkInTime || ''}"`,
-      `"${v.checkOutTime || ''}"`,
+      `"${formatVisitorCheckOut(v)}"`,
       `"${v.purpose.replace(/"/g, '""')}"`,
       `"${(v.hostUser?.name || 'Unassigned').replace(/"/g, '""')}"`,
       `"${(v.hostUser?.department?.name || '').replace(/"/g, '""')}"`,
@@ -525,9 +526,9 @@ export function VisitorManagementPanel() {
                           <div className="text-muted-foreground mt-0.5 flex items-center gap-1">
                             <Clock className="w-3 h-3" /> In: <span className="font-semibold text-foreground">{visitor.checkInTime || '—'}</span>
                           </div>
-                          {visitor.checkOutTime && (
+                          {(visitor.checkOutAt || visitor.checkOutTime) && (
                             <div className="text-muted-foreground flex items-center gap-1">
-                              <LogOut className="w-3 h-3" /> Out: <span className="font-medium">{visitor.checkOutTime}</span>
+                              <LogOut className="w-3 h-3" /> Out: <span className="font-medium">{formatVisitorCheckOut(visitor)}</span>
                             </div>
                           )}
                         </td>

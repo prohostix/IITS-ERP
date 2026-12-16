@@ -21,6 +21,7 @@ import { TADAClaimsPanel } from '@/components/panels/TADAClaimsPanel';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { todayLocalISO } from '@/lib/roomFormat';
+import { formatVisitorCheckOut } from '@/lib/utils';
 
 interface HostUser {
   id: string;
@@ -786,7 +787,7 @@ export function ModernFrontOfficeDashboard({
                             {v.checkInTime || '—'}
                           </td>
                           <td className="py-2.5 px-3 text-muted-foreground font-mono text-[11px]">
-                            {v.checkOutTime || '—'}
+                            {formatVisitorCheckOut(v) || '—'}
                           </td>
                           <td className="py-2.5 px-3">
                             {v.status === 'checked_in' ? (
