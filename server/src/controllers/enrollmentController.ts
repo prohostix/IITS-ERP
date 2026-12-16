@@ -8,6 +8,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
 import { checkEnrollmentDocumentGate, persistInitialEnrollmentDocuments } from '../utils/documentRequirementsGate.js';
+import { validateAcademicAnswers } from '../utils/academicQuestionsHelper.js';
 import bcrypt from 'bcryptjs';
 
 class EnrollmentBusinessError extends Error {
@@ -346,6 +347,7 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
     alternativePhone,
     maritalStatus: rawMaritalStatus,
     currentlyWorking: rawCurrentlyWorking,
+    academicAnswers: rawAcademicAnswers,
     paymentMethod,
     totalFee,
   } = req.body;
@@ -506,6 +508,44 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
     return;
   }
 
+  // Category-based Academic Questions validation
+  const parsedAcademicAnswers = Array.isArray(rawAcademicAnswers)
+    ? rawAcademicAnswers
+    : (typeof rawAcademicAnswers === 'string' && rawAcademicAnswers.trim() ? JSON.parse(rawAcademicAnswers) : []);
+  let normalizedAcademicAnswers: any[] = [];
+  if (prog.categoryId) {
+    const categoryQuestions = await prisma.academicQuestion.findMany({
+      where: { categoryId: prog.categoryId, isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+    if (categoryQuestions.length > 0) {
+      const academicCheck = validateAcademicAnswers(categoryQuestions, parsedAcademicAnswers);
+      if (!academicCheck.ok) {
+        res.status(400).json({
+          success: false,
+          message: `Academic detail "${academicCheck.firstMissingLabel}" is required`,
+          missingQuestions: academicCheck.missingLabels,
+        });
+        return;
+      }
+      normalizedAcademicAnswers = academicCheck.normalized;
+    }
+  }
+
+  // Attach stable requirementId to Enrollment.documents entries when matched against category requirements
+  const parsedDocumentsRaw = documents ? (typeof documents === 'string' ? JSON.parse(documents) : documents) : [];
+  const enrichedDocuments = Array.isArray(parsedDocumentsRaw)
+    ? parsedDocumentsRaw.map((doc: any) => {
+        if (!doc || typeof doc !== 'object') return doc;
+        if (doc.requirementId !== undefined) return doc;
+        const storedName = String(doc.reqName || doc.name || '').trim().toLowerCase();
+        const matchedReq = (docGate.requirements || []).find(
+          (r: any) => String(r.name || '').trim().toLowerCase() === storedName
+        );
+        return { ...doc, requirementId: matchedReq ? matchedReq.id : null };
+      })
+    : [];
+
   const enrollment = await prisma.$transaction(async (tx) => {
     // 1. Create or find User
     let user = await tx.user.findUnique({ where: { email: studentEmail } });
@@ -606,8 +646,9 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
         currentlyWorking,
         admissionDate: admissionDate ? new Date(admissionDate) : new Date(),
         status: 'pending_doc_review',
-        documents: documents ? (typeof documents === 'string' ? JSON.parse(documents) : documents) : [],
+        documents: enrichedDocuments,
         educationalDetails: educationalDetails ? (typeof educationalDetails === 'string' ? JSON.parse(educationalDetails) : educationalDetails) : [],
+        academicAnswers: normalizedAcademicAnswers,
         paymentMethod: effectivePaymentMethod,
         totalFee: computedTotalFee,
         organization: { connect: { id: organizationId } },

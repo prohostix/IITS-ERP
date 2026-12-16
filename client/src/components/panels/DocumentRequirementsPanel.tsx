@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Plus, Edit, Trash2, Copy, ArrowUp, ArrowDown, ShieldAlert, ShieldCheck,
-  FileText, Upload, ClipboardList, FolderOpen, X
+  FileText, Upload, ClipboardList, FolderOpen, X, GraduationCap
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -9,12 +9,23 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
+import { type AcademicQuestionItem, LEVEL_ORDER, LEVEL_TITLES } from './AcademicAnswersEditDialog';
+
+const ANSWER_TYPE_LABELS: Record<string, string> = {
+  text: 'Text',
+  number: 'Number',
+  year: 'Year',
+  date: 'Date',
+  dropdown: 'Dropdown',
+  yesno: 'Yes / No',
+};
 
 interface ProgramCategory {
   id: string;
@@ -25,6 +36,7 @@ interface ProgramCategory {
   enforceBlock: boolean;
   programCount: number;
   requirementCount: number;
+  questionCount?: number;
 }
 
 interface FormFieldDef {
@@ -55,9 +67,38 @@ export function DocumentRequirementsPanel() {
 
   const [categories, setCategories] = useState<ProgramCategory[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [activeRightTab, setActiveRightTab] = useState<'documents' | 'questions'>('documents');
   const [requirements, setRequirements] = useState<DocumentRequirement[]>([]);
+  const [academicQuestions, setAcademicQuestions] = useState<AcademicQuestionItem[]>([]);
   const [loadingCats, setLoadingCats] = useState(true);
   const [loadingReqs, setLoadingReqs] = useState(false);
+  const [loadingQuestions, setLoadingQuestions] = useState(false);
+
+  // Inline add question strip
+  const [newQForm, setNewQForm] = useState({
+    label: '',
+    answerType: 'text',
+    level: 'tenth',
+    isRequired: true,
+    optionsStr: '',
+  });
+  const [addingQuestion, setAddingQuestion] = useState(false);
+
+  // Edit academic question dialog
+  const [editingQuestion, setEditingQuestion] = useState<AcademicQuestionItem | null>(null);
+  const [editQForm, setEditQForm] = useState({
+    label: '',
+    answerType: 'text',
+    level: 'tenth',
+    isRequired: true,
+    optionsStr: '',
+  });
+  const [savingEditQ, setSavingEditQ] = useState(false);
+
+  // Copy academic questions dialog
+  const [copyQDialogOpen, setCopyQDialogOpen] = useState(false);
+  const [copyQSourceId, setCopyQSourceId] = useState('');
+  const [copyingQ, setCopyingQ] = useState(false);
 
   // Add Category dialog
   const [catDialogOpen, setCatDialogOpen] = useState(false);
@@ -117,13 +158,30 @@ export function DocumentRequirementsPanel() {
     }
   }, []);
 
+  const fetchQuestions = useCallback(async (categoryId: string | null) => {
+    if (!categoryId) {
+      setAcademicQuestions([]);
+      return;
+    }
+    setLoadingQuestions(true);
+    try {
+      const res = await api.get('/document-requirements/academic-questions', { params: { categoryId } });
+      setAcademicQuestions(res.data.data || []);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to load academic questions');
+    } finally {
+      setLoadingQuestions(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchCategories();
   }, [fetchCategories]);
 
   useEffect(() => {
     fetchRequirements(selectedCategoryId);
-  }, [selectedCategoryId, fetchRequirements]);
+    fetchQuestions(selectedCategoryId);
+  }, [selectedCategoryId, fetchRequirements, fetchQuestions]);
 
   const selectedCategory = categories.find((c) => c.id === selectedCategoryId) || null;
 
@@ -306,6 +364,158 @@ export function DocumentRequirementsPanel() {
     }
   };
 
+  const handleAddQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCategoryId || !canManage) return;
+    const cleanLabel = newQForm.label.trim();
+    if (!cleanLabel) {
+      toast.error('Please enter a question');
+      return;
+    }
+    const options =
+      newQForm.answerType === 'dropdown'
+        ? newQForm.optionsStr.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+    if (newQForm.answerType === 'dropdown' && options.length === 0) {
+      toast.error('Dropdown questions require at least one option');
+      return;
+    }
+    setAddingQuestion(true);
+    try {
+      await api.post('/document-requirements/academic-questions', {
+        categoryId: selectedCategoryId,
+        label: cleanLabel,
+        answerType: newQForm.answerType,
+        level: newQForm.level,
+        isRequired: newQForm.isRequired,
+        options,
+      });
+      toast.success('Academic question added');
+      setNewQForm({ label: '', answerType: 'text', level: newQForm.level, isRequired: true, optionsStr: '' });
+      fetchQuestions(selectedCategoryId);
+      fetchCategories();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to add question');
+    } finally {
+      setAddingQuestion(false);
+    }
+  };
+
+  const openEditQuestion = (q: AcademicQuestionItem) => {
+    setEditingQuestion(q);
+    setEditQForm({
+      label: q.label,
+      answerType: q.answerType,
+      level: q.level,
+      isRequired: q.isRequired,
+      optionsStr: Array.isArray(q.options) ? q.options.join(', ') : '',
+    });
+  };
+
+  const handleSaveEditQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingQuestion || !selectedCategoryId) return;
+    const cleanLabel = editQForm.label.trim();
+    if (!cleanLabel) {
+      toast.error('Question label cannot be empty');
+      return;
+    }
+    const options =
+      editQForm.answerType === 'dropdown'
+        ? editQForm.optionsStr.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+    if (editQForm.answerType === 'dropdown' && options.length === 0) {
+      toast.error('Dropdown questions require at least one option');
+      return;
+    }
+    setSavingEditQ(true);
+    try {
+      await api.patch(`/document-requirements/academic-questions/${editingQuestion.id}`, {
+        label: cleanLabel,
+        answerType: editQForm.answerType,
+        level: editQForm.level,
+        isRequired: editQForm.isRequired,
+        options,
+      });
+      toast.success('Question updated');
+      setEditingQuestion(null);
+      fetchQuestions(selectedCategoryId);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to update question');
+    } finally {
+      setSavingEditQ(false);
+    }
+  };
+
+  const handleToggleQuestionRequired = async (q: AcademicQuestionItem, nextRequired: boolean) => {
+    if (!canManage) return;
+    try {
+      await api.patch(`/document-requirements/academic-questions/${q.id}`, { isRequired: nextRequired });
+      setAcademicQuestions((prev) => prev.map((item) => (item.id === q.id ? { ...item, isRequired: nextRequired } : item)));
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to update question');
+    }
+  };
+
+  const handleDeleteQuestion = async (q: AcademicQuestionItem) => {
+    if (!canManage || !selectedCategoryId) return;
+    if (!confirm(`Remove question "${q.label}"? Existing student answers will be preserved.`)) return;
+    try {
+      await api.patch(`/document-requirements/academic-questions/${q.id}`, { isActive: false });
+      toast.success('Question removed');
+      fetchQuestions(selectedCategoryId);
+      fetchCategories();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to remove question');
+    }
+  };
+
+  const handleMoveQuestion = async (level: string, indexInLevel: number, direction: -1 | 1) => {
+    if (!selectedCategoryId || !canManage) return;
+    const levelItems = academicQuestions.filter((q) => q.level === level);
+    const targetIdx = indexInLevel + direction;
+    if (targetIdx < 0 || targetIdx >= levelItems.length) return;
+    const reorderedLevel = [...levelItems];
+    const [moved] = reorderedLevel.splice(indexInLevel, 1);
+    reorderedLevel.splice(targetIdx, 0, moved);
+
+    const rebuilt: AcademicQuestionItem[] = [];
+    for (const lvl of LEVEL_ORDER) {
+      if (lvl === level) rebuilt.push(...reorderedLevel);
+      else rebuilt.push(...academicQuestions.filter((q) => q.level === lvl));
+    }
+    setAcademicQuestions(rebuilt);
+    try {
+      await api.patch('/document-requirements/academic-questions/reorder', {
+        categoryId: selectedCategoryId,
+        orderedIds: rebuilt.map((q) => q.id),
+      });
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to reorder questions');
+      fetchQuestions(selectedCategoryId);
+    }
+  };
+
+  const handleCopyQuestions = async () => {
+    if (!selectedCategoryId || !copyQSourceId) return;
+    setCopyingQ(true);
+    try {
+      const res = await api.post('/document-requirements/academic-questions/copy-from', {
+        fromCategoryId: copyQSourceId,
+        toCategoryId: selectedCategoryId,
+      });
+      toast.success(`Copied ${res.data.copiedCount || 0} academic questions`);
+      setCopyQDialogOpen(false);
+      setCopyQSourceId('');
+      fetchQuestions(selectedCategoryId);
+      fetchCategories();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to copy academic questions');
+    } finally {
+      setCopyingQ(false);
+    }
+  };
+
   const addFormFieldRow = () => {
     setReqForm((prev) => ({
       ...prev,
@@ -319,7 +529,7 @@ export function DocumentRequirementsPanel() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Document Requirements</h2>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Configure required student documents per program category and control whether missing documents block enrolment.
+            Configure required student documents and academic questions per program category.
           </p>
         </div>
         {canManage && (
@@ -373,7 +583,7 @@ export function DocumentRequirementsPanel() {
                         )}
                       </div>
                       <p className="text-[11px] text-muted-foreground">
-                        {cat.requirementCount} {cat.requirementCount === 1 ? 'doc' : 'docs'} · {cat.programCount} {cat.programCount === 1 ? 'program' : 'programs'}
+                        {cat.requirementCount} {cat.requirementCount === 1 ? 'doc' : 'docs'} · {cat.questionCount ?? 0} {(cat.questionCount ?? 0) === 1 ? 'question' : 'questions'} · {cat.programCount} {cat.programCount === 1 ? 'program' : 'programs'}
                       </p>
                     </div>
                     {canManage && (
@@ -414,10 +624,10 @@ export function DocumentRequirementsPanel() {
                       <Badge variant="outline" className="text-xs font-mono">{selectedCategory.code}</Badge>
                     </div>
                     <CardDescription className="text-xs mt-0.5">
-                      {selectedCategory.programCount} linked {selectedCategory.programCount === 1 ? 'program' : 'programs'} · {requirements.length} active {requirements.length === 1 ? 'requirement' : 'requirements'}
+                      {selectedCategory.programCount} linked {selectedCategory.programCount === 1 ? 'program' : 'programs'} · {requirements.length} {requirements.length === 1 ? 'doc' : 'docs'} · {academicQuestions.length} {academicQuestions.length === 1 ? 'question' : 'questions'}
                     </CardDescription>
                   </div>
-                  {canManage && (
+                  {canManage && activeRightTab === 'documents' && (
                     <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="outline"
@@ -436,7 +646,20 @@ export function DocumentRequirementsPanel() {
                   )}
                 </div>
 
-                {/* Enforce switch banner */}
+                <Tabs value={activeRightTab} onValueChange={(v) => setActiveRightTab(v as 'documents' | 'questions')}>
+                  <TabsList>
+                    <TabsTrigger value="documents" className="gap-1.5">
+                      <FileText className="w-3.5 h-3.5" />
+                      Documents ({requirements.length})
+                    </TabsTrigger>
+                    <TabsTrigger value="questions" className="gap-1.5">
+                      <GraduationCap className="w-3.5 h-3.5" />
+                      Academic questions ({academicQuestions.length})
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+
+                {activeRightTab === 'documents' && (
                 <div
                   className={cn(
                     'flex items-center justify-between gap-4 p-3.5 rounded-lg border',
@@ -466,10 +689,199 @@ export function DocumentRequirementsPanel() {
                     onCheckedChange={(val) => handleToggleEnforce(selectedCategory, val)}
                   />
                 </div>
+                )}
               </CardHeader>
 
               <CardContent className="p-0">
-                {loadingReqs ? (
+                {activeRightTab === 'questions' ? (
+                  <div className="p-4 space-y-5">
+                    {canManage && (
+                      <form onSubmit={handleAddQuestion} className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-3">
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                          <div className="md:col-span-4 space-y-1">
+                            <Label className="text-xs">Question text</Label>
+                            <Input
+                              value={newQForm.label}
+                              onChange={(e) => setNewQForm({ ...newQForm, label: e.target.value })}
+                              placeholder="e.g. 10th Board Name"
+                              className="h-9 text-xs bg-background"
+                            />
+                          </div>
+                          <div className="md:col-span-3 space-y-1">
+                            <Label className="text-xs">Answer type</Label>
+                            <Select value={newQForm.answerType} onValueChange={(v) => setNewQForm({ ...newQForm, answerType: v })}>
+                              <SelectTrigger className="h-9 text-xs bg-background"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                {Object.entries(ANSWER_TYPE_LABELS).map(([k, lbl]) => (
+                                  <SelectItem key={k} value={k}>{lbl}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="md:col-span-3 space-y-1">
+                            <Label className="text-xs">Level</Label>
+                            <Select value={newQForm.level} onValueChange={(v) => setNewQForm({ ...newQForm, level: v })}>
+                              <SelectTrigger className="h-9 text-xs bg-background"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                {LEVEL_ORDER.map((lvl) => (
+                                  <SelectItem key={lvl} value={lvl}>{LEVEL_TITLES[lvl]}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="md:col-span-2 flex items-center gap-2 h-9">
+                            <Switch
+                              checked={newQForm.isRequired}
+                              onCheckedChange={(val) => setNewQForm({ ...newQForm, isRequired: val })}
+                            />
+                            <span className="text-xs font-medium">Required</span>
+                          </div>
+                        </div>
+
+                        {newQForm.answerType === 'dropdown' && (
+                          <div className="space-y-1">
+                            <Label className="text-xs">Dropdown options (comma-separated)</Label>
+                            <Input
+                              value={newQForm.optionsStr}
+                              onChange={(e) => setNewQForm({ ...newQForm, optionsStr: e.target.value })}
+                              placeholder="e.g. Science, Commerce, Arts"
+                              className="h-9 text-xs bg-background"
+                            />
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <Button type="submit" size="sm" disabled={addingQuestion}>
+                            <Plus className="w-3.5 h-3.5 mr-1.5" />
+                            {addingQuestion ? 'Adding...' : 'Add question'}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => { setCopyQSourceId(''); setCopyQDialogOpen(true); }}
+                            disabled={categories.length < 2}
+                          >
+                            <Copy className="w-3.5 h-3.5 mr-1.5" />
+                            Copy from category
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+
+                    {loadingQuestions ? (
+                      <div className="space-y-2">
+                        <div className="h-10 bg-muted rounded animate-pulse" />
+                        <div className="h-10 bg-muted rounded animate-pulse" />
+                      </div>
+                    ) : academicQuestions.length === 0 ? (
+                      <div className="py-10 px-6 text-center">
+                        <GraduationCap className="w-8 h-8 mx-auto text-muted-foreground/40 mb-2" />
+                        <p className="text-sm font-medium">No academic questions yet</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Add questions above or copy a set from another category. Until questions are added, the admission form uses the default academic block.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        {LEVEL_ORDER.map((lvl) => {
+                          const items = academicQuestions.filter((q) => q.level === lvl);
+                          if (items.length === 0) return null;
+                          return (
+                            <div key={lvl} className="rounded-lg border border-border overflow-hidden">
+                              <div className="px-4 py-2 bg-muted/40 border-b border-border flex items-center justify-between">
+                                <span className="text-xs font-semibold uppercase tracking-wider text-foreground">
+                                  {LEVEL_TITLES[lvl]}
+                                </span>
+                                <Badge variant="outline" className="text-[10px]">
+                                  {items.length} {items.length === 1 ? 'question' : 'questions'}
+                                </Badge>
+                              </div>
+                              <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                  <thead>
+                                    <tr className="border-b border-border bg-muted/20 text-left text-xs text-muted-foreground">
+                                      <th className="py-2 px-4 font-medium">Question</th>
+                                      <th className="py-2 px-3 font-medium">Answer Type</th>
+                                      <th className="py-2 px-3 font-medium">Required</th>
+                                      <th className="py-2 px-3 font-medium">Order</th>
+                                      {canManage && <th className="py-2 px-4 font-medium text-right">Actions</th>}
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-border">
+                                    {items.map((q, idx) => (
+                                      <tr key={q.id} className="hover:bg-muted/30">
+                                        <td className="py-2.5 px-4">
+                                          <p className="font-medium text-foreground">{q.label}</p>
+                                          {q.answerType === 'dropdown' && Array.isArray(q.options) && q.options.length > 0 && (
+                                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                                              Options: {q.options.join(', ')}
+                                            </p>
+                                          )}
+                                        </td>
+                                        <td className="py-2.5 px-3">
+                                          <Badge variant="outline" className="text-xs">
+                                            {ANSWER_TYPE_LABELS[q.answerType] || q.answerType}
+                                          </Badge>
+                                        </td>
+                                        <td className="py-2.5 px-3">
+                                          <Switch
+                                            checked={q.isRequired}
+                                            disabled={!canManage}
+                                            onCheckedChange={(val) => handleToggleQuestionRequired(q, val)}
+                                          />
+                                        </td>
+                                        <td className="py-2.5 px-3">
+                                          <div className="flex items-center gap-1">
+                                            <Button
+                                              variant="ghost"
+                                              size="icon"
+                                              className="h-7 w-7"
+                                              disabled={!canManage || idx === 0}
+                                              onClick={() => handleMoveQuestion(lvl, idx, -1)}
+                                            >
+                                              <ArrowUp className="w-3.5 h-3.5" />
+                                            </Button>
+                                            <Button
+                                              variant="ghost"
+                                              size="icon"
+                                              className="h-7 w-7"
+                                              disabled={!canManage || idx === items.length - 1}
+                                              onClick={() => handleMoveQuestion(lvl, idx, 1)}
+                                            >
+                                              <ArrowDown className="w-3.5 h-3.5" />
+                                            </Button>
+                                          </div>
+                                        </td>
+                                        {canManage && (
+                                          <td className="py-2.5 px-4 text-right">
+                                            <div className="inline-flex items-center gap-1">
+                                              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEditQuestion(q)}>
+                                                <Edit className="w-3.5 h-3.5" />
+                                              </Button>
+                                              <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-7 w-7 text-destructive"
+                                                onClick={() => handleDeleteQuestion(q)}
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              </Button>
+                                            </div>
+                                          </td>
+                                        )}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : loadingReqs ? (
                   <div className="p-6 space-y-2">
                     <div className="h-10 bg-muted rounded animate-pulse" />
                     <div className="h-10 bg-muted rounded animate-pulse" />
@@ -826,6 +1238,106 @@ export function DocumentRequirementsPanel() {
             <Button variant="outline" onClick={() => setCopyDialogOpen(false)}>Cancel</Button>
             <Button disabled={!copySourceId || copying} onClick={handleCopyRequirements}>
               {copying ? 'Copying...' : 'Copy Requirements'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Academic Question Dialog */}
+      <Dialog open={Boolean(editingQuestion)} onOpenChange={(o) => { if (!o) setEditingQuestion(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Academic Question</DialogTitle>
+            <DialogDescription>
+              Editing a question does not alter answers already recorded on existing enrollments.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveEditQuestion} className="space-y-4">
+            <div>
+              <Label>Question text</Label>
+              <Input
+                value={editQForm.label}
+                onChange={(e) => setEditQForm({ ...editQForm, label: e.target.value })}
+                className="mt-1"
+                required
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Answer type</Label>
+                <Select value={editQForm.answerType} onValueChange={(v) => setEditQForm({ ...editQForm, answerType: v })}>
+                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(ANSWER_TYPE_LABELS).map(([k, lbl]) => (
+                      <SelectItem key={k} value={k}>{lbl}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Level</Label>
+                <Select value={editQForm.level} onValueChange={(v) => setEditQForm({ ...editQForm, level: v })}>
+                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {LEVEL_ORDER.map((lvl) => (
+                      <SelectItem key={lvl} value={lvl}>{LEVEL_TITLES[lvl]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            {editQForm.answerType === 'dropdown' && (
+              <div>
+                <Label>Dropdown options (comma-separated)</Label>
+                <Input
+                  value={editQForm.optionsStr}
+                  onChange={(e) => setEditQForm({ ...editQForm, optionsStr: e.target.value })}
+                  className="mt-1"
+                  placeholder="e.g. Science, Commerce, Arts"
+                />
+              </div>
+            )}
+            <div className="flex items-center justify-between">
+              <Label>Required</Label>
+              <Switch
+                checked={editQForm.isRequired}
+                onCheckedChange={(val) => setEditQForm({ ...editQForm, isRequired: val })}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditingQuestion(null)}>Cancel</Button>
+              <Button type="submit" disabled={savingEditQ}>{savingEditQ ? 'Saving...' : 'Save Changes'}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Copy Academic Questions Dialog */}
+      <Dialog open={copyQDialogOpen} onOpenChange={setCopyQDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Copy Academic Questions into "{selectedCategory?.name}"</DialogTitle>
+            <DialogDescription>
+              Appends all active academic questions from the selected category without replacing existing questions.
+            </DialogDescription>
+          </DialogHeader>
+          <div>
+            <Label>Source Category</Label>
+            <Select value={copyQSourceId} onValueChange={setCopyQSourceId}>
+              <SelectTrigger className="mt-1"><SelectValue placeholder="Choose category to copy from" /></SelectTrigger>
+              <SelectContent>
+                {categories.filter((c) => c.id !== selectedCategoryId).map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name} ({c.questionCount ?? 0} questions)
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCopyQDialogOpen(false)}>Cancel</Button>
+            <Button disabled={!copyQSourceId || copyingQ} onClick={handleCopyQuestions}>
+              {copyingQ ? 'Copying...' : 'Copy Questions'}
             </Button>
           </DialogFooter>
         </DialogContent>

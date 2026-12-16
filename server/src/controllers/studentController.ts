@@ -6,7 +6,11 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import { getCanonicalStudentCounts } from '../utils/metricsCounter.js';
 import { filterBreakdownsForMethod } from '../utils/feeStructureHelper.js';
-import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
+import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser, intersectAllowedIds } from '../utils/branchScope.js';
+import {
+  normalizeAcademicAnswers,
+  findMissingAcademicQuestions,
+} from '../utils/academicQuestionsHelper.js';
 import { checkSubAdminSection, resolveEffectiveBranchScope } from '../utils/teamPermissions.js';
 import bcrypt from 'bcryptjs';
 import { createNotification, broadcastNotification, getSalesChainForCenterOrEnrollment } from './notificationController.js';
@@ -2047,4 +2051,238 @@ export const rejectUniversityChange = asyncHandler(async (req: AuthRequest, res:
       universityChangeRequest: rejectedChangeRequest
     }
   });
+});
+
+// ============================================================
+// ACADEMIC ANSWERS EDIT & MISSING DETAILS REPORT
+// ============================================================
+
+const ACADEMIC_ANSWERS_STAFF_ROLES = new Set([
+  'org_admin',
+  'superadmin',
+  'ops_admin',
+  'ops_sub_admin',
+]);
+
+/**
+ * PATCH /api/v1/students/:id/academic-answers
+ * Writes ONLY Enrollment.academicAnswers. Does not touch any other field of Student or Enrollment.
+ * Allowed: org_admin, superadmin, ops_admin, ops_sub_admin, and the owning center_admin.
+ */
+export const updateStudentAcademicAnswers = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const studentId = req.params.id;
+  const role = req.user.role;
+
+  const isAllowedStaff = ACADEMIC_ANSWERS_STAFF_ROLES.has(role);
+  const isCenterAdmin = role === 'center_admin' && Boolean(req.user.studyCenterId);
+  if (!isAllowedStaff && !isCenterAdmin) {
+    res.status(403).json({
+      success: false,
+      message: 'You are not authorized to edit student academic answers',
+    });
+    return;
+  }
+
+  const rawAnswers = req.body?.academicAnswers ?? req.body?.answers;
+  if (!Array.isArray(rawAnswers)) {
+    res.status(400).json({
+      success: false,
+      message: 'academicAnswers must be an array',
+    });
+    return;
+  }
+
+  const student = await prisma.student.findFirst({
+    where: { id: studentId, organizationId },
+    select: {
+      id: true,
+      centerId: true,
+      enrollments: {
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          status: true,
+          studyCenterId: true,
+          academicAnswers: true,
+          program: {
+            select: {
+              id: true,
+              categoryId: true,
+              category: {
+                select: {
+                  id: true,
+                  academicQuestions: {
+                    where: { isActive: true },
+                    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Student not found' });
+    return;
+  }
+
+  if (isCenterAdmin) {
+    const ownsStudent =
+      student.centerId === req.user.studyCenterId ||
+      student.enrollments.some((e) => e.studyCenterId === req.user.studyCenterId);
+    if (!ownsStudent) {
+      res.status(403).json({
+        success: false,
+        message: 'You can only edit academic answers for students in your own study center',
+      });
+      return;
+    }
+  }
+
+  const targetEnrollment =
+    student.enrollments.find(
+      (e) => !['rejected', 'department_rejected', 'ops_rejected', 'university_rejected', 'cancelled', 'refunded'].includes(e.status)
+    ) || student.enrollments[0];
+
+  if (!targetEnrollment) {
+    res.status(404).json({ success: false, message: 'No enrollment found for this student' });
+    return;
+  }
+
+  const questions = targetEnrollment.program?.category?.academicQuestions || [];
+  const normalized = normalizeAcademicAnswers(questions, rawAnswers);
+
+  // Write ONLY Enrollment.academicAnswers
+  await prisma.enrollment.update({
+    where: { id: targetEnrollment.id },
+    data: { academicAnswers: normalized as any },
+  });
+
+  res.status(200).json({
+    success: true,
+    data: {
+      studentId: student.id,
+      enrollmentId: targetEnrollment.id,
+      academicAnswers: normalized,
+    },
+  });
+});
+
+/**
+ * GET /api/v1/students/academic-answers-missing?centerId=&sessionId=
+ * Returns students whose program category has at least one unanswered required academic question.
+ * Reuses the same scoping as Documents Pending (branch scope for branch_manager, center scope for center_admin).
+ */
+export const getAcademicAnswersMissing = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const { centerId, sessionId } = req.query as any;
+
+  const where: any = {
+    organizationId,
+    status: {
+      notIn: ['rejected', 'department_rejected', 'ops_rejected', 'university_rejected', 'cancelled', 'dropout', 'refunded'],
+    },
+    program: {
+      categoryId: { not: null },
+    },
+  };
+
+  if (req.user.role === 'center_admin' && req.user.studyCenterId) {
+    where.studyCenterId = req.user.studyCenterId;
+  } else if (isBranchScopedUser(req.user)) {
+    const scope = await getBranchScope(req.user);
+    const allowedCenterIds = centerId && centerId !== 'all'
+      ? intersectAllowedIds(String(centerId), scope.centerIds)
+      : scope.centerIds;
+    where.studyCenterId = { in: allowedCenterIds };
+  } else if (centerId && centerId !== 'all') {
+    where.studyCenterId = String(centerId);
+  }
+
+  if (sessionId && sessionId !== 'all') {
+    where.sessionId = String(sessionId);
+  }
+
+  const enrollments = await prisma.enrollment.findMany({
+    where,
+    select: {
+      id: true,
+      studentId: true,
+      studentName: true,
+      studentEmail: true,
+      studentPhone: true,
+      enrollmentNumber: true,
+      status: true,
+      academicAnswers: true,
+      createdAt: true,
+      student: { select: { id: true, enrollmentNo: true } },
+      studyCenter: { select: { id: true, name: true, code: true } },
+      session: { select: { id: true, name: true } },
+      program: {
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          category: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              academicQuestions: {
+                where: { isActive: true },
+                orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+              },
+            },
+          },
+        },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 500,
+  });
+
+  const rows: any[] = [];
+  for (const e of enrollments) {
+    const questions = e.program?.category?.academicQuestions || [];
+    const requiredQuestions = questions.filter((q: any) => q.isActive !== false && Boolean(q.isRequired));
+    if (requiredQuestions.length === 0) continue;
+
+    const missing = findMissingAcademicQuestions(questions, e.academicAnswers);
+    if (missing.length > 0) {
+      rows.push({
+        studentId: e.studentId || e.student?.id || null,
+        enrollmentId: e.id,
+        admissionNumber: e.student?.enrollmentNo || e.enrollmentNumber || null,
+        studentName: e.studentName,
+        studentEmail: e.studentEmail,
+        studentPhone: e.studentPhone,
+        enrollmentStatus: e.status,
+        studyCenter: e.studyCenter,
+        session: e.session,
+        program: {
+          id: e.program.id,
+          name: e.program.name,
+          code: e.program.code,
+          categoryId: e.program.category?.id || null,
+        },
+        category: {
+          id: e.program.category.id,
+          name: e.program.category.name,
+          code: e.program.category.code,
+        },
+        academicAnswers: Array.isArray(e.academicAnswers) ? e.academicAnswers : [],
+        questions,
+        totalRequired: requiredQuestions.length,
+        missingCount: missing.length,
+        missingQuestions: missing,
+        createdAt: e.createdAt,
+      });
+    }
+  }
+
+  res.json({ success: true, count: rows.length, data: rows });
 });

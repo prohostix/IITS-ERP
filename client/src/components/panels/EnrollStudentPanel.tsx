@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn, formatDateDMY } from '@/lib/utils';
 import api from '@/lib/api';
 import { PrivateUploadImg } from '@/lib/privateUploads';
@@ -17,6 +18,12 @@ import {
   buildChecklistSubmissionsPayload,
   type ChecklistStateMap,
 } from '@/lib/documentChecklist';
+import {
+  type AcademicQuestionItem,
+  LEVEL_ORDER,
+  LEVEL_TITLES,
+  LEVEL_OPTIONAL_TITLES,
+} from './AcademicAnswersEditDialog';
 import { toast } from 'sonner';
 
 interface Program {
@@ -225,6 +232,8 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
 
   // Fixed 3 structured levels for educational details
   const [academicDetails, setAcademicDetails] = useState<StructuredAcademicDetails>(emptyAcademicDetails);
+  const [academicQuestions, setAcademicQuestions] = useState<AcademicQuestionItem[]>([]);
+  const [academicAnswersMap, setAcademicAnswersMap] = useState<Record<string, string>>({});
 
   const updateAcademicLevel = (level: keyof StructuredAcademicDetails, field: keyof AcademicLevelInfo, val: string) => {
     const normalizedVal = field === 'boardUniversity' || field === 'subject' ? val.toUpperCase() : val;
@@ -292,6 +301,13 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
           if (parsed.academicDetails) {
             setAcademicDetails(parsed.academicDetails);
             setEducationList(structuredToEducationList(parsed.academicDetails));
+          }
+          if (parsed.academicAnswers && Array.isArray(parsed.academicAnswers)) {
+            const restored: Record<string, string> = {};
+            for (const a of parsed.academicAnswers) {
+              if (a?.questionId) restored[a.questionId] = a.value ?? '';
+            }
+            setAcademicAnswersMap(restored);
           } else if (parsed.educationList) {
             setEducationList(parsed.educationList);
             setAcademicDetails(educationListToStructured(parsed.educationList));
@@ -795,6 +811,15 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
       const currentEduList = structuredToEducationList(academicDetails);
       const { studentSignature: _omitStudentSignature, ...formPayload } = form;
       const checklistSubmissions = buildChecklistSubmissionsPayload(checklistMap);
+      const academicAnswersPayload = academicQuestions
+        .map((q) => ({
+          questionId: q.id,
+          level: q.level,
+          label: q.label,
+          answerType: q.answerType,
+          value: (academicAnswersMap[q.id] ?? '').trim(),
+        }))
+        .filter((a) => a.value.length > 0);
       await api.post('/enrollment/enroll', { 
         ...formPayload, 
         programId: selectedProgram.id,
@@ -802,10 +827,12 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
         documents: documentList,
         checklistSubmissions,
         educationalDetails: currentEduList,
+        academicAnswers: academicAnswersPayload,
         paymentMethod: paymentMethod,
         totalFee: getTotalFee(selectedProgram)
       });
       setChecklistMap({});
+      setAcademicAnswersMap({});
       if (draftIdRef.current) {
         api.delete(`/enrollment/drafts/${draftIdRef.current}`).catch(() => {});
       }
@@ -939,6 +966,16 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
         }
       }
     } else if (stepNum === 4) {
+      // Validate category-based academic questions if configured
+      if (academicQuestions.length > 0) {
+        for (const q of academicQuestions) {
+          if (q.isRequired && !(academicAnswersMap[q.id] ?? '').trim()) {
+            toast.error(`Please answer required academic detail: ${q.label}`);
+            return false;
+          }
+        }
+      }
+
       // Validate mandatory documents
       const isDocUploaded = (docName: string) => {
         const target1 = docName.toLowerCase();
@@ -988,6 +1025,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
     if (!selectedProgram?.id) {
       setDocReqCategory(null);
       setDocRequirements([]);
+      setAcademicQuestions([]);
       return;
     }
     api.get(`/document-requirements/program/${selectedProgram.id}`)
@@ -995,10 +1033,12 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
         const payload = res.data?.data;
         setDocReqCategory(payload?.category || null);
         setDocRequirements(Array.isArray(payload?.requirements) ? payload.requirements : []);
+        setAcademicQuestions(Array.isArray(payload?.academicQuestions) ? payload.academicQuestions : []);
       })
       .catch(() => {
         setDocReqCategory(null);
         setDocRequirements([]);
+        setAcademicQuestions([]);
       });
   }, [selectedProgram?.id]);
 
@@ -1399,8 +1439,121 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
               
               {/* Structured Academic Details & Signature Column */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Fixed Academic Details (2 Cols on lg) */}
+                {/* Academic Details (2 Cols on lg) */}
                 <div className="lg:col-span-2 space-y-4">
+                  {academicQuestions.length > 0 ? (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <Label className="font-semibold text-xs text-muted-foreground uppercase tracking-wider block">
+                          Academic Details {docReqCategory?.name ? `(${docReqCategory.name})` : ''}
+                        </Label>
+                        <span className="text-[11px] text-muted-foreground">Configured for this program category</span>
+                      </div>
+
+                      {LEVEL_ORDER.map((lvl, lvlIdx) => {
+                        const items = academicQuestions.filter((q) => q.level === lvl);
+                        if (items.length === 0) return null;
+                        const allOptional = items.every((q) => !q.isRequired);
+                        return (
+                          <div key={lvl} className="bg-slate-50/70 dark:bg-muted/20 border border-slate-200 dark:border-border rounded-xl p-4 space-y-3 shadow-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">
+                                  {lvlIdx + 1}
+                                </span>
+                                <h4 className="font-bold text-xs text-slate-800 dark:text-foreground uppercase tracking-wide">
+                                  {allOptional ? LEVEL_OPTIONAL_TITLES[lvl] : LEVEL_TITLES[lvl]}
+                                </h4>
+                              </div>
+                              {allOptional && (
+                                <Badge variant="secondary" className="text-[10px]">Optional</Badge>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              {items.map((q) => {
+                                const val = academicAnswersMap[q.id] ?? '';
+                                return (
+                                  <div key={q.id} className="space-y-1">
+                                    <Label className="text-[11px] font-medium text-slate-700 dark:text-foreground flex items-center gap-1">
+                                      <span>{q.label}</span>
+                                      {q.isRequired ? (
+                                        <span className="text-destructive">*</span>
+                                      ) : (
+                                        <span className="text-[10px] text-muted-foreground font-normal">(optional)</span>
+                                      )}
+                                    </Label>
+                                    {q.answerType === 'dropdown' ? (
+                                      <Select
+                                        value={val || '__empty__'}
+                                        onValueChange={(v) => setAcademicAnswersMap((prev) => ({ ...prev, [q.id]: v === '__empty__' ? '' : v }))}
+                                      >
+                                        <SelectTrigger className="bg-white dark:bg-background text-xs h-9">
+                                          <SelectValue placeholder="Select option" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          <SelectItem value="__empty__">— Select —</SelectItem>
+                                          {(Array.isArray(q.options) ? q.options : []).map((opt) => (
+                                            <SelectItem key={opt} value={opt}>{opt}</SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    ) : q.answerType === 'yesno' ? (
+                                      <Select
+                                        value={val || '__empty__'}
+                                        onValueChange={(v) => setAcademicAnswersMap((prev) => ({ ...prev, [q.id]: v === '__empty__' ? '' : v }))}
+                                      >
+                                        <SelectTrigger className="bg-white dark:bg-background text-xs h-9">
+                                          <SelectValue placeholder="Select Yes / No" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          <SelectItem value="__empty__">— Select —</SelectItem>
+                                          <SelectItem value="Yes">Yes</SelectItem>
+                                          <SelectItem value="No">No</SelectItem>
+                                        </SelectContent>
+                                      </Select>
+                                    ) : q.answerType === 'date' ? (
+                                      <Input
+                                        type="date"
+                                        value={val}
+                                        onChange={(e) => setAcademicAnswersMap((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                                        className="bg-white dark:bg-background text-xs h-9"
+                                      />
+                                    ) : q.answerType === 'year' ? (
+                                      <Input
+                                        type="number"
+                                        min={1950}
+                                        max={2100}
+                                        placeholder="e.g. 2022"
+                                        value={val}
+                                        onChange={(e) => setAcademicAnswersMap((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                                        className="bg-white dark:bg-background text-xs h-9"
+                                      />
+                                    ) : q.answerType === 'number' ? (
+                                      <Input
+                                        type="number"
+                                        step="any"
+                                        value={val}
+                                        onChange={(e) => setAcademicAnswersMap((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                                        className="bg-white dark:bg-background text-xs h-9"
+                                      />
+                                    ) : (
+                                      <Input
+                                        type="text"
+                                        value={val}
+                                        onChange={(e) => setAcademicAnswersMap((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                                        className="bg-white dark:bg-background text-xs h-9"
+                                      />
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    <>
                   <div className="flex items-center justify-between">
                     <Label className="font-semibold text-xs text-muted-foreground uppercase tracking-wider block">
                       Academic Details (Structured Levels)
@@ -1545,6 +1698,8 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                       </div>
                     </div>
                   </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Upload Signature Column */}

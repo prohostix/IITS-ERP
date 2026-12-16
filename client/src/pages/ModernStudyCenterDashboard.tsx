@@ -8,6 +8,7 @@ import { StudentsPanel } from '@/components/panels/StudentsPanel';
 import { InternalMarksPanel } from '@/components/panels/InternalMarksPanel';
 import { ProgramsPanel } from '@/components/panels/ProgramsPanel';
 import { DocumentsPendingPanel } from '@/components/panels/DocumentsPendingPanel';
+import { AcademicDetailsMissingPanel } from '@/components/panels/AcademicDetailsMissingPanel';
 import { FinanceReregReportWrapper } from '@/components/panels/FinanceReregReportWrapper';
 import api from '@/lib/api';
 import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
@@ -103,6 +104,7 @@ export function ModernStudyCenterDashboard({ initialTab, onNavigate }: { initial
       {activeTab === 'programs' && <ProgramsPanel />}
       {activeTab === 'center_commission' && <CenterCommissionsPanel />}
       {activeTab === 'documents_pending' && <DocumentsPendingPanel />}
+      {activeTab === 'academic_details_missing' && <AcademicDetailsMissingPanel />}
       {activeTab === 'documents' && <MyDocumentsPanel />}
     </div>
   );

@@ -5,6 +5,11 @@ import prisma from '../lib/prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { evaluateDocumentGate, SATISFYING_DOC_STATUSES } from '../utils/documentRequirementsGate.js';
+import {
+  ACADEMIC_LEVELS,
+  ACADEMIC_ANSWER_TYPES,
+  matchDocumentByRequirementIdFirst,
+} from '../utils/academicQuestionsHelper.js';
 import { advanceAfterDocumentReview } from './enrollmentReviewController.js';
 
 const VALID_KINDS = new Set(['upload', 'form']);
@@ -23,6 +28,7 @@ export const listDocumentCategories = asyncHandler(async (req: AuthRequest, res:
         select: {
           programs: { where: { isDeleted: false } },
           requirements: { where: { isActive: true } },
+          academicQuestions: { where: { isActive: true } },
         },
       },
     },
@@ -33,6 +39,7 @@ export const listDocumentCategories = asyncHandler(async (req: AuthRequest, res:
     ...c,
     programCount: c._count.programs,
     requirementCount: c._count.requirements,
+    questionCount: c._count.academicQuestions,
   }));
 
   res.json({ success: true, count: data.length, data });
@@ -309,6 +316,10 @@ export const getProgramDocumentRequirements = asyncHandler(async (req: AuthReque
             where: { isActive: true },
             orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
           },
+          academicQuestions: {
+            where: { isActive: true },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          },
         },
       },
     },
@@ -327,6 +338,7 @@ export const getProgramDocumentRequirements = asyncHandler(async (req: AuthReque
         category: null,
         enforceBlock: false,
         requirements: [],
+        academicQuestions: [],
       },
     });
     return;
@@ -344,6 +356,7 @@ export const getProgramDocumentRequirements = asyncHandler(async (req: AuthReque
       },
       enforceBlock: program.category.enforceBlock,
       requirements: program.category.requirements,
+      academicQuestions: program.category.academicQuestions || [],
     },
   });
 });
@@ -592,6 +605,13 @@ export const getEnrollmentDocuments = asyncHandler(async (req: AuthRequest, res:
 
   const items = requirements.map((r) => {
     const doc = docByReqId.get(r.id) || null;
+    const legacyDoc = !doc
+      ? matchDocumentByRequirementIdFirst(
+          Array.isArray(enrollment.documents) ? (enrollment.documents as any[]) : [],
+          { id: r.id, name: r.name }
+        )
+      : null;
+    const resolvedStatus = doc?.status || (legacyDoc?.url ? 'uploaded' : 'pending');
     return {
       requirementId: r.id,
       name: r.name,
@@ -603,9 +623,9 @@ export const getEnrollmentDocuments = asyncHandler(async (req: AuthRequest, res:
       formFields: r.formFields,
       sortOrder: r.sortOrder,
       documentId: doc?.id || null,
-      status: doc?.status || 'pending',
-      fileUrl: doc?.fileUrl || null,
-      fileName: doc?.fileName || null,
+      status: resolvedStatus,
+      fileUrl: doc?.fileUrl || legacyDoc?.url || null,
+      fileName: doc?.fileName || legacyDoc?.name || null,
       mimeType: doc?.mimeType || null,
       sizeBytes: doc?.sizeBytes ?? null,
       formData: doc?.formData ?? null,
@@ -927,6 +947,7 @@ export const getDocumentsPendingReport = asyncHandler(async (req: AuthRequest, r
       studentPhone: true,
       enrollmentNumber: true,
       status: true,
+      documents: true,
       createdAt: true,
       studyCenter: { select: { id: true, name: true, code: true } },
       session: { select: { id: true, name: true } },
@@ -968,7 +989,13 @@ export const getDocumentsPendingReport = asyncHandler(async (req: AuthRequest, r
 
     for (const r of requiredReqs) {
       const doc = docByReq.get(r.id);
-      const status = (doc?.status || 'pending').toLowerCase();
+      const legacyDoc = !doc
+        ? matchDocumentByRequirementIdFirst(
+            Array.isArray(e.documents) ? (e.documents as any[]) : [],
+            { id: r.id, name: r.name }
+          )
+        : null;
+      const status = (doc?.status || (legacyDoc?.url ? 'uploaded' : 'pending')).toLowerCase();
       if (!SATISFYING_DOC_STATUSES.has(status)) {
         missing.push({
           requirementId: r.id,
@@ -1001,4 +1028,297 @@ export const getDocumentsPendingReport = asyncHandler(async (req: AuthRequest, r
   }
 
   res.json({ success: true, count: rows.length, data: rows });
+});
+
+// ============================================================
+// 5. ACADEMIC QUESTIONS (/api/v1/document-requirements/academic-questions)
+// ============================================================
+
+export const listAcademicQuestions = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const { categoryId, includeInactive } = req.query as any;
+
+  const where: any = {
+    category: { organizationId },
+  };
+  if (categoryId) where.categoryId = String(categoryId);
+  if (includeInactive !== 'true') where.isActive = true;
+
+  const questions = await prisma.academicQuestion.findMany({
+    where,
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+  });
+
+  res.json({ success: true, count: questions.length, data: questions });
+});
+
+export const createAcademicQuestion = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const { categoryId, level, label, answerType, options, isRequired, sortOrder } = req.body || {};
+
+  if (!categoryId) {
+    res.status(400).json({ success: false, message: 'categoryId is required' });
+    return;
+  }
+  const cleanLabel = typeof label === 'string' ? label.trim() : '';
+  if (!cleanLabel) {
+    res.status(400).json({ success: false, message: 'Question label cannot be empty' });
+    return;
+  }
+  if (!ACADEMIC_LEVELS.has(String(level))) {
+    res.status(400).json({ success: false, message: 'level must be one of tenth, twelfth, or degree' });
+    return;
+  }
+  const resolvedType = answerType ? String(answerType) : 'text';
+  if (!ACADEMIC_ANSWER_TYPES.has(resolvedType)) {
+    res.status(400).json({
+      success: false,
+      message: 'answerType must be one of text, number, year, date, dropdown, or yesno',
+    });
+    return;
+  }
+
+  let cleanOptions: string[] = [];
+  if (resolvedType === 'dropdown') {
+    const rawOpts = Array.isArray(options)
+      ? options
+      : typeof options === 'string'
+        ? options.split(',').map((s) => s.trim())
+        : [];
+    cleanOptions = rawOpts.map((o: any) => String(o ?? '').trim()).filter(Boolean);
+    if (cleanOptions.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'A dropdown question must have at least one option',
+      });
+      return;
+    }
+  }
+
+  const category = await prisma.programCategory.findFirst({
+    where: { id: String(categoryId), organizationId },
+  });
+  if (!category) {
+    res.status(404).json({ success: false, message: 'Category not found' });
+    return;
+  }
+
+  const maxSort = await prisma.academicQuestion.aggregate({
+    where: { categoryId: category.id, isActive: true },
+    _max: { sortOrder: true },
+  });
+
+  const created = await prisma.academicQuestion.create({
+    data: {
+      categoryId: category.id,
+      level: String(level),
+      label: cleanLabel,
+      answerType: resolvedType,
+      options: cleanOptions,
+      isRequired: isRequired !== undefined ? Boolean(isRequired) : true,
+      sortOrder: typeof sortOrder === 'number' ? sortOrder : (maxSort._max.sortOrder ?? -1) + 1,
+      isActive: true,
+    },
+  });
+
+  res.status(201).json({ success: true, data: created });
+});
+
+export const updateAcademicQuestion = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const { id } = req.params;
+
+  const existing = await prisma.academicQuestion.findFirst({
+    where: { id, category: { organizationId } },
+  });
+  if (!existing) {
+    res.status(404).json({ success: false, message: 'Academic question not found' });
+    return;
+  }
+
+  const { level, label, answerType, options, isRequired, sortOrder, isActive } = req.body || {};
+  const data: any = {};
+
+  if (label !== undefined) {
+    const cleanLabel = String(label).trim();
+    if (!cleanLabel) {
+      res.status(400).json({ success: false, message: 'Question label cannot be empty' });
+      return;
+    }
+    data.label = cleanLabel;
+  }
+
+  if (level !== undefined) {
+    if (!ACADEMIC_LEVELS.has(String(level))) {
+      res.status(400).json({ success: false, message: 'level must be one of tenth, twelfth, or degree' });
+      return;
+    }
+    data.level = String(level);
+  }
+
+  const nextType = answerType !== undefined ? String(answerType) : existing.answerType;
+  if (answerType !== undefined) {
+    if (!ACADEMIC_ANSWER_TYPES.has(nextType)) {
+      res.status(400).json({
+        success: false,
+        message: 'answerType must be one of text, number, year, date, dropdown, or yesno',
+      });
+      return;
+    }
+    data.answerType = nextType;
+  }
+
+  if (nextType === 'dropdown') {
+    const rawOpts =
+      options !== undefined
+        ? Array.isArray(options)
+          ? options
+          : typeof options === 'string'
+            ? options.split(',').map((s) => s.trim())
+            : []
+        : Array.isArray(existing.options)
+          ? existing.options
+          : [];
+    const cleanOptions = rawOpts.map((o: any) => String(o ?? '').trim()).filter(Boolean);
+    if (cleanOptions.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'A dropdown question must have at least one option',
+      });
+      return;
+    }
+    if (options !== undefined || answerType !== undefined) {
+      data.options = cleanOptions;
+    }
+  } else if (options !== undefined || answerType !== undefined) {
+    data.options = [];
+  }
+
+  if (isRequired !== undefined) data.isRequired = Boolean(isRequired);
+  if (typeof sortOrder === 'number') data.sortOrder = sortOrder;
+  if (isActive !== undefined) data.isActive = Boolean(isActive);
+
+  const updated = await prisma.academicQuestion.update({
+    where: { id },
+    data,
+  });
+
+  res.json({ success: true, data: updated });
+});
+
+export const reorderAcademicQuestions = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const { categoryId, orderedIds } = req.body || {};
+
+  if (!categoryId || !Array.isArray(orderedIds) || orderedIds.length === 0) {
+    res.status(400).json({ success: false, message: 'categoryId and orderedIds array are required' });
+    return;
+  }
+
+  const category = await prisma.programCategory.findFirst({
+    where: { id: String(categoryId), organizationId },
+  });
+  if (!category) {
+    res.status(404).json({ success: false, message: 'Category not found' });
+    return;
+  }
+
+  const existing = await prisma.academicQuestion.findMany({
+    where: { categoryId: category.id },
+    select: { id: true },
+  });
+  const validIds = new Set(existing.map((q) => q.id));
+
+  const updates = orderedIds
+    .filter((id: any) => typeof id === 'string' && validIds.has(id))
+    .map((id: string, index: number) =>
+      prisma.academicQuestion.update({
+        where: { id },
+        data: { sortOrder: index },
+      })
+    );
+
+  if (updates.length > 0) {
+    await prisma.$transaction(updates);
+  }
+
+  const updatedList = await prisma.academicQuestion.findMany({
+    where: { categoryId: category.id, isActive: true },
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+  });
+
+  res.json({ success: true, data: updatedList });
+});
+
+export const copyAcademicQuestionsFromCategory = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const { fromCategoryId, toCategoryId } = req.body || {};
+
+  if (!fromCategoryId || !toCategoryId) {
+    res.status(400).json({ success: false, message: 'fromCategoryId and toCategoryId are required' });
+    return;
+  }
+  if (fromCategoryId === toCategoryId) {
+    res.status(400).json({ success: false, message: 'Source and target categories must be different' });
+    return;
+  }
+
+  const [source, target] = await Promise.all([
+    prisma.programCategory.findFirst({
+      where: { id: String(fromCategoryId), organizationId },
+      include: {
+        academicQuestions: {
+          where: { isActive: true },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
+      },
+    }),
+    prisma.programCategory.findFirst({
+      where: { id: String(toCategoryId), organizationId },
+      include: {
+        academicQuestions: {
+          where: { isActive: true },
+          select: { sortOrder: true },
+        },
+      },
+    }),
+  ]);
+
+  if (!source) {
+    res.status(404).json({ success: false, message: 'Source category not found' });
+    return;
+  }
+  if (!target) {
+    res.status(404).json({ success: false, message: 'Target category not found' });
+    return;
+  }
+
+  const sourceQuestions = source.academicQuestions || [];
+  let nextSort = (target.academicQuestions || []).reduce(
+    (max, q) => (q.sortOrder > max ? q.sortOrder : max),
+    -1
+  ) + 1;
+
+  const created = [];
+  for (const q of sourceQuestions) {
+    const row = await prisma.academicQuestion.create({
+      data: {
+        categoryId: target.id,
+        level: q.level,
+        label: q.label,
+        answerType: q.answerType,
+        options: Array.isArray(q.options) ? q.options : [],
+        isRequired: q.isRequired,
+        sortOrder: nextSort++,
+        isActive: true,
+      },
+    });
+    created.push(row);
+  }
+
+  res.status(201).json({
+    success: true,
+    copiedCount: created.length,
+    data: created,
+  });
 });

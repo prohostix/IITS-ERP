@@ -962,6 +962,7 @@ model Enrollment {
   statusHistory        Json                @default("[]")
   documents            Json?               @default("[]")
   educationalDetails   Json?               @default("[]")
+  academicAnswers      Json?               @default("[]")
   paymentMethod        String? // e.g. 'full_payment' or 'installment'
   totalFee             Float? // The fee calculated at the time of enrollment
   paymentType          String? // "wallet", "emi", "direct_to_university"
@@ -2424,6 +2425,7 @@ model ProgramCategory {
   organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   programs       Program[]
   requirements   DocumentRequirement[]
+  academicQuestions AcademicQuestion[]
 
   @@unique([organizationId, name])
   @@index([organizationId])
@@ -2475,4 +2477,22 @@ model EnrollmentDocument {
   @@index([enrollmentId])
   @@index([requirementId])
   @@map("enrollment_documents")
+}
+
+model AcademicQuestion {
+  id         String          @id @default(uuid())
+  categoryId String          @map("category_id")
+  level      String          // "tenth" | "twelfth" | "degree"
+  label      String
+  answerType String          @default("text") @map("answer_type") // "text" | "number" | "year" | "date" | "dropdown" | "yesno"
+  options    Json            @default("[]")
+  isRequired Boolean         @default(true) @map("is_required")
+  sortOrder  Int             @default(0) @map("sort_order")
+  isActive   Boolean         @default(true) @map("is_active")
+  createdAt  DateTime        @default(now()) @map("created_at")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+  category   ProgramCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@index([categoryId, isActive, sortOrder])
+  @@map("academic_questions")
 }

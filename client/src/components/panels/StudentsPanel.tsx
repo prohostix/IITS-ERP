@@ -18,6 +18,11 @@ import { MultiSelectFilter } from '@/components/ui/MultiSelectFilter';
 import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/ActiveFilterBar';
 import { usePersistentFilters } from '@/hooks/usePersistentFilters';
 import { RotateCcw } from 'lucide-react';
+import {
+  AcademicAnswersEditDialog,
+  LEVEL_ORDER,
+  LEVEL_TITLES,
+} from './AcademicAnswersEditDialog';
 
 export interface StudentDisplayField {
   key: string;
@@ -405,6 +410,7 @@ export function StudentsPanel() {
     status: 'pending'
   });
   const [selectedStudent, setSelectedStudent] = useState<any | null>(null);
+  const [academicEditOpen, setAcademicEditOpen] = useState(false);
   const [statusCounts, setStatusCounts] = useState({
     total: 0,
     active: 0,
@@ -2541,12 +2547,54 @@ export function StudentsPanel() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* Educational Details */}
                       <div className="rounded-xl border bg-card shadow-2xs overflow-hidden flex flex-col">
-                        <div className="px-4 py-2.5 bg-muted/40 border-b flex items-center gap-2">
-                          <GraduationCap className="w-4 h-4 text-primary" />
-                          <h4 className="font-bold text-xs uppercase tracking-wider text-foreground">Educational History</h4>
+                        <div className="px-4 py-2.5 bg-muted/40 border-b flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <GraduationCap className="w-4 h-4 text-primary" />
+                            <h4 className="font-bold text-xs uppercase tracking-wider text-foreground">Educational History</h4>
+                          </div>
+                          {(
+                            ['org_admin', 'superadmin', 'ops_admin', 'ops_sub_admin'].includes(user?.role || '') ||
+                            (user?.role === 'center_admin' &&
+                              Boolean((user as any)?.studyCenterId) &&
+                              (selectedStudent.centerId === (user as any).studyCenterId ||
+                                selectedStudent.center?.id === (user as any).studyCenterId ||
+                                enrollment.studyCenterId === (user as any).studyCenterId))
+                          ) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-[11px] px-2.5 gap-1"
+                              onClick={() => setAcademicEditOpen(true)}
+                            >
+                              <Edit className="w-3 h-3" />
+                              Edit academic details
+                            </Button>
+                          )}
                         </div>
                         <div className="p-4 flex-1">
-                          {enrollment.educationalDetails && enrollment.educationalDetails.length > 0 ? (
+                          {Array.isArray(enrollment.academicAnswers) && enrollment.academicAnswers.length > 0 ? (
+                            <div className="space-y-3">
+                              {LEVEL_ORDER.map((lvl) => {
+                                const levelAnswers = enrollment.academicAnswers.filter((a: any) => a?.level === lvl);
+                                if (levelAnswers.length === 0) return null;
+                                return (
+                                  <div key={lvl} className="bg-muted/20 p-3 rounded-xl border text-xs space-y-1.5">
+                                    <span className="font-bold text-[11px] uppercase tracking-wider text-primary block">
+                                      {LEVEL_TITLES[lvl] || lvl}
+                                    </span>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                                      {levelAnswers.map((ans: any, aIdx: number) => (
+                                        <div key={ans.questionId || aIdx} className="flex justify-between gap-2 border-b border-border/40 pb-1 last:border-b-0">
+                                          <span className="text-muted-foreground">{ans.label}:</span>
+                                          <span className="font-medium text-foreground text-right">{ans.value}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : enrollment.educationalDetails && enrollment.educationalDetails.length > 0 ? (
                             <div className="space-y-2.5">
                               {enrollment.educationalDetails.map((edu: any, idx: number) => (
                                 <div key={idx} className="bg-muted/20 p-3 rounded-xl border text-xs flex items-center justify-between gap-2">
@@ -2973,6 +3021,26 @@ export function StudentsPanel() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AcademicAnswersEditDialog
+        open={academicEditOpen}
+        onOpenChange={setAcademicEditOpen}
+        studentId={selectedStudent?.id || null}
+        studentName={selectedStudent?.name || ''}
+        programId={selectedStudent?.enrollments?.[0]?.programId || selectedStudent?.enrollments?.[0]?.program?.id || selectedStudent?.program?.id || null}
+        categoryId={selectedStudent?.enrollments?.[0]?.program?.categoryId || selectedStudent?.program?.categoryId || null}
+        initialAnswers={selectedStudent?.enrollments?.[0]?.academicAnswers || []}
+        onSaved={(savedAnswers) => {
+          setSelectedStudent((prev: any) => {
+            if (!prev || !Array.isArray(prev.enrollments) || prev.enrollments.length === 0) return prev;
+            const nextEnrollments = prev.enrollments.map((enr: any, idx: number) =>
+              idx === 0 ? { ...enr, academicAnswers: savedAnswers } : enr
+            );
+            return { ...prev, enrollments: nextEnrollments };
+          });
+          fetchStudents(pagination.page);
+        }}
+      />
+
       <PaginationBar pagination={pagination} onPageChange={(p) => fetchStudents(p)} />
     </div>
   );

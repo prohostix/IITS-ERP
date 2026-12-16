@@ -22,6 +22,8 @@ import {
   requestUniversityChange,
   approveUniversityChange,
   rejectUniversityChange,
+  updateStudentAcademicAnswers,
+  getAcademicAnswersMissing,
 } from '../controllers/studentController.js';
 import { getExamDetails, startExam, submitExam, getMyExamSubmissions } from '../controllers/examController.js';
 import { protect, authorize } from '../middleware/auth.js';
@@ -70,6 +72,10 @@ router.put('/:id/reject-by-university', authorize('ops_admin', 'ops_sub_admin', 
 router.post('/:id/request-university-change', authorize('ops_admin', 'ops_sub_admin', 'general_manager', 'project_manager', 'org_admin', 'superadmin'), validateBody(requestUniversityChangeSchema), requestUniversityChange);
 router.post('/:id/approve-university-change', authorize('center_admin', 'org_admin', 'superadmin'), validateBody(universityChangeDecisionSchema), approveUniversityChange);
 router.post('/:id/reject-university-change', authorize('center_admin', 'org_admin', 'superadmin'), validateBody(universityChangeDecisionSchema), rejectUniversityChange);
+
+// Academic answers missing report (must come before /:id routes)
+router.get('/academic-answers-missing', getAcademicAnswersMissing);
+router.patch('/:id/academic-answers', updateStudentAcademicAnswers);
 
 // Student routes
 router.route('/').get(getStudents).post(authorize('org_admin', 'superadmin', 'center_admin', 'ops_admin', 'ops_sub_admin', 'branch_manager'), validateBody(studentCreateSchema), createStudent);

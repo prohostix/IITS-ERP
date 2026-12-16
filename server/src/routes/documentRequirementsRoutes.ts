@@ -17,6 +17,11 @@ import {
   submitEnrollmentDocument,
   updateEnrollmentDocumentStatus,
   getDocumentsPendingReport,
+  listAcademicQuestions,
+  createAcademicQuestion,
+  updateAcademicQuestion,
+  reorderAcademicQuestions,
+  copyAcademicQuestionsFromCategory,
 } from '../controllers/documentRequirementsController.js';
 import { advanceEnrollmentDocumentReview } from '../controllers/enrollmentReviewController.js';
 
@@ -76,6 +81,11 @@ documentCategoriesRouter.post('/:id/copy-requirements', requireManageRole, copyC
 export const documentRequirementsRouter = express.Router();
 documentRequirementsRouter.use(protect);
 documentRequirementsRouter.get('/', listDocumentRequirements);
+documentRequirementsRouter.get('/academic-questions', listAcademicQuestions);
+documentRequirementsRouter.post('/academic-questions', requireManageRole, createAcademicQuestion);
+documentRequirementsRouter.patch('/academic-questions/reorder', requireManageRole, reorderAcademicQuestions);
+documentRequirementsRouter.post('/academic-questions/copy-from', requireManageRole, copyAcademicQuestionsFromCategory);
+documentRequirementsRouter.patch('/academic-questions/:id', requireManageRole, updateAcademicQuestion);
 documentRequirementsRouter.get('/program/:programId', getProgramDocumentRequirements);
 documentRequirementsRouter.post('/', requireManageRole, createDocumentRequirement);
 documentRequirementsRouter.patch('/reorder', requireManageRole, reorderDocumentRequirements);
