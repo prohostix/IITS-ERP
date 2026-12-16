@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 import prisma from '../dist/lib/prisma.js';
 import { evaluateDocumentGate } from '../dist/utils/documentRequirementsGate.js';
@@ -229,5 +230,69 @@ test('getEnrollmentDocuments resolves category requirements, exempt requires not
     assert.equal(delRefused.body.programCount, 3);
   } finally {
     restore();
+  }
+});
+
+test('Static JSX import guard: every capitalised JSX tag in Document Requirements client files resolves to an import or local declaration', () => {
+  const clientFiles = [
+    '../../client/src/components/panels/EnrollStudentPanel.tsx',
+    '../../client/src/components/panels/DocumentRequirementsPanel.tsx',
+    '../../client/src/components/panels/DocumentsPendingPanel.tsx',
+    '../../client/src/components/panels/ProgramsPanel.tsx',
+    '../../client/src/components/panels/StudyCentersPanel.tsx',
+    '../../client/src/components/ui/dialog.tsx',
+    '../../client/src/pages/ModernOrgAdminDashboard.tsx',
+    '../../client/src/pages/ModernStudyCenterDashboard.tsx',
+  ];
+
+  for (const relPath of clientFiles) {
+    const absPath = path.resolve(__dirname, relPath);
+    const src = fs.readFileSync(absPath, 'utf8');
+    const sf = ts.createSourceFile(absPath, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+    const declared = new Set();
+    const jsxTags = new Set();
+
+    function visit(node) {
+      if (ts.isImportDeclaration(node) && node.importClause) {
+        if (node.importClause.name) declared.add(node.importClause.name.text);
+        const bindings = node.importClause.namedBindings;
+        if (bindings) {
+          if (ts.isNamespaceImport(bindings)) {
+            declared.add(bindings.name.text);
+          } else if (ts.isNamedImports(bindings)) {
+            for (const el of bindings.elements) declared.add(el.name.text);
+          }
+        }
+      } else if (
+        (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
+        node.name
+      ) {
+        declared.add(node.name.text);
+      } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+        declared.add(node.name.text);
+      } else if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const tagName = node.tagName;
+        if (ts.isIdentifier(tagName) && /^[A-Z]/.test(tagName.text)) {
+          jsxTags.add(tagName.text);
+        } else if (ts.isPropertyAccessExpression(tagName)) {
+          let root = tagName;
+          while (ts.isPropertyAccessExpression(root)) root = root.expression;
+          if (ts.isIdentifier(root) && /^[A-Z]/.test(root.text)) {
+            jsxTags.add(root.text);
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+
+    visit(sf);
+
+    const unresolved = Array.from(jsxTags).filter((tag) => !declared.has(tag));
+    assert.deepEqual(
+      unresolved,
+      [],
+      `Unresolved JSX component(s) in ${relPath}: ${unresolved.join(', ')}`
+    );
   }
 });

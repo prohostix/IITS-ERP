@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { GraduationCap, RefreshCw, Upload, Plus, Trash2, FileText, Edit, ShieldAlert, Check, FileSignature } from 'lucide-react';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -1126,7 +1126,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
       </div>
 
       {/* Active Step Panel Content + Optional Category Documents Checklist */}
-      <div className={cn(docReqCategory && docRequirements.length > 0 ? 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start' : '')}>
+      <div className={cn(docReqCategory && docRequirements.length > 0 ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start' : '')}>
       <Card className="border shadow-sm rounded-2xl min-w-0">
         <CardContent className="p-6">
           {activeStep === 1 && (
@@ -1827,12 +1827,21 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
       </Card>
 
       {docReqCategory && docRequirements.length > 0 && (
-        <Card className="border shadow-sm rounded-2xl sticky top-4">
+        <Card className="border shadow-sm rounded-2xl lg:sticky lg:top-4">
           <CardHeader className="pb-3 border-b border-border">
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="text-sm font-semibold">Documents ({docReqCategory.name})</CardTitle>
-              <Badge variant={checklistBlocked ? 'destructive' : 'secondary'} className="text-[10px]">
-                {checklistRequiredReqs.length - checklistMissingReqs.length} of {checklistRequiredReqs.length} required
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <CardTitle className="text-sm font-semibold truncate">
+                  Documents — {selectedProgram?.name || docReqCategory.name}
+                </CardTitle>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Category: {docReqCategory.name}
+                </p>
+              </div>
+              <Badge variant={checklistBlocked ? 'destructive' : 'secondary'} className="text-[10px] shrink-0">
+                {checklistMissingReqs.length === 0
+                  ? `0 of ${checklistRequiredReqs.length} outstanding`
+                  : `${checklistMissingReqs.length} of ${checklistRequiredReqs.length} outstanding`}
               </Badge>
             </div>
             {checklistMissingReqs.length > 0 && (
