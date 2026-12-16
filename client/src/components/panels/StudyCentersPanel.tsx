@@ -14,7 +14,13 @@ import api from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import * as XLSX from 'xlsx';
 import { cn } from '@/lib/utils';
-import { filterPickerOptions, togglePickerSelection } from '@/lib/centerPickerFilter';
+import {
+  filterPickerOptions,
+  togglePickerSelection,
+  EMPTY_BRANCH_VALUE,
+  resolveBranchSelectState,
+  normalizeCenterBranchForSubmit,
+} from '@/lib/centerPickerFilter';
 
 export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: string) => void } = {}) {
   const { user } = useAuth();
@@ -44,6 +50,7 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
   });
   const [universities, setUniversities] = useState<any[]>([]);
   const [programs, setPrograms] = useState<any[]>([]);
+  const [orgBranches, setOrgBranches] = useState<Array<{ id: string; name: string }>>([]);
   const [uniSearch, setUniSearch] = useState('');
   const [progSearch, setProgSearch] = useState('');
   const [universityFilter, setUniversityFilter] = useState('');
@@ -217,6 +224,9 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
   useEffect(() => {
     fetchUniversities();
     fetchPrograms();
+    api.get('/org/branches')
+      .then(res => setOrgBranches(Array.isArray(res.data?.data) ? res.data.data : []))
+      .catch(() => setOrgBranches([]));
     api.get('/sales/team-members')
       .then(res => setTeam(res.data.data || []))
       .catch(() => setTeam([]));
@@ -279,7 +289,8 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
           contact: row.Contact || row.contact || '',
           city: row.City || row.city || '',
           state: row.State || row.state || '',
-          address: row.Address || row.address || ''
+          address: row.Address || row.address || '',
+          branchName: (row.Branch || row['Branch Name'] || row.branchName || row.branch || '').toString().trim()
         }));
 
         // Client-side validation
@@ -290,6 +301,14 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
         mappedCenters.forEach((c, index) => {
           const rowNum = index + 2;
           if (!c.name) errors.push({ row: rowNum, message: 'Name is missing' });
+          if (c.branchName) {
+            const normalized = normalizeCenterBranchForSubmit(c.branchName, orgBranches);
+            if (!normalized.valid) {
+              errors.push({ row: rowNum, message: `Unknown branch "${c.branchName}" — must match an existing branch` });
+            } else {
+              c.branchName = normalized.branchName || '';
+            }
+          }
           if (!c.code) {
             errors.push({ row: rowNum, message: 'Code is missing' });
           } else {
@@ -346,9 +365,15 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const branchCheck = normalizeCenterBranchForSubmit(formData.branchName, orgBranches);
+    if (!branchCheck.valid) {
+      toast.error('Please choose an existing branch or None');
+      return;
+    }
     try {
       const payload = {
         ...formData,
+        branchName: branchCheck.branchName,
         referredById: formData.referredById === '__none__' || !formData.referredById ? null : formData.referredById
       };
       if (editingId) {
@@ -641,18 +666,48 @@ export function StudyCentersPanel({ onViewLedger }: { onViewLedger?: (centerId: 
                   </div>
                 )}
                 <div className="min-w-0">
-                  <Label>Branch Name <span className="text-xs text-muted-foreground font-normal">(groups centers together)</span></Label>
-                  <Input
-                    className="w-full min-w-0"
-                    list="branch-names-list"
-                    placeholder="e.g. Kochi Branch, Delhi North…"
-                    value={formData.branchName}
-                    onChange={(e) => setFormData({ ...formData, branchName: e.target.value })}
-                  />
-                  <datalist id="branch-names-list">
-                    {existingBranchNames.map((b: any) => <option key={b} value={b} />)}
-                  </datalist>
-                  <p className="text-xs text-muted-foreground mt-1">Type or select an existing branch to group this center under it.</p>
+                  <Label>Branch</Label>
+                  {(() => {
+                    const branchState = resolveBranchSelectState(formData.branchName, orgBranches);
+                    return (
+                      <>
+                        <Select
+                          value={branchState.value}
+                          onValueChange={(v) =>
+                            setFormData({
+                              ...formData,
+                              branchName: v === EMPTY_BRANCH_VALUE ? '' : v
+                            })
+                          }
+                        >
+                          <SelectTrigger className="w-full min-w-0 mt-1">
+                            <SelectValue placeholder="Select a branch..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={EMPTY_BRANCH_VALUE}>None</SelectItem>
+                            {branchState.hasStaleValue && branchState.staleLabel && (
+                              <SelectItem value={branchState.value} className="text-amber-600 dark:text-amber-400">
+                                {branchState.staleLabel}
+                              </SelectItem>
+                            )}
+                            {orgBranches.map((b) => (
+                              <SelectItem key={b.id} value={b.name}>
+                                {b.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {branchState.hasStaleValue && (
+                          <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                            Saved branch does not match any active branch. Choose a valid branch or None before saving.
+                          </p>
+                        )}
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Only centers with a branch reach that branch's operations queue.
+                        </p>
+                      </>
+                    );
+                  })()}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2 mb-1.5">

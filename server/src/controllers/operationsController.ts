@@ -1269,6 +1269,14 @@ export const bulkImportStudyCenters = asyncHandler(async (req: AuthRequest, res:
     errors: [] as any[]
   };
 
+  const orgBranches = await prisma.branch.findMany({
+    where: { organizationId },
+    select: { id: true, name: true }
+  });
+  const branchNameByLower = new Map<string, string>(
+    orgBranches.map(b => [b.name.trim().toLowerCase(), b.name])
+  );
+
   const processedCodes = new Set<string>();
   const processedEmails = new Set<string>();
 
@@ -1284,6 +1292,21 @@ export const bulkImportStudyCenters = asyncHandler(async (req: AuthRequest, res:
     const state = rawCenter.state?.toString().trim() || '';
     const address = rawCenter.address?.toString().trim() || '';
     const referredById = rawCenter.referredById?.toString().trim() || null;
+    const rawBranch = (rawCenter.branchName ?? rawCenter.branch ?? '').toString().trim();
+    let matchedBranchName: string | null = null;
+    if (rawBranch) {
+      const canonical = branchNameByLower.get(rawBranch.toLowerCase());
+      if (!canonical) {
+        results.failedCount++;
+        results.errors.push({
+          row: rowNum,
+          code: code || 'Unknown',
+          message: `Unknown branch "${rawBranch}" — must match an existing branch`
+        });
+        continue;
+      }
+      matchedBranchName = canonical;
+    }
 
     if (!name || !code || !email) {
       results.failedCount++;
@@ -1374,6 +1397,7 @@ export const bulkImportStudyCenters = asyncHandler(async (req: AuthRequest, res:
             city,
             state,
             address,
+            branchName: matchedBranchName,
             status: 'active',
             credentials: { userId, password: rawPassword },
             ...(referredById ? { referredBy: referredById } : {})

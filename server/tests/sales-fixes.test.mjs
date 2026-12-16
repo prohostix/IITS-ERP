@@ -17,11 +17,14 @@ import {
   getMyCenters,
   getMyCenterDetail,
 } from '../dist/controllers/salesController.js';
-import { updateStudyCenter } from '../dist/controllers/operationsController.js';
+import { updateStudyCenter, bulkImportStudyCenters } from '../dist/controllers/operationsController.js';
 import { studyCenterUpdateSchema } from '../dist/validation/coreSchemas.js';
 import {
   filterPickerOptions,
   togglePickerSelection,
+  EMPTY_BRANCH_VALUE,
+  resolveBranchSelectState,
+  normalizeCenterBranchForSubmit,
 } from '../../client/src/lib/centerPickerFilter.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -635,6 +638,64 @@ test('getMyCenterDetail and getMyCenters include active UniversityAllocation and
     assert.deepEqual(listRes.body.data[1].universities.map(u => u.id), ['u-1']);
     assert.deepEqual(listRes.body.data[2].universities.map(u => u.id), ['u-1', 'u-2']);
     assert.deepEqual(listRes.body.data[2].programs.map(p => p.id), ['p-1', 'p-2']);
+  } finally {
+    restore();
+  }
+});
+
+test('Center branch dropdown normalizes to empty or existing branch, flags stale stored values, and bulkImportStudyCenters rejects unknown branches', async () => {
+  const branches = [
+    { id: 'b-1', name: 'Kochi Branch' },
+    { id: 'b-2', name: 'Calicut Branch' },
+  ];
+
+  // 1. Dialog only ever submits null (empty) or a canonical existing branch name
+  assert.deepEqual(normalizeCenterBranchForSubmit('', branches), { valid: true, branchName: null });
+  assert.deepEqual(normalizeCenterBranchForSubmit(EMPTY_BRANCH_VALUE, branches), { valid: true, branchName: null });
+  assert.deepEqual(normalizeCenterBranchForSubmit('kochi branch', branches), { valid: true, branchName: 'Kochi Branch' });
+  assert.deepEqual(normalizeCenterBranchForSubmit('Online Campus', branches), { valid: false, branchName: null });
+
+  // 2. Stored value with no matching branch renders warning option and can be replaced
+  const stale = resolveBranchSelectState('Online Campus', branches);
+  assert.equal(stale.hasStaleValue, true);
+  assert.equal(stale.value, 'Online Campus');
+  assert.equal(stale.staleLabel, 'Online Campus (no longer exists)');
+
+  const replaced = resolveBranchSelectState('Calicut Branch', branches);
+  assert.equal(replaced.hasStaleValue, false);
+  assert.equal(replaced.value, 'Calicut Branch');
+
+  // 3. Bulk import row with unknown branch is reported, never saved silently
+  let txCalled = false;
+  const restore = patchPrisma({
+    branch: {
+      findMany: async () => branches,
+    },
+    $transaction: async () => {
+      txCalled = true;
+      return null;
+    },
+  });
+
+  try {
+    const res = await invokeHandler(bulkImportStudyCenters, {
+      user: { id: 'ops-1', role: 'ops_admin', organizationId: 'org-1' },
+      body: {
+        centers: [
+          {
+            name: 'Test Center',
+            code: 'TC01',
+            email: 'tc01@example.test',
+            branchName: 'Typo Branch',
+          },
+        ],
+      },
+    });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.data.successCount, 0);
+    assert.equal(res.body.data.failedCount, 1);
+    assert.match(res.body.data.errors[0].message, /Unknown branch "Typo Branch"/);
+    assert.equal(txCalled, false);
   } finally {
     restore();
   }
