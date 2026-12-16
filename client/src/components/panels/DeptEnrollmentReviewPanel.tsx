@@ -64,6 +64,7 @@ const STATUS_COLOR: Record<string, string> = {
 
 export function DeptEnrollmentReviewPanel() {
   const { user } = useAuth();
+  const isReadOnlyReviewer = user?.role === 'branch_manager';
   const isUserInBranch = Boolean(user?.branchId || (user as any)?.designationRef?.branchId || user?.role === 'branch_manager' || user?.role === 'center_admin');
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [loading, setLoading] = useState(false);
@@ -324,14 +325,16 @@ export function DeptEnrollmentReviewPanel() {
                         <span>{new Date(e.createdAt).toLocaleDateString()}</span>
                       </div>
                     </div>
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" className="text-success border-success/30 hover:bg-success/10" onClick={() => handleApprove(e.id)}>
-                        <CheckCircle className="w-4 h-4 mr-1" />Approve
-                      </Button>
-                      <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10" onClick={() => { setRejectDialog({ open: true, id: e.id }); setRemarks(''); }}>
-                        <XCircle className="w-4 h-4 mr-1" />Reject
-                      </Button>
-                    </div>
+                    {!isReadOnlyReviewer && (
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="outline" className="text-success border-success/30 hover:bg-success/10" onClick={() => handleApprove(e.id)}>
+                          <CheckCircle className="w-4 h-4 mr-1" />Approve
+                        </Button>
+                        <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10" onClick={() => { setRejectDialog({ open: true, id: e.id }); setRemarks(''); }}>
+                          <XCircle className="w-4 h-4 mr-1" />Reject
+                        </Button>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               ))}
@@ -614,7 +617,7 @@ export function DeptEnrollmentReviewPanel() {
                             >
                               View
                             </button>
-                            {activeTab === 'pending' && (
+                            {!isReadOnlyReviewer && activeTab === 'pending' && (
                               <div className="flex items-center gap-1 border-l pl-3 ml-1">
                                 <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-success hover:bg-success/10 hover:text-success" onClick={() => handleDocumentStatus(selectedEnrollment.id, doc.name, 'approved')}>
                                   <CheckCircle className="w-4 h-4" />
@@ -641,7 +644,7 @@ export function DeptEnrollmentReviewPanel() {
                 <Button variant="outline" onClick={() => setSelectedEnrollment(null)}>
                   Close
                 </Button>
-                {activeTab === 'pending' && (
+                {!isReadOnlyReviewer && activeTab === 'pending' && (
                   <>
                     <Button
                       variant="destructive"

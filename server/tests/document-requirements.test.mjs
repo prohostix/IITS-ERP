@@ -3,9 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { createServer } from 'node:http';
 import ts from 'typescript';
 
 import prisma from '../dist/lib/prisma.js';
+import enrollmentRoutes from '../dist/routes/enrollmentRoutes.js';
+import { errorHandler } from '../dist/middleware/errorHandler.js';
+import { generateToken } from '../dist/utils/jwt.js';
 import { evaluateDocumentGate } from '../dist/utils/documentRequirementsGate.js';
 import {
   deleteDocumentCategory,
@@ -250,6 +255,7 @@ test('Static JSX import guard: every capitalised JSX tag in Document Requirement
     '../../client/src/components/panels/DocumentRequirementsPanel.tsx',
     '../../client/src/components/panels/DocumentsPendingPanel.tsx',
     '../../client/src/components/panels/CentersAdmissionsPanel.tsx',
+    '../../client/src/components/panels/DeptEnrollmentReviewPanel.tsx',
     '../../client/src/components/panels/ProgramsPanel.tsx',
     '../../client/src/components/panels/StudyCentersPanel.tsx',
     '../../client/src/components/ui/dialog.tsx',
@@ -567,6 +573,149 @@ test('getPendingReviews includes unassigned centers for ops_admin while keeping 
     assert.equal(bmRes.statusCode, 200);
     assert.deepEqual(seenCenterFilters.last, ['center-calicut']);
   } finally {
+    restore();
+  }
+});
+
+test('Enrollment review write routes refuse branch_manager (403) while allowing ops_admin (200) and branch_manager GET /review (200)', async () => {
+  const usersById = {
+    'bm-1': {
+      id: 'bm-1',
+      name: 'Branch Manager',
+      email: 'bm@example.test',
+      role: 'branch_manager',
+      status: 'active',
+      organizationId: 'org-1',
+      branchId: 'br-1',
+      isMainOffice: false,
+    },
+    'ops-1': {
+      id: 'ops-1',
+      name: 'Ops Admin',
+      email: 'ops@example.test',
+      role: 'ops_admin',
+      status: 'active',
+      organizationId: 'org-1',
+      branchId: 'br-1',
+      isMainOffice: false,
+    },
+  };
+
+  const restore = patchPrisma({
+    user: {
+      findUnique: async ({ where }) => usersById[where.id] || null,
+      findMany: async () => [{ id: 'fin-1' }],
+    },
+    branch: {
+      findMany: async () => [{ id: 'br-1', name: 'Online Campus', salesDeptId: null, operationsDeptId: null, branchManagerId: 'bm-1', additionalDepts: [] }],
+      findFirst: async () => ({ id: 'br-1', organizationId: 'org-1', name: 'Online Campus', salesDeptId: null, operationsDeptId: null, branchManagerId: 'bm-1', additionalDepts: [] }),
+      findUnique: async () => ({ id: 'br-1', organizationId: 'org-1', name: 'Online Campus', salesDeptId: null, operationsDeptId: null, branchManagerId: 'bm-1', additionalDepts: [] }),
+    },
+    designation: {
+      findMany: async () => [],
+    },
+    studyCenterInvite: {
+      findMany: async () => [],
+    },
+    studyCenter: {
+      findMany: async () => [{ id: 'center-1', referredBy: null }],
+      findUnique: async () => null,
+    },
+    enrollment: {
+      findMany: async () => [],
+      findUnique: async () => ({
+        id: 'enr-bm-1',
+        organizationId: 'org-1',
+        studyCenterId: 'center-1',
+        studentName: 'Test Student',
+        status: 'pending_doc_review',
+        paymentType: 'center_wallet',
+        documents: [{ name: '10th Marksheet', url: '/uploads/a.pdf', status: 'pending' }],
+        program: { id: 'prog-1', name: 'BBA', university: { id: 'uni-1', name: 'SGVU', category: 'team_lease' } },
+      }),
+      update: async ({ data }) => ({
+        id: 'enr-bm-1',
+        organizationId: 'org-1',
+        studyCenterId: 'center-1',
+        studentName: 'Test Student',
+        status: data.status || 'pending_finance_review',
+        program: { id: 'prog-1', name: 'BBA' },
+      }),
+    },
+    enrollmentPayment: {
+      findMany: async () => [],
+    },
+    notification: {
+      createMany: async () => ({ count: 1 }),
+    },
+  });
+  const origTransaction = prisma.$transaction;
+  prisma.$transaction = async (fn) =>
+    fn({
+      enrollmentPayment: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+      studyCenterWallet: { update: async () => ({}) },
+    });
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/v1/enrollment', enrollmentRoutes);
+  app.use(errorHandler);
+
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  const bmToken = generateToken('bm-1');
+  const opsToken = generateToken('ops-1');
+
+  try {
+    // branch_manager GET /review -> 200 (read-only allowed)
+    const bmList = await fetch(`${baseUrl}/api/v1/enrollment/review`, {
+      headers: { Authorization: `Bearer ${bmToken}` },
+    });
+    assert.equal(bmList.status, 200);
+
+    // branch_manager PUT /review/:id/approve -> 403
+    const bmApprove = await fetch(`${baseUrl}/api/v1/enrollment/review/enr-bm-1/approve`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${bmToken}`, 'Content-Type': 'application/json' },
+    });
+    assert.equal(bmApprove.status, 403);
+
+    // branch_manager PUT /review/:id/reject -> 403
+    const bmReject = await fetch(`${baseUrl}/api/v1/enrollment/review/enr-bm-1/reject`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${bmToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ remarks: 'Not allowed' }),
+    });
+    assert.equal(bmReject.status, 403);
+
+    // branch_manager PUT /review/:id/document -> 403
+    const bmDoc = await fetch(`${baseUrl}/api/v1/enrollment/review/enr-bm-1/document`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${bmToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ docName: '10th Marksheet', status: 'approved' }),
+    });
+    assert.equal(bmDoc.status, 403);
+
+    // ops_admin PUT /review/:id/approve -> 200
+    const opsApprove = await fetch(`${baseUrl}/api/v1/enrollment/review/enr-bm-1/approve`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${opsToken}`, 'Content-Type': 'application/json' },
+    });
+    assert.equal(opsApprove.status, 200);
+
+    // ops_admin PUT /review/:id/reject -> 200
+    const opsReject = await fetch(`${baseUrl}/api/v1/enrollment/review/enr-bm-1/reject`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${opsToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ remarks: 'Missing signature' }),
+    });
+    assert.equal(opsReject.status, 200);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    prisma.$transaction = origTransaction;
     restore();
   }
 });
