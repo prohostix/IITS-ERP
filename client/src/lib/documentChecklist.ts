@@ -125,3 +125,26 @@ export function buildChecklistSubmissionsPayload(checklistMap: ChecklistStateMap
       formData: v.formData || null,
     }));
 }
+
+export function normalizeDocumentCanonicalKey(rawName: string | null | undefined): string {
+  const s = String(rawName || '')
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return '';
+  if (/\baadhaa?r\b/.test(s)) return 'doc_aadhaar';
+  if (/\b(10th|tenth|sslc)\b/.test(s) || /\bclass\s*(10|x)\b/.test(s)) return 'doc_10th';
+  if (/\b(12th|twelfth|plus\s*two)\b/.test(s) || /(^|\s)\+2(\s|$)/.test(s) || /\bclass\s*(12|xii)\b/.test(s)) return 'doc_12th';
+  if (/\b(degree|graduation)\b/.test(s)) return 'doc_degree';
+  return s
+    .replace(/\b(mark\s*sheet|mark\s*list|marksheet|marklist|certificate)\b/g, 'certificate')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function documentNamesMatch(a: string | null | undefined, b: string | null | undefined): boolean {
+  const ka = normalizeDocumentCanonicalKey(a);
+  const kb = normalizeDocumentCanonicalKey(b);
+  return Boolean(ka && kb && ka === kb);
+}

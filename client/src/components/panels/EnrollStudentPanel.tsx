@@ -16,6 +16,7 @@ import {
   applyChecklistUploadFailure,
   computeChecklistSummary,
   buildChecklistSubmissionsPayload,
+  documentNamesMatch,
   type ChecklistStateMap,
 } from '@/lib/documentChecklist';
 import {
@@ -1001,6 +1002,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
       const config = centerConfig?.customEnrollmentFields;
       if (config) {
         const cConfig = typeof config === 'string' ? JSON.parse(config) : config;
+        const hasCategoryChecklist = Boolean(docReqCategory && docRequirements.length > 0);
         const branchDocs = [
           { key: 'doc_aadhaar', label: 'Aadhaar Card' },
           { key: 'doc_10th', label: '10th Certificate' },
@@ -1010,7 +1012,13 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
         
         for (const doc of branchDocs) {
           if (cConfig[doc.key] === 'required') {
-            if (!isDocUploaded(doc.label)) {
+            if (hasCategoryChecklist && docRequirements.some((r) => documentNamesMatch(r.name, doc.label))) {
+              continue;
+            }
+            const matchedInDocs =
+              isDocUploaded(doc.label) ||
+              documentList.some((d) => documentNamesMatch(d.reqName || d.name, doc.label));
+            if (!matchedInDocs) {
               toast.error(`Please upload required branch document: ${doc.label}`);
               return false;
             }
@@ -1836,8 +1844,8 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                   </div>
                 )}
 
-                {/* Branch Configured Documents */}
-                {(() => {
+                {/* Branch Configured Documents (hidden when program category checklist is active) */}
+                {!(docReqCategory && docRequirements.length > 0) && (() => {
                   const config = centerConfig?.customEnrollmentFields;
                   const cConfig = typeof config === 'string' ? JSON.parse(config) : (config || {});
                   const branchDocs = [
@@ -1855,7 +1863,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                       <p className="text-sm font-medium text-slate-700">Required Branch Certificates</p>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {activeDocs.map((doc, idx) => {
-                          const existingDoc = documentList.find(d => d.reqName === doc.label);
+                          const existingDoc = documentList.find(d => d.reqName === doc.label || documentNamesMatch(d.reqName || d.name, doc.label));
                           const isMandatory = cConfig[doc.key] === 'required';
                           return (
                             <div key={idx} className="bg-white border rounded-lg p-3 shadow-sm flex flex-col gap-2">
@@ -2026,9 +2034,18 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
           <CardContent className="p-4 space-y-3 max-h-[70vh] overflow-y-auto">
             {docRequirements.map((r) => {
               const entry = checklistMap[r.id];
+              const draftDocMatch = !entry?.fileUrl
+                ? documentList.find((d) => documentNamesMatch(d.reqName || d.name, r.name))
+                : undefined;
               const isUploadingRow = uploadingChecklistId === r.id;
-              const status = (entry?.status || 'pending').toLowerCase();
+              const status = entry?.status
+                ? entry.status.toLowerCase()
+                : draftDocMatch?.url
+                  ? 'uploaded'
+                  : 'pending';
               const isSatisfied = ['uploaded', 'verified', 'exempt'].includes(status);
+              const displayFileUrl = entry?.fileUrl || draftDocMatch?.url || null;
+              const displayFileName = entry?.fileName || draftDocMatch?.name || null;
               return (
                 <div key={r.id} className="p-3 rounded-lg border border-border bg-card space-y-2">
                   <div className="flex items-start justify-between gap-2">
@@ -2082,11 +2099,23 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                     </div>
                   ) : (
                     <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="text-[11px] text-muted-foreground truncate">
-                        {entry?.fileName || `${(r.allowedTypes || ['pdf', 'jpg', 'png']).join(', ').toUpperCase()} · max ${r.maxSizeMb || 5}MB`}
-                      </span>
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="text-[11px] text-muted-foreground truncate">
+                          {displayFileName || `${(r.allowedTypes || ['pdf', 'jpg', 'png']).join(', ').toUpperCase()} · max ${r.maxSizeMb || 5}MB`}
+                        </span>
+                        {displayFileUrl && (
+                          <a
+                            href={displayFileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] text-primary hover:underline font-medium shrink-0"
+                          >
+                            View
+                          </a>
+                        )}
+                      </div>
                       <label className={cn('text-xs font-medium text-primary shrink-0', isUploadingRow ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:underline')}>
-                        {isUploadingRow ? 'Uploading...' : entry?.fileUrl ? 'Re-upload' : 'Upload'}
+                        {isUploadingRow ? 'Uploading...' : displayFileUrl ? 'Re-upload' : 'Upload'}
                         <input
                           type="file"
                           className="hidden"
@@ -2103,6 +2132,69 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                 </div>
               );
             })}
+            {(() => {
+              const config = centerConfig?.customEnrollmentFields;
+              const cConfig = typeof config === 'string' ? JSON.parse(config) : (config || {});
+              const branchDocs = [
+                { key: 'doc_aadhaar', label: 'Aadhaar Card' },
+                { key: 'doc_10th', label: '10th Certificate' },
+                { key: 'doc_12th', label: '12th Certificate' },
+                { key: 'doc_degree', label: 'Degree Certificate' },
+              ];
+              const uncoveredBranchRequired = branchDocs.filter(
+                (doc) =>
+                  cConfig[doc.key] === 'required' &&
+                  !docRequirements.some((r) => documentNamesMatch(r.name, doc.label))
+              );
+              if (uncoveredBranchRequired.length === 0) return null;
+              return uncoveredBranchRequired.map((doc) => {
+                const existingDoc = documentList.find(
+                  (d) => d.reqName === doc.label || documentNamesMatch(d.reqName || d.name, doc.label)
+                );
+                return (
+                  <div key={doc.key} className="p-3 rounded-lg border border-border bg-card space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-semibold text-foreground">{doc.label}</span>
+                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Required</Badge>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">Required by study center</p>
+                      </div>
+                      <Badge variant={existingDoc ? 'default' : 'secondary'} className="text-[10px] capitalize shrink-0">
+                        {existingDoc ? 'uploaded' : 'pending'}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="text-[11px] text-muted-foreground truncate">
+                          {existingDoc?.name || 'PDF, JPG, PNG · max 5MB'}
+                        </span>
+                        {existingDoc?.url && (
+                          <a
+                            href={existingDoc.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] text-primary hover:underline font-medium shrink-0"
+                          >
+                            View
+                          </a>
+                        )}
+                      </div>
+                      <label className={cn('text-xs font-medium text-primary shrink-0', uploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:underline')}>
+                        {uploading ? 'Uploading...' : existingDoc ? 'Re-upload' : 'Upload'}
+                        <input
+                          type="file"
+                          className="hidden"
+                          disabled={uploading}
+                          onChange={(e) => handleFileUpload(e, doc.label)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                );
+              });
+            })()}
           </CardContent>
         </Card>
       )}

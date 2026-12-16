@@ -27,7 +27,10 @@ import {
   applyChecklistUploadFailure,
   computeChecklistSummary,
   buildChecklistSubmissionsPayload,
+  documentNamesMatch as clientDocumentNamesMatch,
 } from '../../client/src/lib/documentChecklist.ts';
+import { documentNamesMatch as serverDocumentNamesMatch } from '../dist/utils/academicQuestionsHelper.js';
+import { createEnrollment } from '../dist/controllers/enrollmentController.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationPath = path.resolve(
@@ -716,6 +719,92 @@ test('Enrollment review write routes refuse branch_manager (403) while allowing 
   } finally {
     await new Promise((resolve) => server.close(resolve));
     prisma.$transaction = origTransaction;
+    restore();
+  }
+});
+
+test('Single upload area: normalized document matching and checklistSubmissions satisfying center doc_* requirements', async () => {
+  for (const fn of [clientDocumentNamesMatch, serverDocumentNamesMatch]) {
+    assert.equal(fn('Aadhaar Card', 'Aadhar'), true);
+    assert.equal(fn('10th Certificate', '10th Mark Sheet'), true);
+    assert.equal(fn('10th Certificate', 'SSLC'), true);
+    assert.equal(fn('12th Certificate', '+2 Marklist'), true);
+    assert.equal(fn('12th Certificate', 'Plus Two Marklist'), true);
+    assert.equal(fn('Degree Certificate', 'Graduation'), true);
+    assert.equal(fn('Aadhaar Card', '10th Mark Sheet'), false);
+  }
+
+  // Center requires doc_aadhaar, doc_10th, doc_12th; applicant uploads them via checklistSubmissions only (documents: [])
+  const restore = patchPrisma({
+    studyCenter: {
+      findUnique: async () => ({
+        id: 'sc-1',
+        customEnrollmentFields: {
+          doc_aadhaar: 'required',
+          doc_10th: 'required',
+          doc_12th: 'required',
+          doc_degree: 'optional',
+        },
+      }),
+    },
+    documentRequirement: {
+      findMany: async ({ where }) => {
+        const all = [
+          { id: 'req-10', name: '10th Mark Sheet' },
+          { id: 'req-aadhaar', name: 'Aadhaar Card' },
+          { id: 'req-12', name: '+2 Marklist' },
+        ];
+        return all.filter((r) => where.id.in.includes(r.id));
+      },
+    },
+    program: {
+      // Returning null after center validation proves center doc_* check passed (404 Program not found, not 400 doc required)
+      findUnique: async () => null,
+    },
+  });
+
+  try {
+    // 1. Missing +2 Marklist -> 400 Document '12th Certificate' is required
+    const missingRes = await invokeHandler(createEnrollment, {
+      user: { id: 'c-1', role: 'center_admin', organizationId: 'org-1', studyCenterId: 'sc-1' },
+      body: {
+        studentName: 'BCOM TEST',
+        studentEmail: 'bcom.missing@example.test',
+        studentPhone: '9999999999',
+        studentAddress: 'Calicut',
+        dob: '2002-01-01',
+        programId: 'prog-bcom',
+        documents: [],
+        checklistSubmissions: [
+          { requirementId: 'req-10', status: 'uploaded', fileUrl: '/uploads/10.pdf' },
+          { requirementId: 'req-aadhaar', status: 'uploaded', fileUrl: '/uploads/aadhaar.pdf' },
+        ],
+      },
+    });
+    assert.equal(missingRes.statusCode, 400);
+    assert.match(missingRes.body.message, /12th Certificate/);
+
+    // 2. All three present in checklistSubmissions -> passes center doc_* validation cleanly (reaches program lookup -> 404)
+    const okRes = await invokeHandler(createEnrollment, {
+      user: { id: 'c-1', role: 'center_admin', organizationId: 'org-1', studyCenterId: 'sc-1' },
+      body: {
+        studentName: 'BCOM TEST',
+        studentEmail: 'bcom.ok@example.test',
+        studentPhone: '9999999999',
+        studentAddress: 'Calicut',
+        dob: '2002-01-01',
+        programId: 'prog-bcom',
+        documents: [],
+        checklistSubmissions: [
+          { requirementId: 'req-10', status: 'uploaded', fileUrl: '/uploads/10.pdf' },
+          { requirementId: 'req-aadhaar', status: 'uploaded', fileUrl: '/uploads/aadhaar.pdf' },
+          { requirementId: 'req-12', status: 'uploaded', fileUrl: '/uploads/12.pdf' },
+        ],
+      },
+    });
+    assert.equal(okRes.statusCode, 404);
+    assert.equal(okRes.body.message, 'Program not found');
+  } finally {
     restore();
   }
 });

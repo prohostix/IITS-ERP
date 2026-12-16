@@ -8,7 +8,60 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { getBranchScope, getBranchScopeByBranchId, getAllBranchesScope, isBranchScopedUser } from '../utils/branchScope.js';
 import { getSalesChainForCenterOrEnrollment } from './notificationController.js';
 import { checkEnrollmentDocumentGate, persistInitialEnrollmentDocuments } from '../utils/documentRequirementsGate.js';
-import { validateAcademicAnswers } from '../utils/academicQuestionsHelper.js';
+import { validateAcademicAnswers, documentNamesMatch } from '../utils/academicQuestionsHelper.js';
+
+async function resolveSubmittedChecklistRequirementNames(
+  rawChecklistSubmissions: unknown,
+  existingEnrollmentId?: string
+): Promise<string[]> {
+  const list = Array.isArray(rawChecklistSubmissions)
+    ? rawChecklistSubmissions
+    : typeof rawChecklistSubmissions === 'string' && rawChecklistSubmissions.trim()
+      ? JSON.parse(rawChecklistSubmissions)
+      : [];
+
+  const submittedReqIds = Array.from(
+    new Set(
+      list
+        .filter(
+          (item: any) =>
+            item &&
+            typeof item.requirementId === 'string' &&
+            item.requirementId.trim() &&
+            (Boolean(item.fileUrl) ||
+              (item.formData && Object.keys(item.formData).length > 0) ||
+              ['uploaded', 'verified', 'exempt'].includes(String(item.status || '').toLowerCase()))
+        )
+        .map((item: any) => item.requirementId.trim())
+    )
+  ) as string[];
+
+  const names: string[] = [];
+  if (submittedReqIds.length > 0) {
+    const reqs = await prisma.documentRequirement.findMany({
+      where: { id: { in: submittedReqIds } },
+      select: { name: true },
+    });
+    for (const r of reqs) {
+      if (r.name) names.push(r.name);
+    }
+  }
+
+  if (existingEnrollmentId) {
+    const existingDocs = await prisma.enrollmentDocument.findMany({
+      where: {
+        enrollmentId: existingEnrollmentId,
+        status: { in: ['uploaded', 'verified', 'exempt'] },
+      },
+      select: { requirement: { select: { name: true } } },
+    });
+    for (const ed of existingDocs) {
+      if (ed.requirement?.name) names.push(ed.requirement.name);
+    }
+  }
+
+  return names;
+}
 import bcrypt from 'bcryptjs';
 
 class EnrollmentBusinessError extends Error {
@@ -405,6 +458,12 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
       ? JSON.parse(center.customEnrollmentFields) 
       : center.customEnrollmentFields;
     if (config && typeof config === 'object' && !Array.isArray(config)) {
+      const hasRequiredDocField = Object.entries(config).some(
+        ([field, requirement]) => requirement === 'required' && field.startsWith('doc_')
+      );
+      const submittedChecklistReqNames = hasRequiredDocField
+        ? await resolveSubmittedChecklistRequirementNames(req.body.checklistSubmissions)
+        : [];
       for (const [field, requirement] of Object.entries(config)) {
         if (requirement === 'required') {
           if (field.startsWith('doc_')) {
@@ -415,12 +474,15 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
             const isDocUploaded = (docName: string) => {
               const target1 = docName.toLowerCase();
               const target2 = docName.replace('Certificate', 'Marksheet').toLowerCase();
-              return docs.some((d: any) => 
+              const inLegacyDocs = docs.some((d: any) => 
                 (d.reqName && d.reqName.toLowerCase() === target1) ||
                 (d.name && d.name.toLowerCase() === target1) ||
                 (d.reqName && d.reqName.toLowerCase() === target2) ||
-                (d.name && d.name.toLowerCase() === target2)
+                (d.name && d.name.toLowerCase() === target2) ||
+                documentNamesMatch(d.reqName || d.name, docName)
               );
+              if (inLegacyDocs) return true;
+              return submittedChecklistReqNames.some((n) => documentNamesMatch(n, docName));
             };
 
             if (!isDocUploaded(reqName)) {
@@ -991,13 +1053,29 @@ export const updateEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
       ? JSON.parse(center.customEnrollmentFields) 
       : center.customEnrollmentFields;
     if (config && typeof config === 'object' && !Array.isArray(config)) {
+      const hasRequiredDocField = Object.entries(config).some(
+        ([field, requirement]) => requirement === 'required' && field.startsWith('doc_')
+      );
+      const submittedChecklistReqNames = hasRequiredDocField
+        ? await resolveSubmittedChecklistRequirementNames(req.body.checklistSubmissions, enrollment.id)
+        : [];
       for (const [field, requirement] of Object.entries(config)) {
         if (requirement === 'required') {
           if (field.startsWith('doc_')) {
             const docMap: any = { doc_aadhaar: 'Aadhaar Card', doc_10th: '10th Certificate', doc_12th: '12th Certificate', doc_degree: 'Degree Certificate' };
             const reqName = docMap[field];
             const docs = req.body.documents || (enrollment as any).documents || [];
-            if (!docs.some((d: any) => d.reqName === reqName || d.name === reqName || d.name === reqName.replace('Certificate', 'Marksheet'))) {
+            const satisfiedByDocs = docs.some(
+              (d: any) =>
+                d.reqName === reqName ||
+                d.name === reqName ||
+                d.name === reqName.replace('Certificate', 'Marksheet') ||
+                documentNamesMatch(d.reqName || d.name, reqName)
+            );
+            const satisfiedByChecklist = submittedChecklistReqNames.some((n) =>
+              documentNamesMatch(n, reqName)
+            );
+            if (!satisfiedByDocs && !satisfiedByChecklist) {
               res.status(400).json({ success: false, message: `Document '${reqName}' is required by this center's configuration` });
               return;
             }
