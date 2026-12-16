@@ -568,6 +568,7 @@ export const getEnrollmentDocuments = asyncHandler(async (req: AuthRequest, res:
       studyCenterId: true,
       programId: true,
       studentName: true,
+      documents: true,
       program: {
         select: {
           id: true,

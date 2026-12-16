@@ -169,10 +169,7 @@ export function hasDocumentFile(doc: Record<string, any> | null | undefined): bo
 
 function isSignatureDocument(doc: Record<string, any> | null | undefined): boolean {
   if (!doc) return false;
-  const labels = [doc.reqName, doc.name, doc.fileName].filter(
-    (c): c is string => typeof c === 'string' && c.trim().length > 0
-  );
-  return labels.some((label) => normalizeDocumentCanonicalKey(label) === 'signature');
+  return getDocumentCanonicalKey(doc) === 'signature';
 }
 
 function getDocumentCanonicalKey(doc: Record<string, any> | null | undefined): string {
