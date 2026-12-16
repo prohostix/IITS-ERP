@@ -15,21 +15,75 @@ const cleanId = (val: any): string | null => {
 };
 
 export const getProgramFees = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const where = { organizationId: req.user.organizationId };
+  const universityId = cleanId(req.query.universityId);
+  const programId = cleanId(req.query.programId);
+  const billingCycle = cleanId(req.query.billingCycle);
+  const q = cleanId(req.query.q);
+
+  const where: any = { organizationId: req.user.organizationId };
+  const andClauses: any[] = [];
+
+  if (universityId) {
+    where.universityId = universityId;
+  }
+  if (programId) {
+    where.programId = programId;
+  }
+  if (billingCycle && billingCycle !== 'all') {
+    if (billingCycle === 'one_time') {
+      andClauses.push({
+        OR: [{ billingCycle: 'one_time' }, { fullProgramFee: { gt: 0 } }],
+      });
+    } else if (billingCycle === 'per_semester' || billingCycle === 'per_year' || billingCycle === 'both') {
+      where.billingCycle = billingCycle;
+    }
+  }
+  if (q) {
+    const qOr: any[] = [
+      { program: { is: { name: { contains: q, mode: 'insensitive' } } } },
+      { program: { is: { code: { contains: q, mode: 'insensitive' } } } },
+      { university: { is: { name: { contains: q, mode: 'insensitive' } } } },
+      { university: { is: { code: { contains: q, mode: 'insensitive' } } } },
+      { specialisation: { contains: q, mode: 'insensitive' } },
+    ];
+    if ('all programs'.includes(q.toLowerCase())) {
+      qOr.push({ level: 'university' });
+      qOr.push({ programId: null });
+    }
+    andClauses.push({ OR: qOr });
+  }
+  if (andClauses.length > 0) {
+    where.AND = andClauses;
+  }
+
   const { page, limit, skip, take } = parsePagination(req.query as Record<string, unknown>);
-  const [fees, total] = await Promise.all([
+  const [fees, total, uniGroups, progGroups, semesterCount, yearlyCount] = await Promise.all([
     prisma.programFeeStructure.findMany({
       where,
       skip,
       take,
       orderBy: { createdAt: 'desc' },
-      include: { 
+      include: {
         program: true,
         university: true,
         admissionSession: true
       }
     }),
     prisma.programFeeStructure.count({ where }),
+    prisma.programFeeStructure.groupBy({
+      by: ['universityId'],
+      where: { AND: [where, { universityId: { not: null } }] },
+    }),
+    prisma.programFeeStructure.groupBy({
+      by: ['programId'],
+      where: { AND: [where, { programId: { not: null } }] },
+    }),
+    prisma.programFeeStructure.count({
+      where: { AND: [where, { billingCycle: { in: ['per_semester', 'both'] } }] },
+    }),
+    prisma.programFeeStructure.count({
+      where: { AND: [where, { billingCycle: { in: ['per_year', 'yearly', 'both'] } }] },
+    }),
   ]);
   const mapped = fees.map(fee => ({
     ...fee,
@@ -39,7 +93,14 @@ export const getProgramFees = asyncHandler(async (req: AuthRequest, res: Respons
     effectiveFrom: fee.createdAt
   }));
   const pagination = buildPaginationMeta(total, page, limit);
-  res.json({ success: true, count: mapped.length, ...pagination, pagination, data: mapped });
+  const stats = {
+    totalStructures: total,
+    universitiesCovered: uniGroups.length,
+    programsConfigured: progGroups.length,
+    semesterCount,
+    yearlyCount,
+  };
+  res.json({ success: true, count: mapped.length, ...pagination, pagination, stats, data: mapped });
 });
 
 export const getProgramFee = asyncHandler(async (req: AuthRequest, res: Response) => {

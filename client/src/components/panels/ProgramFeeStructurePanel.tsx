@@ -268,36 +268,59 @@ export function ProgramFeeStructurePanel() {
   };
 
   const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 50, total: 0, totalPages: 1 });
+  const [serverStats, setServerStats] = useState<{
+    totalStructures: number;
+    universitiesCovered: number;
+    programsConfigured: number;
+    semesterCount: number;
+    yearlyCount: number;
+  } | null>(null);
 
-  const fetchAllData = useCallback(async (targetPage: number = 1) => {
+  const fetchAllData = useCallback(async (
+    targetPage: number = 1,
+    activeFilters?: { universityId?: string; programId?: string; billingCycle?: string; q?: string }
+  ) => {
     setLoading(true);
     try {
+      const params = new URLSearchParams();
+      params.set('page', String(targetPage));
+      params.set('limit', '50');
+      const uId = activeFilters?.universityId ?? '';
+      const pId = activeFilters?.programId ?? '';
+      const bc = activeFilters?.billingCycle ?? 'all';
+      const qVal = (activeFilters?.q ?? '').trim();
+      if (uId) params.set('universityId', uId);
+      if (pId) params.set('programId', pId);
+      if (bc && bc !== 'all') params.set('billingCycle', bc);
+      if (qVal) params.set('q', qVal);
+
       const [feesRes, progsRes, unisRes, sessionsRes] = await Promise.all([
-        api.get(`/finance/program-fees?page=${targetPage}&limit=50`),
+        api.get(`/finance/program-fees?${params.toString()}`),
         api.get('/operations/programs'),
         api.get('/operations/universities'),
         api.get('/operations/sessions').catch(() => ({ data: { data: [] } })),
       ]);
       setFees(feesRes.data.data || []);
       if (feesRes.data.pagination) setPagination(feesRes.data.pagination);
+      setServerStats(feesRes.data.stats || null);
       setPrograms(progsRes.data.data || []);
       setUniversities(unisRes.data.data || []);
       setSessions(sessionsRes.data.data || []);
-      
-      const unis = unisRes.data.data || [];
-      if (unis.length > 0 && !selectedUniversityId) {
-        // We will leave it unselected to force user to click
-      }
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Failed to load data');
     } finally {
       setLoading(false);
     }
-  }, [selectedUniversityId]);
+  }, []);
 
   useEffect(() => {
-    fetchAllData();
-  }, [fetchAllData]);
+    fetchAllData(1, {
+      universityId: selectedUniversityId,
+      programId: selectedProgramId,
+      billingCycle: billingCycleFilter,
+      q: searchQuery,
+    });
+  }, [fetchAllData, selectedUniversityId, selectedProgramId, billingCycleFilter, searchQuery]);
 
   const resetForm = () => {
     setEditing(null);
@@ -540,7 +563,7 @@ export function ProgramFeeStructurePanel() {
       }
       setOpen(false);
       setViewMode('list');
-      fetchAllData();
+      fetchAllData(pagination.page, { universityId: selectedUniversityId, programId: selectedProgramId, billingCycle: billingCycleFilter, q: searchQuery });
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Failed to save');
     }
@@ -551,7 +574,7 @@ export function ProgramFeeStructurePanel() {
     try {
       await api.delete(`/finance/program-fees/${id}`);
       toast.success('Deleted');
-      fetchAllData();
+      fetchAllData(pagination.page, { universityId: selectedUniversityId, programId: selectedProgramId, billingCycle: billingCycleFilter, q: searchQuery });
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Failed to delete');
     }
@@ -566,47 +589,8 @@ export function ProgramFeeStructurePanel() {
     });
   }, [programs, selectedUniversityId]);
 
-  const filteredFees = useMemo(() => {
-    let result = fees;
-    if (selectedUniversityId) {
-      result = result.filter(f => {
-        const uId = typeof f.universityId === 'object' ? f.universityId?.id : f.universityId;
-        return String(uId) === String(selectedUniversityId);
-      });
-    }
-    if (selectedProgramId) {
-      result = result.filter(f => {
-        const pId = typeof f.programId === 'object' ? f.programId?.id : f.programId;
-        return String(pId) === String(selectedProgramId);
-      });
-    }
-    if (billingCycleFilter && billingCycleFilter !== 'all') {
-      result = result.filter(f => {
-        if (billingCycleFilter === 'one_time') {
-          return f.billingCycle === 'one_time' || Number(f.fullProgramFee || 0) > 0;
-        }
-        return f.billingCycle === billingCycleFilter;
-      });
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter(f => {
-        const pName = f.level === 'program'
-          ? (typeof f.programId === 'object' && f.programId ? `${f.programId.name} ${f.programId.code || ''}` : programs.find(p => p.id === f.programId)?.name || '')
-          : 'All Programs';
-        const uName = typeof f.universityId === 'object' && f.universityId
-          ? f.universityId.name
-          : universities.find(u => u.id === f.universityId)?.name || '';
-        const spec = f.specialisation || '';
-        return (
-          pName.toLowerCase().includes(q) ||
-          uName.toLowerCase().includes(q) ||
-          spec.toLowerCase().includes(q)
-        );
-      });
-    }
-    return result;
-  }, [fees, selectedUniversityId, selectedProgramId, billingCycleFilter, searchQuery, programs, universities]);
+  // Server returns the filtered page directly; no client-side double filtering.
+  const filteredFees = fees;
 
   // Group filtered fees by University for structured organization
   const groupedFeesByUni = useMemo(() => {
@@ -624,30 +608,16 @@ export function ProgramFeeStructurePanel() {
     return Object.values(groups).sort((a, b) => a.uniName.localeCompare(b.uniName));
   }, [filteredFees, universities]);
 
-  // Summary metrics
+  // Summary metrics from server stats (true totals across all pages)
   const summaryStats = useMemo(() => {
-    const uniSet = new Set<string>();
-    const progSet = new Set<string>();
-    let semCount = 0;
-    let yearCount = 0;
-
-    fees.forEach(f => {
-      const uId = typeof f.universityId === 'object' ? f.universityId?.id : f.universityId;
-      const pId = typeof f.programId === 'object' ? f.programId?.id : f.programId;
-      if (uId) uniSet.add(String(uId));
-      if (pId) progSet.add(String(pId));
-      if (f.billingCycle === 'per_semester' || f.billingCycle === 'both') semCount++;
-      if (f.billingCycle === 'per_year' || f.billingCycle === 'yearly' || f.billingCycle === 'both') yearCount++;
-    });
-
     return {
-      totalStructures: fees.length,
-      universitiesCount: uniSet.size,
-      programsCount: progSet.size,
-      semCount,
-      yearCount,
+      totalStructures: serverStats?.totalStructures ?? pagination.total,
+      universitiesCount: serverStats?.universitiesCovered ?? 0,
+      programsCount: serverStats?.programsConfigured ?? 0,
+      semCount: serverStats?.semesterCount ?? 0,
+      yearCount: serverStats?.yearlyCount ?? 0,
     };
-  }, [fees]);
+  }, [serverStats, pagination.total]);
 
   const hasActiveFilters = Boolean(selectedUniversityId || selectedProgramId || billingCycleFilter !== 'all' || searchQuery.trim());
 
@@ -973,7 +943,7 @@ export function ProgramFeeStructurePanel() {
               <div className="flex items-center gap-2.5">
                 <h2 className="text-2xl font-bold tracking-tight">Program Fee Structures</h2>
                 <Badge variant="secondary" className="font-mono text-xs">
-                  {filteredFees.length} / {fees.length}
+                  {filteredFees.length} / {summaryStats.totalStructures}
                 </Badge>
               </div>
               <p className="text-sm text-muted-foreground mt-0.5">
@@ -981,7 +951,7 @@ export function ProgramFeeStructurePanel() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => fetchAllData()} disabled={loading} className="h-9">
+              <Button variant="outline" size="sm" onClick={() => fetchAllData(pagination.page, { universityId: selectedUniversityId, programId: selectedProgramId, billingCycle: billingCycleFilter, q: searchQuery })} disabled={loading} className="h-9">
                 <RefreshCw className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
                 Refresh
               </Button>
@@ -1789,7 +1759,17 @@ export function ProgramFeeStructurePanel() {
           </div>
         </div>
       )}
-      <PaginationBar pagination={pagination} onPageChange={(p) => fetchAllData(p)} />
+      <PaginationBar
+        pagination={pagination}
+        onPageChange={(p) =>
+          fetchAllData(p, {
+            universityId: selectedUniversityId,
+            programId: selectedProgramId,
+            billingCycle: billingCycleFilter,
+            q: searchQuery,
+          })
+        }
+      />
     </div>
   );
 }
