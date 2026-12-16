@@ -10,6 +10,26 @@ import { getSalesChainForCenterOrEnrollment } from './notificationController.js'
 import { checkEnrollmentDocumentGate, persistInitialEnrollmentDocuments } from '../utils/documentRequirementsGate.js';
 import { validateAcademicAnswers, documentNamesMatch } from '../utils/academicQuestionsHelper.js';
 
+async function programHasCategoryRequirements(programId?: string | null): Promise<boolean> {
+  if (!programId) return false;
+  const program = await prisma.program.findUnique({
+    where: { id: programId },
+    select: {
+      categoryId: true,
+      category: {
+        select: {
+          requirements: {
+            where: { isActive: true },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
+    },
+  });
+  return Boolean(program?.categoryId && program.category && (program.category.requirements?.length || 0) > 0);
+}
+
 async function resolveSubmittedChecklistRequirementNames(
   rawChecklistSubmissions: unknown,
   existingEnrollmentId?: string
@@ -461,12 +481,19 @@ export const createEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
       const hasRequiredDocField = Object.entries(config).some(
         ([field, requirement]) => requirement === 'required' && field.startsWith('doc_')
       );
-      const submittedChecklistReqNames = hasRequiredDocField
-        ? await resolveSubmittedChecklistRequirementNames(req.body.checklistSubmissions)
-        : [];
+      const skipCenterDocChecks = hasRequiredDocField
+        ? await programHasCategoryRequirements(programId)
+        : false;
+      const submittedChecklistReqNames =
+        hasRequiredDocField && !skipCenterDocChecks
+          ? await resolveSubmittedChecklistRequirementNames(req.body.checklistSubmissions)
+          : [];
       for (const [field, requirement] of Object.entries(config)) {
         if (requirement === 'required') {
           if (field.startsWith('doc_')) {
+            if (skipCenterDocChecks) {
+              continue;
+            }
             const docMap: any = { doc_aadhaar: 'Aadhaar Card', doc_10th: '10th Certificate', doc_12th: '12th Certificate', doc_degree: 'Degree Certificate' };
             const reqName = docMap[field];
             const docs = req.body.documents || [];
@@ -1056,12 +1083,19 @@ export const updateEnrollment = asyncHandler(async (req: AuthRequest, res: Respo
       const hasRequiredDocField = Object.entries(config).some(
         ([field, requirement]) => requirement === 'required' && field.startsWith('doc_')
       );
-      const submittedChecklistReqNames = hasRequiredDocField
-        ? await resolveSubmittedChecklistRequirementNames(req.body.checklistSubmissions, enrollment.id)
-        : [];
+      const skipCenterDocChecks = hasRequiredDocField
+        ? await programHasCategoryRequirements(programId || enrollment.programId)
+        : false;
+      const submittedChecklistReqNames =
+        hasRequiredDocField && !skipCenterDocChecks
+          ? await resolveSubmittedChecklistRequirementNames(req.body.checklistSubmissions, enrollment.id)
+          : [];
       for (const [field, requirement] of Object.entries(config)) {
         if (requirement === 'required') {
           if (field.startsWith('doc_')) {
+            if (skipCenterDocChecks) {
+              continue;
+            }
             const docMap: any = { doc_aadhaar: 'Aadhaar Card', doc_10th: '10th Certificate', doc_12th: '12th Certificate', doc_degree: 'Degree Certificate' };
             const reqName = docMap[field];
             const docs = req.body.documents || (enrollment as any).documents || [];

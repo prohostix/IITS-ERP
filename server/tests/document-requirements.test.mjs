@@ -811,37 +811,37 @@ test('Single upload area: normalized document matching and checklistSubmissions 
   }
 });
 
-test('Unified document count and submit gate: uncovered center-required doc is counted and blocks, covered center docs are deduped', async () => {
+test('Category with requirements is sole source of truth (ignores centre doc_degree), while no-category programs still enforce centre doc_*', async () => {
   const ugReqs = [
     { id: 'req-10', name: '10th Mark Sheet', isRequired: true },
     { id: 'req-aadhaar', name: 'Aadhaar Card', isRequired: true },
     { id: 'req-12', name: '+2 Marklist', isRequired: true },
   ];
 
-  // 1. Center requires all 4 (aadhaar, 10th, 12th, degree) -> only Degree Certificate is uncovered (no double counting)
   const centerWithDegree = {
     doc_aadhaar: 'required',
     doc_10th: 'required',
     doc_12th: 'required',
     doc_degree: 'required',
   };
-  const uncovered = getUncoveredCenterRequiredDocs(centerWithDegree, ugReqs);
-  assert.deepEqual(uncovered.map((d) => d.key), ['doc_degree']);
 
-  // 0 uploaded -> 4 of 4 outstanding, blocked
+  // 1. Category with 3 UG requirements + centre doc_degree required -> 0 extra centre cards, 3 of 3 required
+  const extraWhenCategory = getUncoveredCenterRequiredDocs(centerWithDegree, ugReqs);
+  assert.deepEqual(extraWhenCategory, []);
+
   const zeroSummary = computeUnifiedDocumentSummary({
     requirements: ugReqs,
     checklistMap: {},
     enforceBlock: true,
-    uncoveredCenterDocs: uncovered,
+    uncoveredCenterDocs: extraWhenCategory,
     uploadedDocuments: [],
   });
-  assert.equal(zeroSummary.totalRequired, 4);
-  assert.equal(zeroSummary.outstandingCount, 4);
-  assert.equal(zeroSummary.blockingMissingCount, 4);
+  assert.equal(zeroSummary.totalRequired, 3);
+  assert.equal(zeroSummary.outstandingCount, 3);
+  assert.equal(zeroSummary.blockingMissingCount, 3);
   assert.equal(zeroSummary.blocked, true);
 
-  // All 3 category docs uploaded, Degree Certificate still missing -> 1 of 4 outstanding, STILL blocked
+  // Uploading the 3 UG docs (without Degree Certificate) clears the gate completely
   const threeSummary = computeUnifiedDocumentSummary({
     requirements: ugReqs,
     checklistMap: {
@@ -850,47 +850,25 @@ test('Unified document count and submit gate: uncovered center-required doc is c
       'req-12': { status: 'uploaded', fileUrl: '/uploads/12.pdf' },
     },
     enforceBlock: true,
-    uncoveredCenterDocs: uncovered,
+    uncoveredCenterDocs: extraWhenCategory,
     uploadedDocuments: [],
   });
-  assert.equal(threeSummary.totalRequired, 4);
-  assert.equal(threeSummary.outstandingCount, 1);
-  assert.equal(threeSummary.blockingMissingCount, 1);
-  assert.equal(threeSummary.blocked, true);
+  assert.equal(threeSummary.totalRequired, 3);
+  assert.equal(threeSummary.outstandingCount, 0);
+  assert.equal(threeSummary.blockingMissingCount, 0);
+  assert.equal(threeSummary.blocked, false);
 
-  // Degree Certificate uploaded -> 0 of 4 outstanding, unblocked
-  const allFourSummary = computeUnifiedDocumentSummary({
-    requirements: ugReqs,
-    checklistMap: {
-      'req-10': { status: 'uploaded', fileUrl: '/uploads/10.pdf' },
-      'req-aadhaar': { status: 'uploaded', fileUrl: '/uploads/aadhaar.pdf' },
-      'req-12': { status: 'uploaded', fileUrl: '/uploads/12.pdf' },
-    },
-    enforceBlock: true,
-    uncoveredCenterDocs: uncovered,
-    uploadedDocuments: [{ name: 'deg.pdf', reqName: 'Degree Certificate', url: '/uploads/deg.pdf' }],
-  });
-  assert.equal(allFourSummary.totalRequired, 4);
-  assert.equal(allFourSummary.outstandingCount, 0);
-  assert.equal(allFourSummary.blocked, false);
-
-  // 2. Center requires only docs already covered by UG category -> 0 uncovered, totalRequired stays 3
-  const coveredOnly = getUncoveredCenterRequiredDocs(
-    { doc_aadhaar: 'required', doc_10th: 'required', doc_12th: 'required', doc_degree: 'optional' },
-    ugReqs
+  // 2. Program with NO category -> centre doc_* still returned and enforced
+  const extraWhenNoCategory = getUncoveredCenterRequiredDocs(centerWithDegree, []);
+  assert.deepEqual(
+    extraWhenNoCategory.map((d) => d.key),
+    ['doc_aadhaar', 'doc_10th', 'doc_12th', 'doc_degree']
   );
-  assert.equal(coveredOnly.length, 0);
-  const coveredSummary = computeUnifiedDocumentSummary({
-    requirements: ugReqs,
-    checklistMap: {},
-    enforceBlock: true,
-    uncoveredCenterDocs: coveredOnly,
-    uploadedDocuments: [],
-  });
-  assert.equal(coveredSummary.totalRequired, 3);
-  assert.equal(coveredSummary.outstandingCount, 3);
 
-  // 3. Server createEnrollment blocks when doc_degree is required and missing even if all 3 UG docs are submitted
+  // 3. Server createEnrollment:
+  //    (a) UG program with category requirements + centre doc_degree required -> skips doc_* check (passes past center validation)
+  //    (b) Program with NO category + centre doc_degree required -> blocked with 400 for missing Degree Certificate
+  let mockProgramHasCategory = true;
   const restore = patchPrisma({
     studyCenter: {
       findUnique: async () => ({ id: 'sc-1', customEnrollmentFields: centerWithDegree }),
@@ -898,14 +876,27 @@ test('Unified document count and submit gate: uncovered center-required doc is c
     documentRequirement: {
       findMany: async () => ugReqs.map((r) => ({ id: r.id, name: r.name })),
     },
-    program: { findUnique: async () => null },
+    program: {
+      findUnique: async (args) => {
+        if (args?.select?.category) {
+          return mockProgramHasCategory
+            ? { categoryId: 'cat-ug', category: { requirements: [{ id: 'req-10' }] } }
+            : { categoryId: null, category: null };
+        }
+        // Return null on main program lookup to prove centre doc_* validation passed (404, not 400)
+        return null;
+      },
+    },
   });
+
   try {
-    const serverBlocked = await invokeHandler(createEnrollment, {
+    // (a) Program with UG category requirements: 3 UG docs submitted, NO Degree Certificate -> passes centre validation (reaches 404 Program not found)
+    mockProgramHasCategory = true;
+    const catRes = await invokeHandler(createEnrollment, {
       user: { id: 'c-1', role: 'center_admin', organizationId: 'org-1', studyCenterId: 'sc-1' },
       body: {
-        studentName: 'BCOM DEGREE CHECK',
-        studentEmail: 'bcom.deg@example.test',
+        studentName: 'BCOM UG ONLY',
+        studentEmail: 'bcom.ug@example.test',
         studentPhone: '9999999999',
         studentAddress: 'Calicut',
         dob: '2002-01-01',
@@ -918,8 +909,29 @@ test('Unified document count and submit gate: uncovered center-required doc is c
         ],
       },
     });
-    assert.equal(serverBlocked.statusCode, 400);
-    assert.match(serverBlocked.body.message, /Degree Certificate/);
+    assert.equal(catRes.statusCode, 404);
+    assert.equal(catRes.body.message, 'Program not found');
+
+    // (b) Program with NO category: centre doc_degree required and missing -> blocked with 400
+    mockProgramHasCategory = false;
+    const noCatBlocked = await invokeHandler(createEnrollment, {
+      user: { id: 'c-1', role: 'center_admin', organizationId: 'org-1', studyCenterId: 'sc-1' },
+      body: {
+        studentName: 'NO CAT CHECK',
+        studentEmail: 'nocat.deg@example.test',
+        studentPhone: '9999999999',
+        studentAddress: 'Calicut',
+        dob: '2002-01-01',
+        programId: 'prog-nocat',
+        documents: [
+          { name: 'aadhaar.pdf', reqName: 'Aadhaar Card', url: '/uploads/a.pdf' },
+          { name: '10th.pdf', reqName: '10th Certificate', url: '/uploads/10.pdf' },
+          { name: '12th.pdf', reqName: '12th Certificate', url: '/uploads/12.pdf' },
+        ],
+      },
+    });
+    assert.equal(noCatBlocked.statusCode, 400);
+    assert.match(noCatBlocked.body.message, /Degree Certificate/);
   } finally {
     restore();
   }

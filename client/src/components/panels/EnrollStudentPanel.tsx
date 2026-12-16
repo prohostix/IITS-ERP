@@ -1002,27 +1002,17 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
       
       const config = centerConfig?.customEnrollmentFields;
       if (config) {
-        const cConfig = typeof config === 'string' ? JSON.parse(config) : config;
-        const hasCategoryChecklist = Boolean(docReqCategory && docRequirements.length > 0);
-        const branchDocs = [
-          { key: 'doc_aadhaar', label: 'Aadhaar Card' },
-          { key: 'doc_10th', label: '10th Certificate' },
-          { key: 'doc_12th', label: '12th Certificate' },
-          { key: 'doc_degree', label: 'Degree Certificate' }
-        ];
-        
-        for (const doc of branchDocs) {
-          if (cConfig[doc.key] === 'required') {
-            if (hasCategoryChecklist && docRequirements.some((r) => documentNamesMatch(r.name, doc.label))) {
-              continue;
-            }
-            const matchedInDocs =
-              isDocUploaded(doc.label) ||
-              documentList.some((d) => documentNamesMatch(d.reqName || d.name, doc.label));
-            if (!matchedInDocs) {
-              toast.error(`Please upload required branch document: ${doc.label}`);
-              return false;
-            }
+        const requiredBranchDocs = getUncoveredCenterRequiredDocs(
+          config,
+          docReqCategory && docRequirements.length > 0 ? docRequirements : []
+        );
+        for (const doc of requiredBranchDocs) {
+          const matchedInDocs =
+            isDocUploaded(doc.label) ||
+            documentList.some((d) => documentNamesMatch(d.reqName || d.name, doc.label));
+          if (!matchedInDocs) {
+            toast.error(`Please upload required branch document: ${doc.label}`);
+            return false;
           }
         }
       }

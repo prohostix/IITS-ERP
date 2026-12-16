@@ -165,6 +165,11 @@ export function getUncoveredCenterRequiredDocs(
   customEnrollmentFields: unknown,
   categoryRequirements: Array<{ name: string }>
 ): BranchDocDef[] {
+  // Single source of truth: when the program's category has requirements,
+  // ignore the study centre's old doc_* list completely.
+  const reqs = Array.isArray(categoryRequirements) ? categoryRequirements : [];
+  if (reqs.length > 0) return [];
+
   if (!customEnrollmentFields) return [];
   let config: Record<string, any> = {};
   if (typeof customEnrollmentFields === 'string') {
@@ -176,12 +181,7 @@ export function getUncoveredCenterRequiredDocs(
   } else if (typeof customEnrollmentFields === 'object' && !Array.isArray(customEnrollmentFields)) {
     config = customEnrollmentFields as Record<string, any>;
   }
-  const reqs = Array.isArray(categoryRequirements) ? categoryRequirements : [];
-  return BRANCH_DOCUMENT_DEFS.filter(
-    (doc) =>
-      config[doc.key] === 'required' &&
-      !reqs.some((r) => documentNamesMatch(r.name, doc.label))
-  );
+  return BRANCH_DOCUMENT_DEFS.filter((doc) => config[doc.key] === 'required');
 }
 
 export function computeUnifiedDocumentSummary(params: {
