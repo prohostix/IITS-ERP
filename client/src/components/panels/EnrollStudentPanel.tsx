@@ -1128,6 +1128,185 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
 
   const balance = wallet?.balance || 0;
 
+  const renderCategoryDocumentsCard = (inStep4Rail = false) =>
+    hasCategoryChecklist ? (
+      <Card className={cn('border shadow-sm rounded-2xl min-w-0', !inStep4Rail && 'lg:sticky lg:top-4')}>
+        <CardHeader className="pb-3 border-b border-border">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <CardTitle className="text-sm font-semibold truncate">
+                Documents — {selectedProgram?.name || docReqCategory?.name}
+              </CardTitle>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Category: {docReqCategory?.name}
+              </p>
+            </div>
+            <Badge variant={checklistBlocked ? 'destructive' : 'secondary'} className="text-[10px] shrink-0">
+              {checklistOutstandingCount === 0
+                ? `0 of ${checklistTotalRequired} outstanding`
+                : `${checklistOutstandingCount} of ${checklistTotalRequired} outstanding`}
+            </Badge>
+          </div>
+          {checklistOutstandingCount > 0 && (
+            <p className={cn('text-xs mt-1', checklistBlocked ? 'text-destructive font-medium' : 'text-muted-foreground')}>
+              {checklistBlocked
+                ? `${checklistBlockingMissingCount} required ${checklistBlockingMissingCount === 1 ? 'document is' : 'documents are'} missing — upload before submitting.`
+                : `${checklistOutstandingCount} required ${checklistOutstandingCount === 1 ? 'document is' : 'documents are'} still outstanding, but enrolment is allowed.`}
+            </p>
+          )}
+        </CardHeader>
+        <CardContent className={cn('p-4 space-y-3', !inStep4Rail && 'max-h-[70vh] overflow-y-auto')}>
+          {docRequirements.map((r) => {
+            const entry = checklistMap[r.id];
+            const draftDocMatch = !entry?.fileUrl
+              ? documentList.find((d) => documentNamesMatch(d.reqName || d.name, r.name))
+              : undefined;
+            const isUploadingRow = uploadingChecklistId === r.id;
+            const status = entry?.status
+              ? entry.status.toLowerCase()
+              : draftDocMatch?.url
+                ? 'uploaded'
+                : 'pending';
+            const isSatisfied = ['uploaded', 'verified', 'exempt'].includes(status);
+            const displayFileUrl = entry?.fileUrl || draftDocMatch?.url || null;
+            const displayFileName = entry?.fileName || draftDocMatch?.name || null;
+            return (
+              <div key={r.id} className="p-3 rounded-lg border border-border bg-card space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-semibold text-foreground">{r.name}</span>
+                      <Badge
+                        variant={r.isRequired ? 'secondary' : 'outline'}
+                        className="text-[10px] px-1.5 py-0"
+                      >
+                        {r.isRequired ? 'Required' : 'Optional'}
+                      </Badge>
+                    </div>
+                    {r.helpText && <p className="text-[11px] text-muted-foreground mt-0.5">{r.helpText}</p>}
+                  </div>
+                  <Badge
+                    variant={status === 'rejected' ? 'destructive' : isSatisfied ? 'default' : 'secondary'}
+                    className="text-[10px] capitalize shrink-0"
+                  >
+                    {isUploadingRow ? 'Uploading...' : status}
+                  </Badge>
+                </div>
+
+                {status === 'rejected' && (
+                  <p className="text-[11px] text-destructive">
+                    Rejected — must be replaced.{entry?.note ? ` (${entry.note})` : ''}
+                  </p>
+                )}
+
+                {entry?.error && (
+                  <p className="text-[11px] text-destructive font-medium">
+                    {entry.error}
+                  </p>
+                )}
+
+                {r.kind === 'form' ? (
+                  <div className="space-y-2 pt-1">
+                    {(Array.isArray(r.formFields) ? r.formFields : []).map((f: any, idx: number) => (
+                      <div key={idx}>
+                        <Label className="text-[11px]">
+                          {f.label}{f.required ? ' *' : ''}
+                        </Label>
+                        <Input
+                          type={f.type === 'number' || f.type === 'date' ? f.type : 'text'}
+                          value={entry?.formData?.[f.label] || ''}
+                          onChange={(e) => handleChecklistFormChange(r, f.label, e.target.value)}
+                          className="h-8 text-xs mt-0.5"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span className="text-[11px] text-muted-foreground truncate">
+                        {displayFileName || `${(r.allowedTypes || ['pdf', 'jpg', 'png']).join(', ').toUpperCase()} · max ${r.maxSizeMb || 5}MB`}
+                      </span>
+                      {displayFileUrl && (
+                        <a
+                          href={displayFileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] text-primary hover:underline font-medium shrink-0"
+                        >
+                          View
+                        </a>
+                      )}
+                    </div>
+                    <label className={cn('text-xs font-medium text-primary shrink-0', isUploadingRow ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:underline')}>
+                      {isUploadingRow ? 'Uploading...' : displayFileUrl ? 'Re-upload' : 'Upload'}
+                      <input
+                        type="file"
+                        className="hidden"
+                        disabled={isUploadingRow}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleChecklistUpload(r, f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {uncoveredCenterRequiredDocs.map((doc) => {
+            const existingDoc = documentList.find(
+              (d) => d.reqName === doc.label || documentNamesMatch(d.reqName || d.name, doc.label)
+            );
+            return (
+              <div key={doc.key} className="p-3 rounded-lg border border-border bg-card space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-semibold text-foreground">{doc.label}</span>
+                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Required</Badge>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">Required by study center</p>
+                  </div>
+                  <Badge variant={existingDoc ? 'default' : 'secondary'} className="text-[10px] capitalize shrink-0">
+                    {existingDoc ? 'uploaded' : 'pending'}
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="text-[11px] text-muted-foreground truncate">
+                      {existingDoc?.name || 'PDF, JPG, PNG · max 5MB'}
+                    </span>
+                    {existingDoc?.url && (
+                      <a
+                        href={existingDoc.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] text-primary hover:underline font-medium shrink-0"
+                      >
+                        View
+                      </a>
+                    )}
+                  </div>
+                  <label className={cn('text-xs font-medium text-primary shrink-0', uploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:underline')}>
+                    {uploading ? 'Uploading...' : existingDoc ? 'Re-upload' : 'Upload'}
+                    <input
+                      type="file"
+                      className="hidden"
+                      disabled={uploading}
+                      onChange={(e) => handleFileUpload(e, doc.label)}
+                    />
+                  </label>
+                </div>
+              </div>
+            );
+          })}
+        </CardContent>
+      </Card>
+    ) : null;
+
   return (
     <div className="space-y-6">
       {/* Stepper Header */}
@@ -1197,7 +1376,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
       </div>
 
       {/* Active Step Panel Content + Optional Category Documents Checklist */}
-      <div className={cn(docReqCategory && docRequirements.length > 0 ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start' : '')}>
+      <div className={cn(hasCategoryChecklist && activeStep !== 4 ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start' : '')}>
       <Card className="border shadow-sm rounded-2xl min-w-0">
         <CardContent className="p-6">
           {activeStep === 1 && (
@@ -1455,7 +1634,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
               {/* Structured Academic Details & Signature Column */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Academic Details (2 Cols on lg) */}
-                <div className="lg:col-span-2 space-y-4">
+                <div className="lg:col-span-2 space-y-4 min-w-0">
                   {academicQuestions.length > 0 ? (
                     <>
                       <div className="flex items-center justify-between">
@@ -1582,7 +1761,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                       <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">1</span>
                       <h4 className="font-bold text-xs text-slate-800 uppercase tracking-wide">High School</h4>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
                       <div className="space-y-1">
                         <Label className="text-[11px] font-medium text-slate-600">Board / University</Label>
                         <Input 
@@ -1628,7 +1807,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                       <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">2</span>
                       <h4 className="font-bold text-xs text-slate-800 uppercase tracking-wide">Intermediate</h4>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
                       <div className="space-y-1">
                         <Label className="text-[11px] font-medium text-slate-600">Board / University</Label>
                         <Input 
@@ -1674,7 +1853,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                       <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">3</span>
                       <h4 className="font-bold text-xs text-slate-800 uppercase tracking-wide">Graduation</h4>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
                       <div className="space-y-1">
                         <Label className="text-[11px] font-medium text-slate-600">Board / University</Label>
                         <Input 
@@ -1717,15 +1896,16 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                   )}
                 </div>
 
-                {/* Upload Signature Column */}
-                <div className="lg:col-span-1 space-y-4">
+                {/* Upload Signature & Documents Right Rail */}
+                <div className="lg:col-span-1 space-y-4 min-w-0">
+                  <div className="space-y-2">
                   <Label className="font-semibold text-xs text-muted-foreground uppercase tracking-wider block">
                     Upload Signature
                   </Label>
 
-                  <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 flex flex-col justify-between h-[calc(100%-2rem)] min-h-[300px]">
+                  <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 flex flex-col justify-between h-full min-h-[300px]">
                     <div>
-                      <div className="flex items-center justify-between mb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                         <span className="font-semibold text-xs text-slate-700 flex items-center gap-1.5">
                           <FileSignature className="w-4 h-4 text-indigo-600" /> Student Signature
                         </span>
@@ -1768,7 +1948,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                     </div>
 
                     {form.studentSignature ? (
-                      <div className="flex items-center gap-2 pt-3 border-t mt-4">
+                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t mt-4">
                         <div className="relative flex-1">
                           <input 
                             type="file" 
@@ -1806,6 +1986,8 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
                       </div>
                     )}
                   </div>
+                  </div>
+                  {renderCategoryDocumentsCard(true)}
                 </div>
               </div>
 
@@ -2012,183 +2194,7 @@ export function EnrollStudentPanel({ onNavigate }: { onNavigate?: (tab: string) 
         </CardContent>
       </Card>
 
-      {hasCategoryChecklist && (
-        <Card className="border shadow-sm rounded-2xl lg:sticky lg:top-4">
-          <CardHeader className="pb-3 border-b border-border">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <CardTitle className="text-sm font-semibold truncate">
-                  Documents — {selectedProgram?.name || docReqCategory.name}
-                </CardTitle>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Category: {docReqCategory.name}
-                </p>
-              </div>
-              <Badge variant={checklistBlocked ? 'destructive' : 'secondary'} className="text-[10px] shrink-0">
-                {checklistOutstandingCount === 0
-                  ? `0 of ${checklistTotalRequired} outstanding`
-                  : `${checklistOutstandingCount} of ${checklistTotalRequired} outstanding`}
-              </Badge>
-            </div>
-            {checklistOutstandingCount > 0 && (
-              <p className={cn('text-xs mt-1', checklistBlocked ? 'text-destructive font-medium' : 'text-muted-foreground')}>
-                {checklistBlocked
-                  ? `${checklistBlockingMissingCount} required ${checklistBlockingMissingCount === 1 ? 'document is' : 'documents are'} missing — upload before submitting.`
-                  : `${checklistOutstandingCount} required ${checklistOutstandingCount === 1 ? 'document is' : 'documents are'} still outstanding, but enrolment is allowed.`}
-              </p>
-            )}
-          </CardHeader>
-          <CardContent className="p-4 space-y-3 max-h-[70vh] overflow-y-auto">
-            {docRequirements.map((r) => {
-              const entry = checklistMap[r.id];
-              const draftDocMatch = !entry?.fileUrl
-                ? documentList.find((d) => documentNamesMatch(d.reqName || d.name, r.name))
-                : undefined;
-              const isUploadingRow = uploadingChecklistId === r.id;
-              const status = entry?.status
-                ? entry.status.toLowerCase()
-                : draftDocMatch?.url
-                  ? 'uploaded'
-                  : 'pending';
-              const isSatisfied = ['uploaded', 'verified', 'exempt'].includes(status);
-              const displayFileUrl = entry?.fileUrl || draftDocMatch?.url || null;
-              const displayFileName = entry?.fileName || draftDocMatch?.name || null;
-              return (
-                <div key={r.id} className="p-3 rounded-lg border border-border bg-card space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-semibold text-foreground">{r.name}</span>
-                        <Badge
-                          variant={r.isRequired ? 'secondary' : 'outline'}
-                          className="text-[10px] px-1.5 py-0"
-                        >
-                          {r.isRequired ? 'Required' : 'Optional'}
-                        </Badge>
-                      </div>
-                      {r.helpText && <p className="text-[11px] text-muted-foreground mt-0.5">{r.helpText}</p>}
-                    </div>
-                    <Badge
-                      variant={status === 'rejected' ? 'destructive' : isSatisfied ? 'default' : 'secondary'}
-                      className="text-[10px] capitalize shrink-0"
-                    >
-                      {isUploadingRow ? 'Uploading...' : status}
-                    </Badge>
-                  </div>
-
-                  {status === 'rejected' && (
-                    <p className="text-[11px] text-destructive">
-                      Rejected — must be replaced.{entry?.note ? ` (${entry.note})` : ''}
-                    </p>
-                  )}
-
-                  {entry?.error && (
-                    <p className="text-[11px] text-destructive font-medium">
-                      {entry.error}
-                    </p>
-                  )}
-
-                  {r.kind === 'form' ? (
-                    <div className="space-y-2 pt-1">
-                      {(Array.isArray(r.formFields) ? r.formFields : []).map((f: any, idx: number) => (
-                        <div key={idx}>
-                          <Label className="text-[11px]">
-                            {f.label}{f.required ? ' *' : ''}
-                          </Label>
-                          <Input
-                            type={f.type === 'number' || f.type === 'date' ? f.type : 'text'}
-                            value={entry?.formData?.[f.label] || ''}
-                            onChange={(e) => handleChecklistFormChange(r, f.label, e.target.value)}
-                            className="h-8 text-xs mt-0.5"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <div className="min-w-0 flex items-center gap-2">
-                        <span className="text-[11px] text-muted-foreground truncate">
-                          {displayFileName || `${(r.allowedTypes || ['pdf', 'jpg', 'png']).join(', ').toUpperCase()} · max ${r.maxSizeMb || 5}MB`}
-                        </span>
-                        {displayFileUrl && (
-                          <a
-                            href={displayFileUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-[11px] text-primary hover:underline font-medium shrink-0"
-                          >
-                            View
-                          </a>
-                        )}
-                      </div>
-                      <label className={cn('text-xs font-medium text-primary shrink-0', isUploadingRow ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:underline')}>
-                        {isUploadingRow ? 'Uploading...' : displayFileUrl ? 'Re-upload' : 'Upload'}
-                        <input
-                          type="file"
-                          className="hidden"
-                          disabled={isUploadingRow}
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) handleChecklistUpload(r, f);
-                            e.target.value = '';
-                          }}
-                        />
-                      </label>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            {uncoveredCenterRequiredDocs.map((doc) => {
-                const existingDoc = documentList.find(
-                  (d) => d.reqName === doc.label || documentNamesMatch(d.reqName || d.name, doc.label)
-                );
-                return (
-                  <div key={doc.key} className="p-3 rounded-lg border border-border bg-card space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-semibold text-foreground">{doc.label}</span>
-                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Required</Badge>
-                        </div>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">Required by study center</p>
-                      </div>
-                      <Badge variant={existingDoc ? 'default' : 'secondary'} className="text-[10px] capitalize shrink-0">
-                        {existingDoc ? 'uploaded' : 'pending'}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <div className="min-w-0 flex items-center gap-2">
-                        <span className="text-[11px] text-muted-foreground truncate">
-                          {existingDoc?.name || 'PDF, JPG, PNG · max 5MB'}
-                        </span>
-                        {existingDoc?.url && (
-                          <a
-                            href={existingDoc.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-[11px] text-primary hover:underline font-medium shrink-0"
-                          >
-                            View
-                          </a>
-                        )}
-                      </div>
-                      <label className={cn('text-xs font-medium text-primary shrink-0', uploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:underline')}>
-                        {uploading ? 'Uploading...' : existingDoc ? 'Re-upload' : 'Upload'}
-                        <input
-                          type="file"
-                          className="hidden"
-                          disabled={uploading}
-                          onChange={(e) => handleFileUpload(e, doc.label)}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                );
-              })}
-          </CardContent>
-        </Card>
-      )}
+      {activeStep !== 4 && renderCategoryDocumentsCard(false)}
       </div>
 
       {/* Confirmation & Edit Dialog */}

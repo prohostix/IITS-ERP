@@ -473,7 +473,7 @@ export function TeamPerformancePanel() {
                       <button
                         type="button"
                         onClick={() => toggle(member.id)}
-                        className="w-full flex items-center gap-4 p-4 text-left"
+                        className="w-full flex flex-wrap items-center gap-4 p-4 text-left"
                       >
                         <div className="shrink-0 text-muted-foreground">
                           {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
@@ -483,9 +483,9 @@ export function TeamPerformancePanel() {
                           {(member.name?.[0] || '?').toUpperCase()}
                         </div>
 
-                        <div className="flex-1 min-w-0">
+                        <div className="flex-1 min-w-[9rem]">
                           <div className="flex items-center gap-2">
-                            <p className="font-semibold text-sm truncate">{member.name}</p>
+                            <p className="font-semibold text-sm">{member.name}</p>
                             {member.isDirectReport ? (
                               <Badge variant="outline" className="text-[9px] uppercase shrink-0 border-primary/40 text-primary">Direct</Badge>
                             ) : null}

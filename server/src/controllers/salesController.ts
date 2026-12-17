@@ -1527,10 +1527,11 @@ export const getSalesStaffAdmissionReport = asyncHandler(async (req: AuthRequest
   const endDateObj = endDateFilter ? new Date(`${endDateFilter}T23:59:59.999Z`) : null;
   const hasDateRange = Boolean(startDateObj || endDateObj);
 
-  // Determine allowed sales staff IDs (include both active and resigned sales staff so historical center admissions are preserved)
+  // Determine allowed active sales staff IDs (exclude resigned/terminated staff from rows & filter;
+  // downline traversal below still walks resigned managers so historical admissions roll up to seniors)
   let staffWhere: any = {
     organizationId,
-    status: { not: 'deleted' },
+    status: { notIn: ['deleted', 'resigned', 'terminated'] as any },
     OR: [
       { role: { in: ['sales', 'sales_admin', 'sales_sub_admin', 'bde', 'bda', 'branch_manager', 'team_leader', 'counselor'] } },
       { department: { type: 'sales' } },
