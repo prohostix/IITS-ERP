@@ -116,7 +116,7 @@ export async function resolveFileOwnership(safeFilename: string): Promise<FileOw
   }
 
   // 4. Direct URL fields on LeaveRequest, ProgramMaterial, WalletTopUp
-  const [leaveReq, material, walletTopUp, enrollments, centers, profiles] = await Promise.all([
+  const [leaveReq, material, walletTopUp, enrollments, enrollmentDocs, centers, profiles] = await Promise.all([
     prisma.leaveRequest.findFirst({
       where: { OR: candidates.map((c) => ({ attachmentUrl: { contains: c } })) },
       select: { organizationId: true, userId: true },
@@ -133,6 +133,17 @@ export async function resolveFileOwnership(safeFilename: string): Promise<FileOw
       where: { documents: { not: undefined } },
       select: { organizationId: true, studyCenterId: true, studentEmail: true, documents: true },
     }),
+    prisma.enrollmentDocument?.findMany
+      ? prisma.enrollmentDocument.findMany({
+          where: { OR: candidates.map((c) => ({ fileUrl: { contains: c } })) },
+          select: {
+            fileUrl: true,
+            enrollment: {
+              select: { organizationId: true, studyCenterId: true, studentEmail: true },
+            },
+          },
+        })
+      : Promise.resolve([]),
     prisma.studyCenter.findMany({
       select: { id: true, organizationId: true, pendingDocuments: true },
     }),
@@ -162,6 +173,19 @@ export async function resolveFileOwnership(safeFilename: string): Promise<FileOw
         organizationId: e.organizationId,
         ownerUserId: stuUser?.id || null,
         studyCenterId: e.studyCenterId,
+      };
+    }
+  }
+
+  for (const ed of enrollmentDocs) {
+    if (ed.fileUrl && ed.fileUrl.includes(safeFilename) && ed.enrollment) {
+      const stuUser = ed.enrollment.studentEmail
+        ? await prisma.user.findUnique({ where: { email: ed.enrollment.studentEmail }, select: { id: true } })
+        : null;
+      return {
+        organizationId: ed.enrollment.organizationId,
+        ownerUserId: stuUser?.id || null,
+        studyCenterId: ed.enrollment.studyCenterId,
       };
     }
   }

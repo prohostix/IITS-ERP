@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { openPrivateUpload } from '@/lib/privateUploads';
 import { useAuth } from '@/hooks/useAuth';
 
 interface PendingRow {
@@ -327,14 +328,13 @@ export function DocumentsPendingPanel() {
                     <p className="text-xs text-purple-600 dark:text-purple-300">Exemption note: {item.note}</p>
                   )}
                   {item.fileUrl && (
-                    <a
-                      href={item.fileUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-primary underline inline-block"
+                    <button
+                      type="button"
+                      onClick={() => openPrivateUpload(item.fileUrl)}
+                      className="text-xs text-primary underline inline-block cursor-pointer"
                     >
                       View uploaded file ({item.fileName || 'document'})
-                    </a>
+                    </button>
                   )}
 
                   {canUpload && item.kind === 'upload' && (

@@ -55,6 +55,11 @@ export function normalizeAccountKey(identifier: string): string {
   return (identifier || '').trim().toLowerCase();
 }
 
+function makeIpAccountKey(ip: string, normAcct: string): string {
+  if (!ip) return '';
+  return normAcct ? `${ip}::${normAcct}` : ip;
+}
+
 export function checkLoginLockout(accountKey: string, ip: string): { locked: boolean; retryAfterSeconds: number; scope?: 'account' | 'ip' } {
   const now = Date.now();
   const normAcct = normalizeAccountKey(accountKey);
@@ -62,8 +67,9 @@ export function checkLoginLockout(accountKey: string, ip: string): { locked: boo
     const acct = checkBucket(accountBuckets, normAcct, now);
     if (acct.locked) return { ...acct, scope: 'account' };
   }
-  if (ip) {
-    const ipCheck = checkBucket(ipBuckets, ip, now);
+  const ipKey = makeIpAccountKey(ip, normAcct);
+  if (ipKey) {
+    const ipCheck = checkBucket(ipBuckets, ipKey, now);
     if (ipCheck.locked) return { ...ipCheck, scope: 'ip' };
   }
   return { locked: false, retryAfterSeconds: 0 };
@@ -76,8 +82,9 @@ export function recordFailedLogin(accountKey: string, ip: string): { lockedNow: 
   if (normAcct) {
     lockedNow = recordBucketFailure(accountBuckets, normAcct, now) || lockedNow;
   }
-  if (ip) {
-    lockedNow = recordBucketFailure(ipBuckets, ip, now) || lockedNow;
+  const ipKey = makeIpAccountKey(ip, normAcct);
+  if (ipKey) {
+    lockedNow = recordBucketFailure(ipBuckets, ipKey, now) || lockedNow;
   }
   return { lockedNow };
 }
@@ -85,7 +92,8 @@ export function recordFailedLogin(accountKey: string, ip: string): { lockedNow: 
 export function clearLoginFailures(accountKey: string, ip: string): void {
   const normAcct = normalizeAccountKey(accountKey);
   if (normAcct) accountBuckets.delete(normAcct);
-  if (ip) ipBuckets.delete(ip);
+  const ipKey = makeIpAccountKey(ip, normAcct);
+  if (ipKey) ipBuckets.delete(ipKey);
 }
 
 export function resetAllLoginLockouts(): void {

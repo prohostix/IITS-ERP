@@ -17,9 +17,9 @@ export function Login() {
     e.preventDefault();
     setError('');
     setIsLoading(true);
-    const success = await login(email, password);
-    if (!success) {
-      setError('Invalid credentials. Please check your email and password.');
+    const result = await login(email, password);
+    if (!result.success) {
+      setError(result.error || 'Invalid credentials. Please check your email and password.');
     }
     setIsLoading(false);
   };

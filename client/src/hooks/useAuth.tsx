@@ -5,7 +5,7 @@ import { clearSignedUploadCache } from '@/lib/privateUploads';
 
 interface AuthContextType {
   user: User | null;
-  login: (email: string, password: string) => Promise<boolean>;
+  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   hasRole: (roles: UserRole[]) => boolean;
   hasPermission: (module: string, action: string) => boolean;
@@ -36,7 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
   }, []);
 
-  const login = useCallback(async (email: string, password: string): Promise<boolean> => {
+  const login = useCallback(async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
     try {
       const response = await api.post('/auth/login', { email, password });
 
@@ -46,11 +46,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.removeItem('token');
         clearSignedUploadCache();
         setUser(userData);
-        return true;
+        return { success: true };
       }
-      return false;
-    } catch (_error) {
-      return false;
+      return { success: false, error: response.data?.message };
+    } catch (error: any) {
+      const serverMessage = error?.response?.data?.message;
+      return {
+        success: false,
+        error: typeof serverMessage === 'string' && serverMessage.trim() ? serverMessage : undefined,
+      };
     }
   }, []);
 

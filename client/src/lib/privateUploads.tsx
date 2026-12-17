@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import api from '@/lib/api';
 
 const signedUrlCache = new Map<string, { url: string; expiresAt: number; tokenKey: string }>();
@@ -32,7 +33,10 @@ export function extractUploadFilename(rawUrl: string): string {
   return trimmed.replace(/^\/?(api\/v1\/)?uploads\//, '').split('?')[0];
 }
 
-export async function getSignedUploadUrl(rawUrl?: string | null): Promise<string> {
+export async function getSignedUploadUrl(
+  rawUrl?: string | null,
+  options?: { silent?: boolean }
+): Promise<string> {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
@@ -49,13 +53,22 @@ export async function getSignedUploadUrl(rawUrl?: string | null): Promise<string
     const res = await api.post('/uploads/sign', { filename });
     const signedPath: string | undefined = res.data?.data?.url;
     const expiresAt: number = res.data?.data?.expiresAt || now + 240_000;
-    if (!signedPath) return '';
+    if (!signedPath) {
+      if (!options?.silent) {
+        toast.error(res.data?.message || 'Unable to open document.');
+      }
+      return '';
+    }
 
     const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/api\/v1\/?$/, '');
     const fullUrl = apiBase && !signedPath.startsWith('http') ? `${apiBase}${signedPath}` : signedPath;
     signedUrlCache.set(filename, { url: fullUrl, expiresAt, tokenKey: 'cookie' });
     return fullUrl;
-  } catch {
+  } catch (error: any) {
+    const serverMessage = error?.response?.data?.message || error?.message || 'Unable to open document.';
+    if (!options?.silent) {
+      toast.error(serverMessage);
+    }
     return '';
   }
 }
@@ -88,7 +101,7 @@ export function useSignedUploadUrl(rawUrl?: string | null): string {
       setResolvedUrl(rawUrl);
       return;
     }
-    getSignedUploadUrl(rawUrl).then((url) => {
+    getSignedUploadUrl(rawUrl, { silent: true }).then((url) => {
       if (active) setResolvedUrl(url);
     });
     return () => {
