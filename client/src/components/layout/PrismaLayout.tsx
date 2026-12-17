@@ -355,7 +355,7 @@ export function PrismaLayout({
           </Button>
         </div>
 
-        <div className="p-4">
+        <div className="p-3 sm:p-4">
           <div className="relative group">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-sidebar-foreground/40 group-focus-within:text-sidebar-primary transition-colors" />
             <input
@@ -370,7 +370,7 @@ export function PrismaLayout({
           </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-2 space-y-1 pb-4">
+        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 space-y-1 pb-4">
           {sidebarEntries.map((entry) => {
             if (entry.kind === 'item') {
               const table = entry.item;
@@ -404,7 +404,7 @@ export function PrismaLayout({
                   )}>
                     {table.icon}
                   </div>
-                  <span className="truncate">{table.label}</span>
+                  <span className="whitespace-normal leading-snug sm:truncate">{table.label}</span>
                   {isActive && (
                     <div className="ml-auto w-1.5 h-1.5 rounded-full bg-sidebar-primary shrink-0" />
                   )}
@@ -436,7 +436,7 @@ export function PrismaLayout({
                   )}>
                     {entry.icon}
                   </div>
-                  <span className="truncate flex-1">{entry.name}</span>
+                  <span className="whitespace-normal leading-snug sm:truncate flex-1">{entry.name}</span>
                   {!isOpen && (
                     hasActiveChild ? (
                       <div className="w-2 h-2 rounded-full bg-sidebar-primary shrink-0" />
@@ -478,7 +478,7 @@ export function PrismaLayout({
                           )}>
                             {table.icon}
                           </div>
-                          <span className="truncate">{table.label}</span>
+                          <span className="whitespace-normal leading-snug sm:truncate">{table.label}</span>
                           {isActive && (
                             <div className="ml-auto w-1.5 h-1.5 rounded-full bg-sidebar-primary shrink-0" />
                           )}
@@ -492,46 +492,84 @@ export function PrismaLayout({
           })}
         </nav>
 
-        <div className="p-4 border-t border-sidebar-border bg-sidebar-accent/20">
-          <div className="flex items-center gap-3 px-2 py-2 mb-4">
-            <div className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setAvatarDialogOpen(true)}
-                className="relative group w-9 h-9 rounded-full bg-sidebar-primary/20 border border-sidebar-primary/30 flex items-center justify-center text-sidebar-primary font-bold overflow-hidden cursor-pointer hover:ring-2 hover:ring-primary transition-all"
-                title="Click to change profile photo"
-              >
-                {currentAvatar ? (
-                  <PrivateUploadImg src={currentAvatar} alt={userName} className="w-full h-full object-cover" />
-                ) : (
-                  userName?.charAt(0) || 'U'
-                )}
-                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                  <Camera className="w-4 h-4 text-white" />
-                </div>
-              </button>
-              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-sidebar ring-1 ring-emerald-500/40" />
-            </div>
-            <div className="flex flex-col min-w-0 flex-1">
-              <p className="text-sm font-semibold text-sidebar-foreground truncate">{userName || 'Unknown User'}</p>
-              <span className="text-[10px] text-sidebar-foreground/50 font-medium truncate capitalize">
-                {userDesignation || (userRole === 'general_manager' || userRole === 'project_manager' ? 'Project Manager' : userRole?.replace(/_/g, ' '))}
-              </span>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="p-3 sm:p-4 border-t border-sidebar-border bg-sidebar-accent/20 shrink-0">
+          {/* Compact single-row footer on phone (<640px) */}
+          <div className="flex sm:hidden items-center gap-2">
             <button
+              type="button"
+              onClick={() => setAvatarDialogOpen(true)}
+              className="relative group w-8 h-8 rounded-full bg-sidebar-primary/20 border border-sidebar-primary/30 flex items-center justify-center text-sidebar-primary font-bold text-xs overflow-hidden cursor-pointer shrink-0"
+              title="Click to change profile photo"
+            >
+              {currentAvatar ? (
+                <PrivateUploadImg src={currentAvatar} alt={userName} className="w-full h-full object-cover" />
+              ) : (
+                userName?.charAt(0) || 'U'
+              )}
+            </button>
+            <p className="text-xs font-semibold text-sidebar-foreground truncate flex-1 min-w-0">
+              {userName || 'Unknown User'}
+            </p>
+            <button
+              type="button"
               onClick={toggleTheme}
-              className="flex items-center justify-center gap-2 h-8 rounded-lg bg-sidebar-accent/50 border border-sidebar-border text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors text-xs"
+              aria-label="Toggle theme"
+              className="flex items-center justify-center h-8 w-8 shrink-0 rounded-lg bg-sidebar-accent/50 border border-sidebar-border text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
             >
               {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
             <button
+              type="button"
               onClick={onLogout}
-              className="flex items-center justify-center gap-2 h-8 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition-colors text-xs"
+              aria-label="Log out"
+              className="flex items-center justify-center h-8 w-8 shrink-0 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition-colors"
             >
               <LogOut className="w-4 h-4" />
             </button>
+          </div>
+
+          {/* Full footer on sm+ (>=640px) */}
+          <div className="hidden sm:block">
+            <div className="flex items-center gap-3 px-2 py-2 mb-4">
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAvatarDialogOpen(true)}
+                  className="relative group w-9 h-9 rounded-full bg-sidebar-primary/20 border border-sidebar-primary/30 flex items-center justify-center text-sidebar-primary font-bold overflow-hidden cursor-pointer hover:ring-2 hover:ring-primary transition-all"
+                  title="Click to change profile photo"
+                >
+                  {currentAvatar ? (
+                    <PrivateUploadImg src={currentAvatar} alt={userName} className="w-full h-full object-cover" />
+                  ) : (
+                    userName?.charAt(0) || 'U'
+                  )}
+                  <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                    <Camera className="w-4 h-4 text-white" />
+                  </div>
+                </button>
+                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-sidebar ring-1 ring-emerald-500/40" />
+              </div>
+              <div className="flex flex-col min-w-0 flex-1">
+                <p className="text-sm font-semibold text-sidebar-foreground truncate">{userName || 'Unknown User'}</p>
+                <span className="text-[10px] text-sidebar-foreground/50 font-medium truncate capitalize">
+                  {userDesignation || (userRole === 'general_manager' || userRole === 'project_manager' ? 'Project Manager' : userRole?.replace(/_/g, ' '))}
+                </span>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                onClick={toggleTheme}
+                className="flex items-center justify-center gap-2 h-8 rounded-lg bg-sidebar-accent/50 border border-sidebar-border text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors text-xs"
+              >
+                {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+              <button
+                onClick={onLogout}
+                className="flex items-center justify-center gap-2 h-8 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition-colors text-xs"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -556,7 +594,7 @@ export function PrismaLayout({
             <span className="text-base sm:text-lg font-bold font-display tracking-tight text-foreground truncate hidden xs:block">{activeTableItem?.label}</span>
           </div>
 
-          <div className="ml-auto flex items-center gap-1 sm:gap-3 shrink-0">
+          <div className="ml-auto flex items-center gap-1 sm:gap-3 min-w-0 sm:shrink-0">
             {userRole !== 'center_admin' && <PunchWidget variant="header" />}
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-muted rounded-lg border border-border">
               <ShieldCheck className="w-3.5 h-3.5 text-primary" />
@@ -569,7 +607,7 @@ export function PrismaLayout({
             <div
               role="group"
               aria-label="Theme switch"
-              className="inline-flex items-center rounded-full bg-muted p-0.5 border border-border"
+              className="hidden sm:inline-flex items-center rounded-full bg-muted p-0.5 border border-border"
             >
               <button
                 type="button"

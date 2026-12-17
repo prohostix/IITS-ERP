@@ -1801,8 +1801,8 @@ export function StudentsPanel() {
                 const sessionName = student.enrollments?.[0]?.session?.name;
 
                 return (
-                  <div key={studentId} className="flex items-center justify-between p-3.5 border rounded-xl hover:bg-muted/40 transition-all hover:border-primary/40 group bg-card">
-                    <div className="flex items-center gap-3.5 flex-1 min-w-0 cursor-pointer" onClick={() => setSelectedStudent(student)}>
+                  <div key={studentId} className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-3.5 border rounded-xl hover:bg-muted/40 transition-all hover:border-primary/40 group bg-card">
+                    <div className="flex items-center gap-3.5 w-full sm:w-auto flex-1 min-w-0 cursor-pointer" onClick={() => setSelectedStudent(student)}>
                       {/* Serial Number */}
                       <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono text-xs font-bold flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700 group-hover:border-primary/40 group-hover:text-primary transition-colors">
                         {index + 1}
@@ -1884,7 +1884,7 @@ export function StudentsPanel() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 ml-3 flex-wrap justify-end">
+                    <div className="flex items-center gap-2 flex-wrap w-full justify-start sm:ml-3 sm:w-auto sm:shrink-0 sm:justify-end">
                       <Badge className={cn(
                         "capitalize text-xs font-semibold",
                         student.status === 'active' ? "bg-emerald-600 hover:bg-emerald-700 text-white" :
