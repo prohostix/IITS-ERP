@@ -1,6 +1,19 @@
 import crypto from 'crypto';
 import XLSX from 'xlsx';
 
+export type SideSource = 'marker' | 'column' | 'drcr' | 'sign' | 'assumed';
+export type SideOverride = 'detected' | 'credit' | 'debit';
+
+export type SideSummary = {
+  rows: number;
+  creditRows: number;
+  creditTotal: number;
+  debitRows: number;
+  debitTotal: number;
+  oneSided: boolean;
+  singleAmountColumn: boolean;
+};
+
 export type ParsedRow = {
   txnDate: Date;
   description: string;
@@ -8,6 +21,7 @@ export type ParsedRow = {
   debit: number;
   credit: number;
   balanceAfter: number | null;
+  sideSource: SideSource;
   rawRow: Record<string, unknown>;
 };
 
@@ -16,6 +30,7 @@ export type ParseBankStatementResult = {
   skipped: number;
   headerRowIndex: number;
   headers: string[];
+  sideSummary: SideSummary;
 };
 
 type ColKey = 'date' | 'description' | 'reference' | 'debit' | 'credit' | 'balance' | 'amount' | 'drcr';
@@ -127,40 +142,55 @@ export function parseBankDate(value: unknown): Date | null {
   return null;
 }
 
-export function parseBankAmount(value: unknown): { amount: number | null; marker: 'dr' | 'cr' | null } {
+export function parseBankAmount(value: unknown): {
+  amount: number | null;
+  marker: 'dr' | 'cr' | null;
+  markerKind: 'marker' | 'sign' | null;
+} {
   if (value === null || value === undefined || value === '') {
-    return { amount: null, marker: null };
+    return { amount: null, marker: null, markerKind: null };
   }
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return { amount: null, marker: null };
-    return { amount: Math.abs(Math.round(value * 100) / 100), marker: value < 0 ? 'dr' : null };
+    if (!Number.isFinite(value)) return { amount: null, marker: null, markerKind: null };
+    return {
+      amount: Math.abs(Math.round(value * 100) / 100),
+      marker: value < 0 ? 'dr' : null,
+      markerKind: value < 0 ? 'sign' : null,
+    };
   }
 
   let s = String(value).trim();
   if (!s || s === '-' || s === '--' || s.toLowerCase() === 'nil') {
-    return { amount: null, marker: null };
+    return { amount: null, marker: null, markerKind: null };
   }
 
   let marker: 'dr' | 'cr' | null = null;
+  let markerKind: 'marker' | 'sign' | null = null;
   if (/\b(dr|debit)\.?$/i.test(s)) {
     marker = 'dr';
+    markerKind = 'marker';
     s = s.replace(/\b(dr|debit)\.?$/i, '').trim();
   } else if (/\b(cr|credit)\.?$/i.test(s)) {
     marker = 'cr';
+    markerKind = 'marker';
     s = s.replace(/\b(cr|credit)\.?$/i, '').trim();
   } else if (/^\(.*\)$/.test(s)) {
     marker = 'dr';
+    markerKind = 'sign';
     s = s.slice(1, -1).trim();
   }
 
   // Strip currency symbols (₹, Rs., INR, $, etc.), commas, and spaces
   s = s.replace(/(?:rs\.?|inr|₹|\$|€|£)/gi, '').replace(/[,\s]/g, '');
-  if (!s) return { amount: null, marker };
+  if (!s) return { amount: null, marker, markerKind };
 
   const num = Number(s);
-  if (!Number.isFinite(num)) return { amount: null, marker };
-  if (num < 0 && !marker) marker = 'dr';
-  return { amount: Math.abs(Math.round(num * 100) / 100), marker };
+  if (!Number.isFinite(num)) return { amount: null, marker, markerKind };
+  if (num < 0 && !marker) {
+    marker = 'dr';
+    markerKind = 'sign';
+  }
+  return { amount: Math.abs(Math.round(num * 100) / 100), marker, markerKind };
 }
 
 function formatIsoDate(d: Date): string {
@@ -195,6 +225,64 @@ export function computeRowHash(row: {
     bal,
   ].join('|');
   return crypto.createHash('sha256').update(payload).digest('hex');
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+export function applySideOverride<T extends ParsedRow>(
+  rows: T[],
+  override: SideOverride = 'detected'
+): Array<T & { rowHash: string; overridden: boolean }> {
+  return rows.map((r) => {
+    let debit = r.debit;
+    let credit = r.credit;
+    let overridden = false;
+    const amount = r.credit > 0 ? r.credit : r.debit;
+
+    if (override === 'credit') {
+      if (r.debit > 0) overridden = true;
+      credit = amount;
+      debit = 0;
+    } else if (override === 'debit') {
+      if (r.credit > 0) overridden = true;
+      debit = amount;
+      credit = 0;
+    }
+
+    const updated = {
+      ...r,
+      debit,
+      credit,
+      overridden,
+    };
+    return {
+      ...updated,
+      rowHash: computeRowHash(updated),
+    };
+  });
+}
+
+function readCellDisplayedText(sheet: XLSX.WorkSheet, rowIdx: number, colIdx: number, fallback: unknown): string {
+  const addr = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
+  const cell = sheet[addr];
+  if (cell) {
+    if (typeof cell.w === 'string' && cell.w.trim() !== '') {
+      return cell.w.trim();
+    }
+    if (cell.v !== null && cell.v !== undefined && cell.v !== '') {
+      // Avoid scientific notation for large integer references if cell.w wasn't populated
+      if (typeof cell.v === 'number' && Number.isInteger(cell.v)) {
+        return cell.v.toFixed(0);
+      }
+      return String(cell.v).trim();
+    }
+  }
+  if (typeof fallback === 'number' && Number.isInteger(fallback)) {
+    return fallback.toFixed(0);
+  }
+  return String(fallback ?? '').trim();
 }
 
 export function parseBankStatementFile(filePath: string): ParseBankStatementResult {
@@ -251,6 +339,7 @@ export function parseBankStatementFile(filePath: string): ParseBankStatementResu
   const rows: ParsedRow[] = [];
   let skipped = 0;
   let stoppedAtFooter = false;
+  let anyValueHadMarker = false;
 
   for (let i = headerRowIndex + 1; i < matrix.length; i++) {
     const row = Array.isArray(matrix[i]) ? matrix[i] : [];
@@ -285,9 +374,20 @@ export function parseBankStatementFile(filePath: string): ParseBankStatementResu
 
     let debit = 0;
     let credit = 0;
+    let sideSource: SideSource = 'column';
 
-    const parsedDebit = colMap.debit !== undefined ? parseBankAmount(row[colMap.debit]) : { amount: null, marker: null };
-    const parsedCredit = colMap.credit !== undefined ? parseBankAmount(row[colMap.credit]) : { amount: null, marker: null };
+    const parsedDebit =
+      colMap.debit !== undefined
+        ? parseBankAmount(row[colMap.debit])
+        : { amount: null, marker: null, markerKind: null };
+    const parsedCredit =
+      colMap.credit !== undefined
+        ? parseBankAmount(row[colMap.credit])
+        : { amount: null, marker: null, markerKind: null };
+
+    if (parsedDebit.markerKind === 'marker' || parsedCredit.markerKind === 'marker') {
+      anyValueHadMarker = true;
+    }
 
     if (parsedDebit.amount !== null && parsedDebit.amount > 0 && parsedCredit.amount !== null && parsedCredit.amount > 0) {
       // Ambiguous row with both debit and credit non-zero
@@ -298,24 +398,42 @@ export function parseBankStatementFile(filePath: string): ParseBankStatementResu
     if (parsedDebit.amount !== null && parsedDebit.amount > 0) {
       if (parsedDebit.marker === 'cr') {
         credit = parsedDebit.amount;
+        sideSource = 'marker';
       } else {
         debit = parsedDebit.amount;
+        sideSource = parsedDebit.markerKind === 'marker' ? 'marker' : 'column';
       }
     } else if (parsedCredit.amount !== null && parsedCredit.amount > 0) {
       if (parsedCredit.marker === 'dr') {
         debit = parsedCredit.amount;
+        sideSource = parsedCredit.markerKind || 'marker';
       } else {
         credit = parsedCredit.amount;
+        sideSource = parsedCredit.markerKind === 'marker' ? 'marker' : 'column';
       }
     } else if (colMap.amount !== undefined) {
       const parsedAmt = parseBankAmount(row[colMap.amount]);
+      if (parsedAmt.markerKind === 'marker') anyValueHadMarker = true;
       const drcrVal = colMap.drcr !== undefined ? String(row[colMap.drcr] ?? '').trim().toLowerCase() : '';
-      const marker =
-        parsedAmt.marker ||
-        (drcrVal.startsWith('cr') || drcrVal === 'credit' ? 'cr' : drcrVal.startsWith('dr') || drcrVal === 'debit' ? 'dr' : null);
-      if (parsedAmt.amount !== null && parsedAmt.amount > 0 && marker) {
-        if (marker === 'cr') credit = parsedAmt.amount;
-        else debit = parsedAmt.amount;
+      const drcrMarker: 'cr' | 'dr' | null =
+        drcrVal.startsWith('cr') || drcrVal === 'credit'
+          ? 'cr'
+          : drcrVal.startsWith('dr') || drcrVal === 'debit'
+            ? 'dr'
+            : null;
+      const marker = parsedAmt.marker || drcrMarker;
+      if (parsedAmt.amount !== null && parsedAmt.amount > 0) {
+        if (marker === 'cr') {
+          credit = parsedAmt.amount;
+          sideSource = parsedAmt.marker ? (parsedAmt.markerKind || 'marker') : 'drcr';
+        } else if (marker === 'dr') {
+          debit = parsedAmt.amount;
+          sideSource = parsedAmt.marker ? (parsedAmt.markerKind || 'marker') : 'drcr';
+        } else if (colMap.drcr === undefined) {
+          // Single Amount column with no Dr/Cr indicator column and no Cr/Dr marker
+          debit = parsedAmt.amount;
+          sideSource = 'assumed';
+        }
       }
     }
 
@@ -325,8 +443,14 @@ export function parseBankStatementFile(filePath: string): ParseBankStatementResu
       continue;
     }
 
-    const rawRef = colMap.reference !== undefined ? String(row[colMap.reference] ?? '').trim() : '';
-    const parsedBal = colMap.balance !== undefined ? parseBankAmount(row[colMap.balance]) : { amount: null, marker: null };
+    const rawRef =
+      colMap.reference !== undefined
+        ? readCellDisplayedText(sheet, i, colMap.reference, row[colMap.reference])
+        : '';
+    const parsedBal =
+      colMap.balance !== undefined
+        ? parseBankAmount(row[colMap.balance])
+        : { amount: null, marker: null, markerKind: null };
     const balanceAfter =
       parsedBal.amount !== null
         ? parsedBal.marker === 'dr'
@@ -347,14 +471,44 @@ export function parseBankStatementFile(filePath: string): ParseBankStatementResu
       debit,
       credit,
       balanceAfter,
+      sideSource,
       rawRow,
     });
   }
+
+  let creditRows = 0;
+  let creditTotal = 0;
+  let debitRows = 0;
+  let debitTotal = 0;
+  for (const r of rows) {
+    if (r.credit > 0) {
+      creditRows++;
+      creditTotal += r.credit;
+    } else if (r.debit > 0) {
+      debitRows++;
+      debitTotal += r.debit;
+    }
+  }
+
+  const hasSingleSideColumnOnly =
+    colMap.amount !== undefined ||
+    ((colMap.debit !== undefined) !== (colMap.credit !== undefined));
+  const singleAmountColumn = hasSingleSideColumnOnly && colMap.drcr === undefined && !anyValueHadMarker;
+  const oneSided = rows.length > 0 && (creditRows === 0 || debitRows === 0);
 
   return {
     rows,
     skipped,
     headerRowIndex,
     headers: headers.filter(Boolean),
+    sideSummary: {
+      rows: rows.length,
+      creditRows,
+      creditTotal: round2(creditTotal),
+      debitRows,
+      debitTotal: round2(debitTotal),
+      oneSided,
+      singleAmountColumn,
+    },
   };
 }

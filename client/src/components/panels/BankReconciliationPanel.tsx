@@ -14,6 +14,8 @@ import {
   ChevronRight,
   Plus,
   RotateCcw,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -129,6 +131,29 @@ interface CandidateItem {
   score: number;
 }
 
+interface BankStatementItem {
+  id: string;
+  bankAccountLabel: string;
+  source?: string;
+  fileName: string | null;
+  originalName: string | null;
+  totalRows: number;
+  importedRows: number;
+  lineCount?: number;
+  linkedCount?: number;
+  createdAt: string;
+}
+
+interface SideSummary {
+  rows: number;
+  creditRows: number;
+  creditTotal: number;
+  debitRows: number;
+  debitTotal: number;
+  oneSided: boolean;
+  singleAmountColumn: boolean;
+}
+
 interface PreviewRow {
   txnDate: string;
   description: string;
@@ -136,6 +161,8 @@ interface PreviewRow {
   debit: number;
   credit: number;
   balanceAfter: number | null;
+  sideSource?: string;
+  overridden?: boolean;
   isDuplicate: boolean;
 }
 
@@ -194,7 +221,24 @@ export function BankReconciliationPanel() {
   const [fromDate, setFromDate] = useState(defaults.from);
   const [toDate, setToDate] = useState(defaults.to);
   const [statusFilter, setStatusFilter] = useState<'all' | 'unmatched' | 'partial' | 'matched' | 'ignored'>('all');
+  const [directionFilter, setDirectionFilter] = useState<'all' | 'credit' | 'debit'>('all');
   const [page, setPage] = useState(1);
+
+  const [statements, setStatements] = useState<BankStatementItem[]>([]);
+  const [accountLabels, setAccountLabels] = useState<string[]>([]);
+  const [deletingStatement, setDeletingStatement] = useState<BankStatementItem | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+
+  // Add Bank Line (manual entry) dialog state
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualAccountLabel, setManualAccountLabel] = useState('');
+  const [manualDate, setManualDate] = useState(defaults.to);
+  const [manualDirection, setManualDirection] = useState<'credit' | 'debit'>('credit');
+  const [manualAmount, setManualAmount] = useState('');
+  const [manualReference, setManualReference] = useState('');
+  const [manualDescription, setManualDescription] = useState('');
+  const [manualRemarks, setManualRemarks] = useState('');
+  const [manualSubmitting, setManualSubmitting] = useState(false);
 
   const [rows, setRows] = useState<BankTransactionRow[]>([]);
   const [totals, setTotals] = useState<Totals>({
@@ -237,12 +281,19 @@ export function BankReconciliationPanel() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [bankAccountLabel, setBankAccountLabel] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [sideOverride, setSideOverride] = useState<'detected' | 'credit' | 'debit'>('detected');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [previewData, setPreviewData] = useState<{
     parsed: number;
     skipped: number;
     duplicates: number;
+    sideSummary?: SideSummary;
+    sideOverride?: 'detected' | 'credit' | 'debit';
+    creditRows?: number;
+    creditTotal?: number;
+    debitRows?: number;
+    debitTotal?: number;
     preview: PreviewRow[];
   } | null>(null);
 
@@ -390,6 +441,19 @@ export function BankReconciliationPanel() {
   };
   const [ignoreSubmitting, setIgnoreSubmitting] = useState(false);
 
+  const fetchStatementsAndAccounts = useCallback(async () => {
+    try {
+      const [stmtRes, acctRes] = await Promise.all([
+        api.get('/finance/bank-reconciliation/statements'),
+        api.get('/finance/bank-reconciliation/accounts'),
+      ]);
+      setStatements(stmtRes.data?.data || []);
+      setAccountLabels(acctRes.data?.data || []);
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
   const fetchTransactions = useCallback(
     async (targetPage = page) => {
       setLoading(true);
@@ -398,6 +462,7 @@ export function BankReconciliationPanel() {
         if (fromDate) params.set('from', fromDate);
         if (toDate) params.set('to', toDate);
         params.set('status', statusFilter);
+        if (directionFilter !== 'all') params.set('direction', directionFilter);
         params.set('page', String(targetPage));
         params.set('limit', '50');
         const res = await api.get(`/finance/bank-reconciliation/transactions?${params.toString()}`);
@@ -411,14 +476,15 @@ export function BankReconciliationPanel() {
         setLoading(false);
       }
     },
-    [fromDate, toDate, statusFilter, page]
+    [fromDate, toDate, statusFilter, directionFilter, page]
   );
 
   useEffect(() => {
     fetchTransactions(1);
-  }, [fromDate, toDate, statusFilter]);
+    fetchStatementsAndAccounts();
+  }, [fromDate, toDate, statusFilter, directionFilter]);
 
-  const handlePreviewStatement = async () => {
+  const handlePreviewStatement = async (overrideChoice: 'detected' | 'credit' | 'debit' = sideOverride) => {
     if (!selectedFile) {
       toast.error('Please select a statement file (.xlsx, .xls, or .csv)');
       return;
@@ -433,6 +499,7 @@ export function BankReconciliationPanel() {
       fd.append('file', selectedFile);
       fd.append('bankAccountLabel', bankAccountLabel.trim());
       fd.append('dryRun', 'true');
+      fd.append('sideOverride', overrideChoice);
       const res = await api.post('/finance/bank-reconciliation/import', fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
@@ -453,6 +520,7 @@ export function BankReconciliationPanel() {
       fd.append('file', selectedFile);
       fd.append('bankAccountLabel', bankAccountLabel.trim());
       fd.append('dryRun', 'false');
+      fd.append('sideOverride', sideOverride);
       const res = await api.post('/finance/bank-reconciliation/import', fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
@@ -463,12 +531,75 @@ export function BankReconciliationPanel() {
       setUploadOpen(false);
       setSelectedFile(null);
       setBankAccountLabel('');
+      setSideOverride('detected');
       setPreviewData(null);
       fetchTransactions(1);
+      fetchStatementsAndAccounts();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Failed to import bank statement');
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleDeleteStatement = async () => {
+    if (!deletingStatement) return;
+    setDeleteSubmitting(true);
+    try {
+      const res = await api.delete(`/finance/bank-reconciliation/statements/${deletingStatement.id}`);
+      const deletedLines = res.data?.data?.deletedLines ?? 0;
+      toast.success(`Deleted statement and ${deletedLines} bank lines`);
+      setDeletingStatement(null);
+      fetchTransactions(1);
+      fetchStatementsAndAccounts();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to delete bank statement');
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
+
+  const handleAddManualLine = async () => {
+    const amt = Number(manualAmount);
+    if (!manualAccountLabel.trim()) {
+      toast.error('Please enter a bank account label');
+      return;
+    }
+    if (!manualDate) {
+      toast.error('Please select a transaction date');
+      return;
+    }
+    if (!Number.isFinite(amt) || amt <= 0) {
+      toast.error('Amount must be greater than 0');
+      return;
+    }
+    if (!manualDescription.trim()) {
+      toast.error('Please enter a description / narration');
+      return;
+    }
+    setManualSubmitting(true);
+    try {
+      await api.post('/finance/bank-reconciliation/manual-line', {
+        bankAccountLabel: manualAccountLabel.trim(),
+        txnDate: manualDate,
+        direction: manualDirection,
+        amount: amt,
+        reference: manualReference.trim() || undefined,
+        description: manualDescription.trim(),
+        remarks: manualRemarks.trim() || undefined,
+      });
+      toast.success('Bank line added');
+      setManualOpen(false);
+      setManualAmount('');
+      setManualReference('');
+      setManualDescription('');
+      setManualRemarks('');
+      fetchTransactions(1);
+      fetchStatementsAndAccounts();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to add bank line');
+    } finally {
+      setManualSubmitting(false);
     }
   };
 
@@ -606,10 +737,26 @@ export function BankReconciliationPanel() {
                 </a>
               </Button>
               {canWrite && (
-                <Button size="sm" onClick={() => setUploadOpen(true)} className="gap-1.5">
-                  <Upload className="w-4 h-4" />
-                  Upload Statement
-                </Button>
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (!manualAccountLabel && accountLabels.length > 0) {
+                        setManualAccountLabel(accountLabels[0]);
+                      }
+                      setManualOpen(true);
+                    }}
+                    className="gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add Bank Line
+                  </Button>
+                  <Button size="sm" onClick={() => setUploadOpen(true)} className="gap-1.5">
+                    <Upload className="w-4 h-4" />
+                    Upload Statement
+                  </Button>
+                </>
               )}
             </div>
           </div>
@@ -657,10 +804,29 @@ export function BankReconciliationPanel() {
                 </SelectContent>
               </Select>
             </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Direction</Label>
+              <Select
+                value={directionFilter}
+                onValueChange={(v: 'all' | 'credit' | 'debit') => setDirectionFilter(v)}
+              >
+                <SelectTrigger className="h-9 w-36 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="credit">Credits</SelectItem>
+                  <SelectItem value="debit">Debits</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => fetchTransactions(page)}
+              onClick={() => {
+                fetchTransactions(page);
+                fetchStatementsAndAccounts();
+              }}
               disabled={loading}
               className="h-9 gap-1.5"
             >
@@ -1069,12 +1235,248 @@ export function BankReconciliationPanel() {
         </CardContent>
       </Card>
 
+      {/* Uploaded Statements & Manual Entries */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-sm font-semibold">Uploaded Statements</CardTitle>
+            <span className="text-xs text-muted-foreground">
+              Totals stay unfiltered when Direction filter is applied
+            </span>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {statements.length === 0 ? (
+            <div className="p-6 text-center text-xs text-muted-foreground">
+              No bank statements uploaded yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="border-y bg-muted/40 text-left text-muted-foreground">
+                    <th className="py-2 px-3 font-semibold">Account / File</th>
+                    <th className="py-2 px-3 font-semibold">Rows</th>
+                    <th className="py-2 px-3 font-semibold">Uploaded</th>
+                    {canWrite && <th className="py-2 px-3 font-semibold text-right">Actions</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {statements.map((stmt) => {
+                    const isManual = stmt.source === 'manual';
+                    const rowCount = stmt.lineCount ?? stmt.importedRows ?? stmt.totalRows ?? 0;
+                    const linkedCount = stmt.linkedCount ?? 0;
+                    return (
+                      <tr key={stmt.id} className={cn('border-b last:border-b-0', isManual && 'bg-indigo-50/40 dark:bg-indigo-950/20')}>
+                        <td className="py-2.5 px-3">
+                          <div className="font-semibold flex items-center gap-1.5">
+                            <span>{isManual ? `Manual entries — ${stmt.bankAccountLabel}` : stmt.bankAccountLabel}</span>
+                            {isManual && (
+                              <Badge variant="outline" className="text-[10px] bg-indigo-500/10 text-indigo-700 border-indigo-500/30">
+                                Manual
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {isManual ? 'Added individually via Add Bank Line' : (stmt.originalName || stmt.fileName || '—')}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 font-medium whitespace-nowrap">
+                          {rowCount} {rowCount === 1 ? 'row' : 'rows'}
+                          {linkedCount > 0 && (
+                            <span className="text-muted-foreground"> · {linkedCount} linked</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
+                          {formatDateDMY(stmt.createdAt)}
+                        </td>
+                        {canWrite && (
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            {isManual ? (
+                              <span className="text-muted-foreground">—</span>
+                            ) : linkedCount > 0 ? (
+                              <span className="text-[11px] text-muted-foreground">
+                                Unmatch {linkedCount} linked {linkedCount === 1 ? 'line' : 'lines'} first
+                              </span>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2.5 text-[11px] border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-400 gap-1"
+                                onClick={() => setDeletingStatement(stmt)}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                Delete
+                              </Button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Delete Statement Confirm Dialog */}
+      <Dialog open={Boolean(deletingStatement)} onOpenChange={(open) => !open && !deleteSubmitting && setDeletingStatement(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-rose-700 dark:text-rose-400">Delete Bank Statement?</DialogTitle>
+            <DialogDescription>
+              This will permanently remove{' '}
+              <strong>{deletingStatement?.originalName || deletingStatement?.fileName || deletingStatement?.bankAccountLabel}</strong>{' '}
+              and all{' '}
+              <strong>{deletingStatement?.lineCount ?? deletingStatement?.importedRows ?? 0} bank lines</strong>{' '}
+              imported from it.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">
+            The statement row and uploaded file are removed from the list. Statements with linked lines must be unmatched first.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setDeletingStatement(null)} disabled={deleteSubmitting}>
+              Cancel
+            </Button>
+            <Button variant="destructive" size="sm" onClick={handleDeleteStatement} disabled={deleteSubmitting}>
+              {deleteSubmitting && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
+              Delete {deletingStatement?.lineCount ?? deletingStatement?.importedRows ?? 0} Lines
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Bank Line (Manual) Dialog */}
+      <Dialog open={manualOpen} onOpenChange={(open) => !manualSubmitting && setManualOpen(open)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Add Bank Line</DialogTitle>
+            <DialogDescription>
+              Record a single bank credit or debit manually. It will appear under Manual entries and can be linked to payments just like an imported line.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Bank Account Label *</Label>
+              <Input
+                list="bank-account-labels-list"
+                placeholder="Choose existing account or type a new label"
+                value={manualAccountLabel}
+                onChange={(e) => setManualAccountLabel(e.target.value)}
+                className="h-9 text-xs"
+              />
+              <datalist id="bank-account-labels-list">
+                {accountLabels.map((lbl) => (
+                  <option key={lbl} value={lbl} />
+                ))}
+              </datalist>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Transaction Date *</Label>
+                <Input
+                  type="date"
+                  value={manualDate}
+                  onChange={(e) => setManualDate(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Direction *</Label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setManualDirection('credit')}
+                    className={cn(
+                      'h-9 rounded-md text-xs font-semibold border transition-colors',
+                      manualDirection === 'credit'
+                        ? 'border-2 border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                        : 'bg-background text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    Credit (In)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManualDirection('debit')}
+                    className={cn(
+                      'h-9 rounded-md text-xs font-semibold border transition-colors',
+                      manualDirection === 'debit'
+                        ? 'border-2 border-rose-600 bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+                        : 'bg-background text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    Debit (Out)
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Amount (₹) *</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  placeholder="0.00"
+                  value={manualAmount}
+                  onChange={(e) => setManualAmount(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Reference (optional)</Label>
+                <Input
+                  placeholder="UTR / Chq / Ref No."
+                  value={manualReference}
+                  onChange={(e) => setManualReference(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Description / Narration *</Label>
+              <Input
+                placeholder="Bank narration or payment description"
+                value={manualDescription}
+                onChange={(e) => setManualDescription(e.target.value)}
+                className="h-9 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Remarks (optional)</Label>
+              <Input
+                placeholder="Optional internal note"
+                value={manualRemarks}
+                onChange={(e) => setManualRemarks(e.target.value)}
+                className="h-9 text-xs"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setManualOpen(false)} disabled={manualSubmitting}>
+              Cancel
+            </Button>
+            <Button size="sm" onClick={handleAddManualLine} disabled={manualSubmitting}>
+              {manualSubmitting && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
+              Add Bank Line
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Upload Statement Dialog */}
       <Dialog
         open={uploadOpen}
         onOpenChange={(open) => {
           setUploadOpen(open);
-          if (!open) setPreviewData(null);
+          if (!open) {
+            setPreviewData(null);
+            setSideOverride('detected');
+          }
         }}
       >
         <DialogContent className="w-[95vw] max-w-4xl sm:max-w-4xl max-h-[90vh] overflow-y-auto">
@@ -1090,6 +1492,7 @@ export function BankReconciliationPanel() {
               <div className="space-y-1">
                 <Label className="text-xs">Bank Account Label</Label>
                 <Input
+                  list="bank-account-labels-list"
                   placeholder="e.g. HDFC Main Current A/C 4412"
                   value={bankAccountLabel}
                   onChange={(e) => setBankAccountLabel(e.target.value)}
@@ -1113,29 +1516,116 @@ export function BankReconciliationPanel() {
                   onChange={(e) => {
                     setSelectedFile(e.target.files?.[0] || null);
                     setPreviewData(null);
+                    setSideOverride('detected');
                   }}
                   className="h-9 text-xs cursor-pointer"
                 />
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handlePreviewStatement}
+                onClick={() => handlePreviewStatement(sideOverride)}
                 disabled={previewLoading || !selectedFile || !bankAccountLabel.trim()}
               >
                 {previewLoading && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
                 Preview
               </Button>
               {previewData && (
-                <span className="text-xs text-muted-foreground">
-                  Parsed: <strong>{previewData.parsed}</strong> · Duplicates: <strong>{previewData.duplicates}</strong> · Skipped: <strong>{previewData.skipped}</strong>
-                </span>
+                <>
+                  <span className="text-xs text-muted-foreground">
+                    Parsed: <strong>{previewData.parsed}</strong> · Duplicates: <strong>{previewData.duplicates}</strong> · Skipped: <strong>{previewData.skipped}</strong>
+                  </span>
+                  <span className="text-xs px-2.5 py-1 rounded-md bg-muted/60 border font-medium">
+                    {previewData.parsed} rows -{' '}
+                    <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                      {previewData.creditRows ?? previewData.sideSummary?.creditRows ?? 0} credits {formatMoney(previewData.creditTotal ?? previewData.sideSummary?.creditTotal ?? 0)}
+                    </span>{' '}
+                    /{' '}
+                    <span className="text-rose-700 dark:text-rose-400 font-semibold">
+                      {previewData.debitRows ?? previewData.sideSummary?.debitRows ?? 0} debits {formatMoney(previewData.debitTotal ?? previewData.sideSummary?.debitTotal ?? 0)}
+                    </span>
+                  </span>
+                </>
               )}
             </div>
+
+            {previewData && (previewData.sideSummary?.oneSided || previewData.sideSummary?.singleAmountColumn) && (
+              <div className="rounded-xl border-2 border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-700 p-4 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                      {previewData.sideSummary?.debitRows === previewData.sideSummary?.rows
+                        ? `All ${previewData.sideSummary.rows} rows in this file resolved as Debits (0 credits). Check the side before importing.`
+                        : previewData.sideSummary?.creditRows === previewData.sideSummary?.rows
+                          ? `All ${previewData.sideSummary.rows} rows in this file resolved as Credits (0 debits). Check the side before importing.`
+                          : 'This file uses a single amount column without a Dr/Cr indicator. Check the side before importing.'}
+                    </p>
+                    <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                      Choose an override below if the file is all incoming credits or all outgoing debits, or keep the detected side.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className={cn(
+                    'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs cursor-pointer bg-background',
+                    sideOverride === 'detected' && 'border-2 border-primary font-semibold'
+                  )}>
+                    <input
+                      type="radio"
+                      name="sideOverride"
+                      checked={sideOverride === 'detected'}
+                      onChange={() => {
+                        setSideOverride('detected');
+                        handlePreviewStatement('detected');
+                      }}
+                    />
+                    <span>
+                      Keep detected ({previewData.sideSummary?.creditRows ?? 0} credits / {previewData.sideSummary?.debitRows ?? 0} debits)
+                    </span>
+                  </label>
+                  <label className={cn(
+                    'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs cursor-pointer bg-background',
+                    sideOverride === 'credit' && 'border-2 border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 font-semibold'
+                  )}>
+                    <input
+                      type="radio"
+                      name="sideOverride"
+                      checked={sideOverride === 'credit'}
+                      onChange={() => {
+                        setSideOverride('credit');
+                        handlePreviewStatement('credit');
+                      }}
+                    />
+                    <span>Treat all amounts in this file as credits</span>
+                  </label>
+                  <label className={cn(
+                    'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs cursor-pointer bg-background',
+                    sideOverride === 'debit' && 'border-2 border-rose-600 bg-rose-50 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200 font-semibold'
+                  )}>
+                    <input
+                      type="radio"
+                      name="sideOverride"
+                      checked={sideOverride === 'debit'}
+                      onChange={() => {
+                        setSideOverride('debit');
+                        handlePreviewStatement('debit');
+                      }}
+                    />
+                    <span>Treat all amounts in this file as debits</span>
+                  </label>
+                </div>
+                {sideOverride !== 'detected' && (
+                  <p className="text-[11px] font-medium text-amber-900 dark:text-amber-200">
+                    If you already imported this file on the wrong side, delete that statement first - its rows will not be caught as duplicates.
+                  </p>
+                )}
+              </div>
+            )}
 
             {previewData && (
               <div className="border rounded-lg overflow-x-auto">
@@ -1163,11 +1653,18 @@ export function BankReconciliationPanel() {
                           {p.credit > 0 ? formatMoney(p.credit) : '—'}
                         </td>
                         <td className="py-1.5 px-2.5">
-                          {p.isDuplicate ? (
-                            <Badge variant="outline" className="text-[10px]">Duplicate</Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700">New</Badge>
-                          )}
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {p.overridden && (
+                              <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700">
+                                Override: {p.credit > 0 ? 'Credit' : 'Debit'}
+                              </Badge>
+                            )}
+                            {p.isDuplicate ? (
+                              <Badge variant="outline" className="text-[10px]">Duplicate</Badge>
+                            ) : (
+                              <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700">New</Badge>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1187,7 +1684,13 @@ export function BankReconciliationPanel() {
               disabled={importing || !previewData}
             >
               {importing && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
-              Import
+              {previewData
+                ? sideOverride === 'credit'
+                  ? `Import ${previewData.parsed} Rows as Credits`
+                  : sideOverride === 'debit'
+                    ? `Import ${previewData.parsed} Rows as Debits`
+                    : `Import ${previewData.parsed} Rows`
+                : 'Import'}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,9 +1,16 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { parseBankStatementFile, computeRowHash } from '../services/bankStatementParser.js';
+import {
+  parseBankStatementFile,
+  parseBankDate,
+  computeRowHash,
+  applySideOverride,
+  SideOverride,
+} from '../services/bankStatementParser.js';
 import {
   findCandidates,
   lookupErpRecordForMatch,
@@ -138,13 +145,16 @@ export const importStatement = asyncHandler(async (req: AuthRequest, res: Respon
     return;
   }
 
-  const { bankAccountLabel, dryRun, periodFrom, periodTo } = req.body as {
+  const { bankAccountLabel, dryRun, sideOverride: rawSideOverride, periodFrom, periodTo } = req.body as {
     bankAccountLabel: string;
     dryRun?: 'true' | 'false';
+    sideOverride?: SideOverride;
     periodFrom?: string;
     periodTo?: string;
   };
   const isDryRun = dryRun === 'true';
+  const sideOverride: SideOverride =
+    rawSideOverride === 'credit' || rawSideOverride === 'debit' ? rawSideOverride : 'detected';
 
   let parsedResult;
   try {
@@ -160,10 +170,23 @@ export const importStatement = asyncHandler(async (req: AuthRequest, res: Respon
     return;
   }
 
-  const rowsWithHash = parsedResult.rows.map((r) => ({
-    ...r,
-    rowHash: computeRowHash(r),
-  }));
+  const rowsWithHash = applySideOverride(parsedResult.rows, sideOverride);
+
+  let postCreditRows = 0;
+  let postCreditTotal = 0;
+  let postDebitRows = 0;
+  let postDebitTotal = 0;
+  for (const r of rowsWithHash) {
+    if (r.credit > 0) {
+      postCreditRows++;
+      postCreditTotal += r.credit;
+    } else if (r.debit > 0) {
+      postDebitRows++;
+      postDebitTotal += r.debit;
+    }
+  }
+  postCreditTotal = round2(postCreditTotal);
+  postDebitTotal = round2(postDebitTotal);
 
   // Deduplicate within the uploaded file itself
   const seenInFile = new Set<string>();
@@ -199,6 +222,12 @@ export const importStatement = asyncHandler(async (req: AuthRequest, res: Respon
         skipped: parsedResult.skipped,
         duplicates: totalDuplicates,
         headers: parsedResult.headers,
+        sideSummary: parsedResult.sideSummary,
+        sideOverride,
+        creditRows: postCreditRows,
+        creditTotal: postCreditTotal,
+        debitRows: postDebitRows,
+        debitTotal: postDebitTotal,
         preview: uniqueInFile.slice(0, 20).map((r) => ({
           txnDate: r.txnDate.toISOString(),
           description: r.description,
@@ -206,6 +235,8 @@ export const importStatement = asyncHandler(async (req: AuthRequest, res: Respon
           debit: r.debit,
           credit: r.credit,
           balanceAfter: r.balanceAfter,
+          sideSource: r.sideSource,
+          overridden: r.overridden,
           isDuplicate: existingHashSet.has(r.rowHash),
         })),
       },
@@ -221,6 +252,7 @@ export const importStatement = asyncHandler(async (req: AuthRequest, res: Respon
     data: {
       organizationId,
       bankAccountLabel: bankAccountLabel.trim(),
+      source: 'statement',
       fileName: file.filename,
       originalName: file.originalname,
       filePath: file.path,
@@ -269,6 +301,12 @@ export const importStatement = asyncHandler(async (req: AuthRequest, res: Respon
       importedRows,
       duplicateRows,
       skippedRows: parsedResult.skipped,
+      sideSummary: parsedResult.sideSummary,
+      sideOverride,
+      creditRows: postCreditRows,
+      creditTotal: postCreditTotal,
+      debitRows: postDebitRows,
+      debitTotal: postDebitTotal,
     },
   });
 });
@@ -282,6 +320,7 @@ export const listStatements = asyncHandler(async (req: AuthRequest, res: Respons
     select: {
       id: true,
       bankAccountLabel: true,
+      source: true,
       fileName: true,
       originalName: true,
       periodFrom: true,
@@ -291,9 +330,236 @@ export const listStatements = asyncHandler(async (req: AuthRequest, res: Respons
       duplicateRows: true,
       skippedRows: true,
       createdAt: true,
+      transactions: {
+        select: {
+          id: true,
+          erpType: true,
+          erpId: true,
+          allocations: { select: { id: true } },
+        },
+      },
     },
   });
-  res.json({ success: true, data: statements });
+
+  const data = statements.map(({ transactions, ...s }: any) => {
+    const txns = Array.isArray(transactions) ? transactions : [];
+    const linkedCount = txns.filter(
+      (t: any) => Boolean(t.erpType || t.erpId || (Array.isArray(t.allocations) && t.allocations.length > 0))
+    ).length;
+    return {
+      ...s,
+      source: s.source || 'statement',
+      lineCount: txns.length,
+      linkedCount,
+    };
+  });
+  res.json({ success: true, data });
+});
+
+export const deleteStatement = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const { id } = req.params;
+
+  const statement = await prisma.bankStatement.findFirst({
+    where: { id, organizationId },
+    select: {
+      id: true,
+      source: true,
+      filePath: true,
+      originalName: true,
+      bankAccountLabel: true,
+      transactions: {
+        select: {
+          id: true,
+          erpType: true,
+          erpId: true,
+          allocations: { select: { id: true } },
+        },
+      },
+    },
+  });
+
+  if (!statement) {
+    res.status(404).json({ success: false, message: 'Bank statement not found' });
+    return;
+  }
+
+  if (statement.source === 'manual') {
+    res.status(400).json({
+      success: false,
+      message: 'Manual entries cannot be deleted as a statement.',
+    });
+    return;
+  }
+
+  const txns = Array.isArray((statement as any).transactions) ? (statement as any).transactions : [];
+  const linkedCount = txns.filter(
+    (t: any) => Boolean(t.erpType || t.erpId || (Array.isArray(t.allocations) && t.allocations.length > 0))
+  ).length;
+
+  if (linkedCount > 0) {
+    res.status(409).json({
+      success: false,
+      message: `Cannot delete statement: ${linkedCount} bank ${linkedCount === 1 ? 'line is' : 'lines are'} linked to a payment or allocation. Unmatch them first.`,
+      linkedCount,
+    });
+    return;
+  }
+
+  const deletedLines = await prisma.$transaction(async (tx: any) => {
+    const delTxns = await tx.bankTransaction.deleteMany({
+      where: { statementId: statement.id, organizationId },
+    });
+    await tx.bankStatement.delete({
+      where: { id: statement.id },
+    });
+    return delTxns.count;
+  });
+
+  if (statement.filePath) {
+    try {
+      fs.unlinkSync(statement.filePath);
+    } catch {
+      // Ignore if file already missing on disk
+    }
+  }
+
+  res.json({
+    success: true,
+    data: {
+      id: statement.id,
+      deletedLines,
+    },
+  });
+});
+
+export const createManualBankLine = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const userId = req.user.id;
+  const { bankAccountLabel, txnDate: rawDate, direction, amount, reference, description, remarks } = req.body as {
+    bankAccountLabel: string;
+    txnDate: string;
+    direction: 'credit' | 'debit';
+    amount: number;
+    reference?: string | null;
+    description: string;
+    remarks?: string | null;
+  };
+
+  const parsedDate = parseBankDate(rawDate);
+  if (!parsedDate) {
+    res.status(400).json({ success: false, message: 'Invalid transaction date' });
+    return;
+  }
+
+  const cleanLabel = bankAccountLabel.trim();
+  const cleanDesc = description.trim();
+  const cleanRef = typeof reference === 'string' && reference.trim() ? reference.trim() : null;
+  const cleanRemarks = typeof remarks === 'string' && remarks.trim() ? remarks.trim() : null;
+  const roundedAmt = round2(Number(amount));
+  const debit = direction === 'debit' ? roundedAmt : 0;
+  const credit = direction === 'credit' ? roundedAmt : 0;
+
+  let manualStatement = await prisma.bankStatement.findFirst({
+    where: {
+      organizationId,
+      bankAccountLabel: cleanLabel,
+      source: 'manual',
+    },
+  });
+
+  if (!manualStatement) {
+    manualStatement = await prisma.bankStatement.create({
+      data: {
+        organizationId,
+        bankAccountLabel: cleanLabel,
+        source: 'manual',
+        fileName: null,
+        originalName: null,
+        filePath: null,
+        uploadedBy: userId,
+        periodFrom: parsedDate,
+        periodTo: parsedDate,
+        totalRows: 0,
+        importedRows: 0,
+        duplicateRows: 0,
+        skippedRows: 0,
+      },
+    });
+  }
+
+  const baseHash = computeRowHash({
+    txnDate: parsedDate,
+    debit,
+    credit,
+    description: cleanDesc,
+    reference: cleanRef,
+    balanceAfter: null,
+  });
+  const nonce = `${Date.now()}-${crypto.randomUUID()}`;
+  const rowHash = crypto.createHash('sha256').update(`${baseHash}|manual|${nonce}`).digest('hex');
+
+  const created = await prisma.bankTransaction.create({
+    data: {
+      statementId: manualStatement.id,
+      organizationId,
+      txnDate: parsedDate,
+      description: cleanDesc,
+      reference: cleanRef,
+      debit,
+      credit,
+      balanceAfter: null,
+      rowHash,
+      matchStatus: 'unmatched',
+      remarks: cleanRemarks,
+      rawRow: {
+        source: 'manual',
+        createdBy: userId,
+        bankAccountLabel: cleanLabel,
+      } as any,
+    },
+  });
+
+  const nextFrom =
+    manualStatement.periodFrom && manualStatement.periodFrom < parsedDate
+      ? manualStatement.periodFrom
+      : parsedDate;
+  const nextTo =
+    manualStatement.periodTo && manualStatement.periodTo > parsedDate
+      ? manualStatement.periodTo
+      : parsedDate;
+
+  await prisma.bankStatement.update({
+    where: { id: manualStatement.id },
+    data: {
+      totalRows: (manualStatement.totalRows || 0) + 1,
+      importedRows: (manualStatement.importedRows || 0) + 1,
+      periodFrom: nextFrom,
+      periodTo: nextTo,
+    },
+  });
+
+  res.status(201).json({
+    success: true,
+    data: {
+      ...created,
+      bankAccountLabel: cleanLabel,
+      source: 'manual',
+    },
+  });
+});
+
+export const listBankAccounts = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const organizationId = req.user.organizationId;
+  const rows = await prisma.bankStatement.findMany({
+    where: { organizationId },
+    select: { bankAccountLabel: true },
+    orderBy: { bankAccountLabel: 'asc' },
+  });
+  const labels = Array.from(
+    new Set(rows.map((r: any) => String(r.bankAccountLabel || '').trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+  res.json({ success: true, data: labels });
 });
 
 export const listTransactions = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -301,6 +567,7 @@ export const listTransactions = asyncHandler(async (req: AuthRequest, res: Respo
   const fromDate = parseDateBound(req.query.from);
   const toDate = parseDateBound(req.query.to, true);
   const rawStatus = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : 'all';
+  const rawDirection = typeof req.query.direction === 'string' ? req.query.direction.trim().toLowerCase() : 'all';
   const statementId = typeof req.query.statementId === 'string' && req.query.statementId.trim() ? req.query.statementId.trim() : null;
 
   const page = Math.max(1, Number(req.query.page) || 1);
@@ -320,6 +587,11 @@ export const listTransactions = asyncHandler(async (req: AuthRequest, res: Respo
   const listWhere: any = { ...baseWhere };
   if (['unmatched', 'partial', 'matched', 'ignored'].includes(rawStatus)) {
     listWhere.matchStatus = rawStatus;
+  }
+  if (rawDirection === 'credit') {
+    listWhere.credit = { gt: 0 };
+  } else if (rawDirection === 'debit') {
+    listWhere.debit = { gt: 0 };
   }
 
   const [rows, total, allInRange] = await Promise.all([

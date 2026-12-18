@@ -2288,9 +2288,10 @@ model BankStatement {
   id                String            @id @default(uuid())
   organizationId    String
   bankAccountLabel  String
-  fileName          String
-  originalName      String
-  filePath          String
+  source            String            @default("statement")
+  fileName          String?
+  originalName      String?
+  filePath          String?
   uploadedBy        String
   periodFrom        DateTime?
   periodTo          DateTime?

@@ -143,7 +143,34 @@ prisma.bankStatement.update = async ({ where, data }) => {
   return updated;
 };
 prisma.bankStatement.findMany = async ({ where } = {}) => {
-  return Array.from(state.statements.values()).filter((s) => !where?.organizationId || s.organizationId === where.organizationId);
+  return Array.from(state.statements.values())
+    .filter((s) => !where?.organizationId || s.organizationId === where.organizationId)
+    .map((s) => ({
+      ...s,
+      transactions: Array.from(state.transactions.values())
+        .filter((t) => t.statementId === s.id)
+        .map((t) => ({ ...t, allocations: allocsForLine(t.id) })),
+    }));
+};
+prisma.bankStatement.findFirst = async ({ where } = {}) => {
+  for (const s of state.statements.values()) {
+    if (where?.id && s.id !== where.id) continue;
+    if (where?.organizationId && s.organizationId !== where.organizationId) continue;
+    if (where?.bankAccountLabel && s.bankAccountLabel !== where.bankAccountLabel) continue;
+    if (where?.source && s.source !== where.source) continue;
+    return {
+      ...s,
+      transactions: Array.from(state.transactions.values())
+        .filter((t) => t.statementId === s.id)
+        .map((t) => ({ ...t, allocations: allocsForLine(t.id) })),
+    };
+  }
+  return null;
+};
+prisma.bankStatement.delete = async ({ where }) => {
+  const existing = state.statements.get(where.id);
+  state.statements.delete(where.id);
+  return existing;
 };
 
 function matchesTxnWhere(t, where = {}) {
@@ -154,6 +181,8 @@ function matchesTxnWhere(t, where = {}) {
   if (where.statementId && t.statementId !== where.statementId) return false;
   if (typeof where.matchStatus === 'string' && t.matchStatus !== where.matchStatus) return false;
   if (where.matchStatus?.in && !where.matchStatus.in.includes(t.matchStatus)) return false;
+  if (where.credit?.gt !== undefined && !(Number(t.credit || 0) > where.credit.gt)) return false;
+  if (where.debit?.gt !== undefined && !(Number(t.debit || 0) > where.debit.gt)) return false;
   if (where.erpType && typeof where.erpType === 'string' && t.erpType !== where.erpType) return false;
   if (where.erpType?.not === null && t.erpType === null) return false;
   if (where.erpId && typeof where.erpId === 'string' && t.erpId !== where.erpId) return false;
@@ -163,6 +192,37 @@ function matchesTxnWhere(t, where = {}) {
   if (where.txnDate?.lte && new Date(t.txnDate).getTime() > new Date(where.txnDate.lte).getTime()) return false;
   return true;
 }
+
+prisma.bankTransaction.create = async ({ data }) => {
+  const id = `btxn-${state.nextId++}`;
+  const key = `${data.organizationId}:${data.rowHash}`;
+  state.hashSet.add(key);
+  const rec = {
+    id,
+    erpType: null,
+    erpId: null,
+    erpAmount: null,
+    matchedAt: null,
+    matchedBy: null,
+    remarks: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...data,
+  };
+  state.transactions.set(id, rec);
+  return rec;
+};
+prisma.bankTransaction.deleteMany = async ({ where } = {}) => {
+  let count = 0;
+  for (const [id, t] of Array.from(state.transactions.entries())) {
+    if (matchesTxnWhere(t, where)) {
+      state.transactions.delete(id);
+      state.hashSet.delete(`${t.organizationId}:${t.rowHash}`);
+      count++;
+    }
+  }
+  return { count };
+};
 
 prisma.bankTransaction.createMany = async ({ data, skipDuplicates }) => {
   let count = 0;
@@ -548,6 +608,153 @@ test('k. center_admin receives 403 on bank reconciliation endpoints', async () =
       assert.equal(res.status, 403, `Expected 403 for center_admin on ${method} ${endpoint}, got ${res.status}`);
     }
   } finally {
+    await srv.close();
+  }
+});
+
+test('l. Import side override, exact reference preservation (274606856146), statement delete guard, manual line matching, and direction filter', async () => {
+  resetState();
+  const srv = await startServer();
+  const authHeader = { Authorization: `Bearer ${finToken()}` };
+  const jsonHeaders = { ...authHeader, 'Content-Type': 'application/json' };
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bank-sides-'));
+  const xlsxPath = path.join(tmpDir, 'all-debits.xlsx');
+  try {
+    // 1. All-debits file with large numeric-looking reference 274606856146
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Date', 'Narration', 'Chq./Ref.No.', 'Withdrawal Amt.', 'Deposit Amt.'],
+      ['18/12/2026', 'UPI Incoming PHOENIX COLLEGE', '274606856146', 8600, ''],
+      ['18/12/2026', 'NEFT Incoming Center B', '000912345678', 16400, ''],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'Statement');
+    XLSX.writeFile(wb, xlsxPath);
+
+    // Dry-run detected: flags oneSided=true, all debits, reference preserved as exact string
+    const fd1 = new FormData();
+    fd1.append('file', new Blob([fs.readFileSync(xlsxPath)]), 'all-debits.xlsx');
+    fd1.append('bankAccountLabel', 'online creits');
+    fd1.append('dryRun', 'true');
+    const dryDetected = await fetch(`${srv.baseUrl}/api/v1/finance/bank-reconciliation/import`, {
+      method: 'POST',
+      headers: authHeader,
+      body: fd1,
+    });
+    assert.equal(dryDetected.status, 200);
+    const d1 = (await dryDetected.json()).data;
+    assert.equal(d1.sideSummary.oneSided, true);
+    assert.equal(d1.sideSummary.debitRows, 2);
+    assert.equal(d1.sideSummary.creditRows, 0);
+    assert.equal(d1.sideSummary.debitTotal, 25000);
+    assert.equal(d1.preview[0].reference, '274606856146');
+    assert.equal(d1.preview[1].reference, '000912345678');
+
+    // Import with sideOverride=credit -> all rows become credits with exact references
+    const fd2 = new FormData();
+    fd2.append('file', new Blob([fs.readFileSync(xlsxPath)]), 'all-debits.xlsx');
+    fd2.append('bankAccountLabel', 'online creits');
+    fd2.append('dryRun', 'false');
+    fd2.append('sideOverride', 'credit');
+    const impCredit = await fetch(`${srv.baseUrl}/api/v1/finance/bank-reconciliation/import`, {
+      method: 'POST',
+      headers: authHeader,
+      body: fd2,
+    });
+    assert.equal(impCredit.status, 201);
+    const impData = (await impCredit.json()).data;
+    assert.equal(impData.importedRows, 2);
+    assert.equal(impData.creditTotal, 25000);
+    assert.equal(impData.debitTotal, 0);
+    const stmtId = impData.statement.id;
+    const importedTxns = Array.from(state.transactions.values()).filter((t) => t.statementId === stmtId);
+    assert.equal(importedTxns.every((t) => t.credit > 0 && t.debit === 0), true);
+    assert.equal(importedTxns.some((t) => t.reference === '274606856146'), true);
+
+    // 2. Statement delete: refused (409) when a line is matched, succeeds once unmatched
+    const firstTxn = importedTxns[0];
+    firstTxn.erpType = 'wallet_topup';
+    firstTxn.erpId = 'topup-1';
+    firstTxn.matchStatus = 'matched';
+    const delBlocked = await fetch(`${srv.baseUrl}/api/v1/finance/bank-reconciliation/statements/${stmtId}`, {
+      method: 'DELETE',
+      headers: authHeader,
+    });
+    assert.equal(delBlocked.status, 409);
+
+    firstTxn.erpType = null;
+    firstTxn.erpId = null;
+    firstTxn.matchStatus = 'unmatched';
+    const delOk = await fetch(`${srv.baseUrl}/api/v1/finance/bank-reconciliation/statements/${stmtId}`, {
+      method: 'DELETE',
+      headers: authHeader,
+    });
+    assert.equal(delOk.status, 200);
+    assert.equal((await delOk.json()).data.deletedLines, 2);
+
+    // 3. Manual single bank line: two identical entries both succeed and match like imported lines
+    const manualBody = {
+      bankAccountLabel: 'HDFC Main Current',
+      txnDate: '2026-12-01',
+      direction: 'credit',
+      amount: 25000,
+      reference: 'UTR99887766',
+      description: 'Manual NEFT Credit',
+    };
+    const m1 = await fetch(`${srv.baseUrl}/api/v1/finance/bank-reconciliation/manual-line`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(manualBody),
+    });
+    assert.equal(m1.status, 201);
+    const manualLine1 = (await m1.json()).data;
+    assert.equal(manualLine1.reference, 'UTR99887766');
+    assert.equal(manualLine1.credit, 25000);
+
+    const m2 = await fetch(`${srv.baseUrl}/api/v1/finance/bank-reconciliation/manual-line`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ ...manualBody, direction: 'debit', amount: 15000, reference: 'UNIPAY123' }),
+    });
+    assert.equal(m2.status, 201);
+
+    // Match manual credit line to wallet top-up just like an imported line
+    const matchManual = await fetch(
+      `${srv.baseUrl}/api/v1/finance/bank-reconciliation/transactions/${manualLine1.id}/match`,
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ erpType: 'wallet_topup', erpId: 'topup-1' }),
+      }
+    );
+    assert.equal(matchManual.status, 200);
+
+    // 4. Direction filter: filters rows & pagination while totals stay unfiltered (credit=25000, debit=15000)
+    const creditOnly = await fetch(
+      `${srv.baseUrl}/api/v1/finance/bank-reconciliation/transactions?from=2026-12-01&to=2026-12-02&direction=credit`,
+      { headers: authHeader }
+    );
+    assert.equal(creditOnly.status, 200);
+    const cBody = await creditOnly.json();
+    assert.equal(cBody.data.length, 1);
+    assert.equal(cBody.data[0].credit, 25000);
+    assert.equal(cBody.pagination.total, 1);
+    assert.equal(cBody.totals.credit, 25000);
+    assert.equal(cBody.totals.debit, 15000, 'Totals must remain unfiltered when direction=credit');
+
+    const debitOnly = await fetch(
+      `${srv.baseUrl}/api/v1/finance/bank-reconciliation/transactions?from=2026-12-01&to=2026-12-02&direction=debit`,
+      { headers: authHeader }
+    );
+    assert.equal(debitOnly.status, 200);
+    const dBody = await debitOnly.json();
+    assert.equal(dBody.data.length, 1);
+    assert.equal(dBody.data[0].debit, 15000);
+    assert.equal(dBody.pagination.total, 1);
+    assert.equal(dBody.totals.credit, 25000, 'Totals must remain unfiltered when direction=debit');
+    assert.equal(dBody.totals.debit, 15000);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
     await srv.close();
   }
 });

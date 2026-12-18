@@ -89,6 +89,9 @@ import {
 import {
   importStatement,
   listStatements,
+  deleteStatement,
+  createManualBankLine,
+  listBankAccounts,
   listTransactions,
   candidates as getBankMatchCandidates,
   matchTransaction,
@@ -107,6 +110,7 @@ import {
 } from '../controllers/bankReconciliationController.js';
 import {
   importBodySchema,
+  manualLineBodySchema,
   matchBodySchema,
   remarksBodySchema,
   allocationCreateSchema,
@@ -332,6 +336,22 @@ router.get(
   '/bank-reconciliation/statements',
   authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
   listStatements
+);
+router.delete(
+  '/bank-reconciliation/statements/:id',
+  authorize('finance_admin', 'finance', 'superadmin', 'org_admin'),
+  deleteStatement
+);
+router.post(
+  '/bank-reconciliation/manual-line',
+  authorize('finance_admin', 'finance', 'superadmin', 'org_admin'),
+  validateBody(manualLineBodySchema),
+  createManualBankLine
+);
+router.get(
+  '/bank-reconciliation/accounts',
+  authorize('finance_admin', 'finance_sub_admin', 'finance', 'superadmin', 'org_admin', 'ceo'),
+  listBankAccounts
 );
 router.get(
   '/bank-reconciliation/transactions',
