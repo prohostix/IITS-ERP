@@ -146,6 +146,10 @@
   .stat-glow-cyan {
     background: radial-gradient(circle at top right, hsla(199, 89%, 48%, 0.15), transparent 70%);
   }
+  .dialog-max-h {
+    max-height: 90vh;
+    max-height: 90dvh;
+  }
 }
 
 @layer base {

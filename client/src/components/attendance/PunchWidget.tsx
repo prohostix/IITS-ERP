@@ -214,8 +214,8 @@ export function PunchWidget({ compact = false, variant = 'default' }: PunchWidge
 
   const renderMapDialog = () => (
     <Dialog open={mapOpen} onOpenChange={(o) => { if (!punching) setMapOpen(o); }}>
-      <DialogContent className="max-w-lg p-0 overflow-hidden">
-        <DialogHeader className="p-4 pb-0">
+      <DialogContent className="max-w-lg p-0 gap-0 flex flex-col overflow-hidden dialog-max-h">
+        <DialogHeader className="p-4 pb-0 shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <MapPin className="w-4 h-4 text-primary" />
             {punchType === 'in' ? 'Punch In' : 'Punch Out'} — Confirm Location
@@ -230,10 +230,10 @@ export function PunchWidget({ compact = false, variant = 'default' }: PunchWidge
         ) : location ? (
           <>
             {/* Leaflet Map */}
-            <div ref={mapRef} className="w-full h-64" style={{ zIndex: 0 }} />
+            <div ref={mapRef} className="w-full h-64 mt-4 shrink-0" style={{ zIndex: 0 }} />
 
             {/* Location info */}
-            <div className="p-4 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
               <div className="flex items-start gap-2 p-3 rounded-xl bg-muted/50">
                 <MapPin className="w-4 h-4 text-primary mt-0.5 shrink-0" />
                 <div>
@@ -267,19 +267,19 @@ export function PunchWidget({ compact = false, variant = 'default' }: PunchWidge
                   </label>
                 </div>
               )}
+            </div>
 
-              <div className="flex gap-2">
-                <Button variant="outline" className="flex-1" onClick={() => setMapOpen(false)} disabled={punching}>
-                  Cancel
-                </Button>
-                <Button className="flex-1" onClick={handlePunch} disabled={punching}>
-                  {punching ? (
-                    <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Processing...</>
-                  ) : (
-                    <><CheckCircle2 className="w-4 h-4 mr-2" />Confirm {punchType === 'in' ? 'Punch In' : 'Punch Out'}</>
-                  )}
-                </Button>
-              </div>
+            <div className="shrink-0 border-t bg-background p-4 flex gap-2">
+              <Button variant="outline" className="flex-1" onClick={() => setMapOpen(false)} disabled={punching}>
+                Cancel
+              </Button>
+              <Button className="flex-1" onClick={handlePunch} disabled={punching}>
+                {punching ? (
+                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Processing...</>
+                ) : (
+                  <><CheckCircle2 className="w-4 h-4 mr-2" />Confirm {punchType === 'in' ? 'Punch In' : 'Punch Out'}</>
+                )}
+              </Button>
             </div>
           </>
         ) : (
